@@ -72,18 +72,18 @@ export function createBrowserHost({agentId, secret, configPath, env = process.en
 
   /** One `browser.capture`. `browser` is whether this computer drives a real browser; `readPlain` reads a page with no
    * browser. The account and computer are checked first, so no fallback sees a task that was not this computer's. */
-  async function capture(task, {browser, readPlain}) {
+  async function capture(task, {browser, readPlain, images = false}) {
     const account = taskAccount(task.payload || {}, agentId);
     const target = String(task.payload?.url || '');
     if (!browser) {
       if (account) throw new Error(NEEDS_BROWSER);
-      return readPlain(target);
+      return readPlain(target, {images});
     }
     const seen = await run(task);
     // A site that turns the headless browser away, or a page that came back nearly empty, is read once more by a plain
     // request that names itself; a page with steps, or one read as an account, keeps the browser's answer.
     if (plainFallback(task, seen)) {
-      const plain = await readPlain(target).catch(() => null);
+      const plain = await readPlain(target, {images}).catch(() => null);
       if (plain?.text && (turnedAway(seen) ? !turnedAway(plain) : preferRead(seen, plain) === plain)) return shared().scrub(task.payload?.botId, {...plain, readBy: 'plain'}, account);
     }
     return seen;

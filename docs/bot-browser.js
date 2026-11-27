@@ -20,13 +20,13 @@
  * X and Twitter work like any other site: a bot may read, click and type there, and a click on Post asks
  * unless the owner set Always allow for posting on that site.
  */
-import {cleanText, validHttpUrl} from './core.js?v=9d197f0d74';
-import {fail} from './errors.js?v=9d197f0d74';
-import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=9d197f0d74';
-import {botSettings} from './bot-settings.js?v=9d197f0d74';
-import {controlFence} from './reply-blocks.js?v=9d197f0d74';
-import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=9d197f0d74';
-import {appForHost} from './app-catalog.js?v=9d197f0d74';
+import {cleanText, validHttpUrl} from './core.js?v=f855aa1b15';
+import {fail} from './errors.js?v=f855aa1b15';
+import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=f855aa1b15';
+import {botSettings} from './bot-settings.js?v=f855aa1b15';
+import {controlFence} from './reply-blocks.js?v=f855aa1b15';
+import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=f855aa1b15';
+import {appForHost} from './app-catalog.js?v=f855aa1b15';
 
 /** The most page text one model turn carries (the pages of a round together). */
 export const MAX_PAGE_CHARS = 24000;
@@ -202,7 +202,11 @@ export function validateBrowserRequest(body) {
   const find = cleanText(body.find, 200);
   // "part": the next part of a long page, which the last excerpt named. Part 1 is the page as it is first read.
   const part = Number(body.part);
-  return {kind: steps.length ? 'browser.action' : 'browser.capture', url, steps, ...(find ? {find} : {}), ...(Number.isInteger(part) && part >= 2 && part <= MAX_PAGE_PARTS ? {part} : {})};
+  // Seeing the page (spec §7.4): `look` asks for a JPEG of it, `images` for its main images, and `render` asks for a real
+  // browser even when the plain read would do. They are opt-in, sent per page, and the ceiling that allows a signed-in
+  // page is checked where the account is known, not here.
+  return {kind: steps.length ? 'browser.action' : 'browser.capture', url, steps, ...(find ? {find} : {}), ...(Number.isInteger(part) && part >= 2 && part <= MAX_PAGE_PARTS ? {part} : {}),
+    ...(body.look === true ? {look: true} : {}), ...(body.images === true ? {images: true} : {}), ...(body.render === true ? {render: true} : {})};
 }
 
 /** Every browser block in a reply, validated. An invalid block is reported,

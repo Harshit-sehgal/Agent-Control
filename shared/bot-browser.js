@@ -202,7 +202,11 @@ export function validateBrowserRequest(body) {
   const find = cleanText(body.find, 200);
   // "part": the next part of a long page, which the last excerpt named. Part 1 is the page as it is first read.
   const part = Number(body.part);
-  return {kind: steps.length ? 'browser.action' : 'browser.capture', url, steps, ...(find ? {find} : {}), ...(Number.isInteger(part) && part >= 2 && part <= MAX_PAGE_PARTS ? {part} : {})};
+  // Seeing the page (spec §7.4): `look` asks for a JPEG of it, `images` for its main images, and `render` asks for a real
+  // browser even when the plain read would do. They are opt-in, sent per page, and the ceiling that allows a signed-in
+  // page is checked where the account is known, not here.
+  return {kind: steps.length ? 'browser.action' : 'browser.capture', url, steps, ...(find ? {find} : {}), ...(Number.isInteger(part) && part >= 2 && part <= MAX_PAGE_PARTS ? {part} : {}),
+    ...(body.look === true ? {look: true} : {}), ...(body.images === true ? {images: true} : {}), ...(body.render === true ? {render: true} : {})};
 }
 
 /** Every browser block in a reply, validated. An invalid block is reported,

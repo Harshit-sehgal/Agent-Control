@@ -7,10 +7,10 @@
  *
  * Pure and browser-safe, no secrets: a jar never reaches this file. The route checks that `deviceId` is a paired
  * computer of the workspace; the rules here check only its shape. */
-import {cleanText} from './core.js?v=9d197f0d74';
-import {fail} from './errors.js?v=9d197f0d74';
-import {hostOf, onSite, isSigninHost, signinPage, localHost} from './bot-browser.js?v=9d197f0d74';
-import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js?v=9d197f0d74';
+import {cleanText} from './core.js?v=f855aa1b15';
+import {fail} from './errors.js?v=f855aa1b15';
+import {hostOf, onSite, isSigninHost, signinPage, localHost} from './bot-browser.js?v=f855aa1b15';
+import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js?v=f855aa1b15';
 
 export const MAX_ACCOUNTS = 20;
 export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'unknown'];
