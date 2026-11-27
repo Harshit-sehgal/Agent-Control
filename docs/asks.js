@@ -26,11 +26,11 @@
  * Pure and browser-safe, like the other shared modules: the server and the
  * Pages demo share every rule here.
  */
-import {fail} from './errors.js?v=66f5d16bd7';
-import {cleanText} from './core.js?v=66f5d16bd7';
-import {logActivity} from './activity-log.js?v=66f5d16bd7';
-import {MAX_CONTEXT_MESSAGES} from './bot-settings.js?v=66f5d16bd7';
-import {botKey} from './memory.js?v=66f5d16bd7';
+import {fail} from './errors.js?v=a26835ae30';
+import {cleanText} from './core.js?v=a26835ae30';
+import {logActivity} from './activity-log.js?v=a26835ae30';
+import {MAX_CONTEXT_MESSAGES} from './bot-settings.js?v=a26835ae30';
+import {botKey} from './memory.js?v=a26835ae30';
 
 /** What every bot may do without a grant. */
 export const BASIC_KIT = ['bot.ask', 'bot.create', 'schedule.set'];
@@ -211,7 +211,18 @@ const settled = ask => ask.status !== 'pending';
 /** What Hands-off lets through with no rule: a send, a post, a connector write. Never a payment or a delete. */
 export const handsOffCovers = action => action === 'send' || action === 'post' || connectorOf(action)?.[2] === 'write';
 
-export function verdict(state, bot, action, target = '', {readPrivate = false, outside = false, tainted = false, now = iso()} = {}) {
+/** A goal's own answer on sending without asking (spec §8.2). A goal sends only if its ceilings say so, whatever the
+ * workspace's Hands-off switch says; the default is off. A Deny is unaffected, and a payment or a delete always asks.
+ * Returns `allow`, `ask`, or null when a goal says nothing about this action. */
+function goalCeiling(state, goalId, action) {
+  if (!goalId) return null;
+  const goal = (state?.goals || []).find(g => g.id === goalId);
+  if (!goal) return null;
+  if (!handsOffCovers(action)) return null;
+  return goal.ceilings?.sendWithoutAsking === true ? 'allow' : 'ask';
+}
+
+export function verdict(state, bot, action, target = '', {readPrivate = false, outside = false, tainted = false, goalId = null, now = iso()} = {}) {
   if (isBasicKit(action)) return {verdict: 'allow', scope: ''};
   if (!isAskAction(action)) return {verdict: 'deny', scope: '', message: `${bot?.name || 'This bot'} cannot do that.`};
   // `target` may be the page URL or the origin itself; a connector's is its account.
@@ -221,6 +232,10 @@ export function verdict(state, bot, action, target = '', {readPrivate = false, o
   // A payment Deny with no site covers every site; otherwise the site's own grant, then the every-site one.
   const everywhere = action === 'spend' && scope ? grantFor(state, bot?.id, action, '', now) : null;
   const choice = (umbrella && grantFor(state, bot?.id, umbrella, scope, now) === 'deny') || everywhere === 'deny' ? 'deny' : grantFor(state, bot?.id, action, scope, now) ?? everywhere;
+  // A goal's ceilings decide sending without asking, above a chat grant and above Hands-off. A Deny still wins, and a
+  // payment or a delete is not something a ceiling covers.
+  const goalSay = goalCeiling(state, goalId, action);
+  if (goalSay && choice !== 'deny') return {verdict: goalSay, scope};
   if (choice === 'always') return {verdict: 'allow', scope};
   if (choice === 'deny') {
     const name = bot?.name || 'this bot';

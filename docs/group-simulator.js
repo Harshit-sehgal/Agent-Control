@@ -2,18 +2,18 @@
  * The bots answer with canned replies (shared/offline-bots.js), and everything a
  * reply asks for goes through the rules the served loop uses: hand-offs, hires,
  * the out-of-job refusal, checkpoints and the runaway guard. */
-import {createRun,createEnvelope,handoffTargets,instructLead,wakeBots,assessTask,runNote,rosterFor,previousFor,enlist} from './coordination.js?v=66f5d16bd7';
-import {offlineReply,outsideAsk} from './offline-bots.js?v=66f5d16bd7';
-import {createAsk,askText} from './asks.js?v=66f5d16bd7';
-import {parseOffJob,offJobMessage} from './off-job.js?v=66f5d16bd7';
-import {parseCreateBotRequests,stripCreateBotBlocks,botCreatedText,botCreateRefusedText} from './bot-create.js?v=66f5d16bd7';
-import {addCreatedBot} from './hire.js?v=66f5d16bd7';
-import {parseSetupRequests,stripSetupBlocks,resolveSetup} from './setup.js?v=66f5d16bd7';
-import {noteBotWork} from './runaway.js?v=66f5d16bd7';
-import {isLead} from './company.js?v=66f5d16bd7';
-import {botSettings,groupSettings,threadContext} from './bot-settings.js?v=66f5d16bd7';
-import {normalizeBot} from './contracts.js?v=66f5d16bd7';
-import {isThread,noteMember} from './threads.js?v=66f5d16bd7';
+import {createRun,createEnvelope,handoffTargets,instructLead,wakeBots,assessTask,runNote,rosterFor,previousFor,enlist} from './coordination.js?v=a26835ae30';
+import {offlineReply,outsideAsk} from './offline-bots.js?v=a26835ae30';
+import {createAsk,askText} from './asks.js?v=a26835ae30';
+import {parseOffJob,offJobMessage} from './off-job.js?v=a26835ae30';
+import {parseCreateBotRequests,stripCreateBotBlocks,botCreatedText,botCreateRefusedText} from './bot-create.js?v=a26835ae30';
+import {addCreatedBot} from './hire.js?v=a26835ae30';
+import {parseSetupRequests,stripSetupBlocks,resolveSetup} from './setup.js?v=a26835ae30';
+import {noteBotWork} from './runaway.js?v=a26835ae30';
+import {isLead} from './company.js?v=a26835ae30';
+import {botSettings,groupSettings,threadContext} from './bot-settings.js?v=a26835ae30';
+import {normalizeBot} from './contracts.js?v=a26835ae30';
+import {isThread,noteMember} from './threads.js?v=a26835ae30';
 
 export async function simulateGroup({group, message, directBotId=null, guests=[], state, api, makeId, emit, chatKey=null, started=false, resume=null, shouldStop=()=>false, anyway=false}) {
   let run, previous, i;

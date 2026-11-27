@@ -20,13 +20,13 @@
  * X and Twitter work like any other site: a bot may read, click and type there, and a click on Post asks
  * unless the owner set Always allow for posting on that site.
  */
-import {cleanText, validHttpUrl} from './core.js?v=66f5d16bd7';
-import {fail} from './errors.js?v=66f5d16bd7';
-import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=66f5d16bd7';
-import {botSettings} from './bot-settings.js?v=66f5d16bd7';
-import {controlFence} from './reply-blocks.js?v=66f5d16bd7';
-import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=66f5d16bd7';
-import {appForHost} from './app-catalog.js?v=66f5d16bd7';
+import {cleanText, validHttpUrl} from './core.js?v=a26835ae30';
+import {fail} from './errors.js?v=a26835ae30';
+import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=a26835ae30';
+import {botSettings} from './bot-settings.js?v=a26835ae30';
+import {controlFence} from './reply-blocks.js?v=a26835ae30';
+import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=a26835ae30';
+import {appForHost} from './app-catalog.js?v=a26835ae30';
 
 /** The most page text one model turn carries (the pages of a round together). */
 export const MAX_PAGE_CHARS = 24000;
@@ -680,7 +680,7 @@ export function recordBrowserRequests(state, {bot, groupId, chatKey, output, dep
     if (no) { say(`${bot.name} asked to ${describe(item.request)}, but you declined that in this task, so it was not asked again.`); invalid.push(`the owner declined ${no.action === 'browser.use' ? 'opening' : no.action} ${hostOf(no.target)} in this task; do not ask for it again.`); continue; }
     // Per page: every site the request reaches that is not one of the run's private hosts asks, including one a
     // `navigate` step opens after a private first page.
-    const decision = decide(state, bot, needs, {readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
+    const decision = decide(state, bot, needs, {goalId: run?.goalId || null, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
     if (decision.verdict === 'deny') { say(`${bot.name} asked to ${describe(item.request)}. ${decision.message}`); continue; }
     // The owner's per-site daily limit (Settings → Limits): past it, nothing more opens on that site today.
     const site = siteOf(item.request.url);

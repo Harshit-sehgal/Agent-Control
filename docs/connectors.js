@@ -14,11 +14,11 @@
  *
  * Pure and browser-safe, like the other shared modules.
  */
-import {cleanText} from './core.js?v=66f5d16bd7';
-import {controlFence} from './reply-blocks.js?v=66f5d16bd7';
-import {decide, createAsk, declinedNeed, outsideRead} from './asks.js?v=66f5d16bd7';
-import {BACKSTOP, pagesCap, roundsCap} from './limits.js?v=66f5d16bd7';
-import {runPrivateHosts} from './bot-browser.js?v=66f5d16bd7';
+import {cleanText} from './core.js?v=a26835ae30';
+import {controlFence} from './reply-blocks.js?v=a26835ae30';
+import {decide, createAsk, declinedNeed, outsideRead} from './asks.js?v=a26835ae30';
+import {BACKSTOP, pagesCap, roundsCap} from './limits.js?v=a26835ae30';
+import {runPrivateHosts} from './bot-browser.js?v=a26835ae30';
 
 export const CONNECTOR_KINDS = ['google', 'mcp', 'site'];
 /** `ready` works; `setup` is Google with a client saved and no sign-in yet; `reconnect` is a sign-in that
@@ -224,7 +224,7 @@ export function recordConnectorCalls(state, {bot, run, chatKey, output, unattend
     // A tool the owner declined in this task stays declined; the connector's other tools go on as usual.
     if (declinedNeed(declined, needs)) { say(`${bot.name} asked to ${needs[0].detail}, but you declined that in this task, so it was not asked again.`); continue; }
     const tainted = guarded || outsideRead(state, {runId: run.id, botId: bot.id, outsideInput: run.outsideInput === true});
-    const decision = decide(state, bot, needs, {readPrivate: guarded && !readFrom.has(connector.id), outside: run.outsideInput === true, tainted});
+    const decision = decide(state, bot, needs, {goalId: run.goalId || null, readPrivate: guarded && !readFrom.has(connector.id), outside: run.outsideInput === true, tainted});
     if (decision.verdict === 'deny') { say(`${bot.name} asked to ${needs[0].detail}. ${decision.message}`); continue; }
     const call = {id: makeId(), connectorId: connector.id, identity: connectorIdentity(connector), connectorName: connector.name, tool, args, write: actionOf(connector, tool).write, botId: bot.id, botName: bot.name, status: 'go', chatKey};
     if (decision.verdict === 'ask') {
