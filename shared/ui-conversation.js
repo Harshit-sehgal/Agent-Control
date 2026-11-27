@@ -72,6 +72,7 @@ export function conversationShell(conv) {
       ${who}
       <div class="cv-title"><h1>${esc(conv.name)}</h1><span id="cv-line"></span></div>
       ${bot ? `${thumbSlot(bot.id)}<span id="cv-model">${modelChipHtml(bot)}</span>` : ''}
+      ${teamGoalLink(conv)}
     </header>
     <div id="cv-pins"></div>
     <div class="cv-scroll" id="cv-scroll"><div class="cv-col" id="cv-log" role="log" aria-live="off" aria-label="Conversation"></div></div>
@@ -83,6 +84,16 @@ export function conversationShell(conv) {
   </section>`;
   lastHtml = null; born.conv = null; pillSeen.clear();
   wireAttach(el('chat-form'));
+}
+
+/** A group chat whose group has a goal is that goal's home, so its header carries the one link to the goal's page
+ * (spec §9.2: the goal's page sits on its group's profile). A group with no goal has no link. */
+function teamGoalLink(conv) {
+  if (!conv?.isTeam || !store.state) return '';
+  const groupId = String(conv.key || '').startsWith('team-') ? String(conv.key).slice(5) : '';
+  const goal = (store.state.goals || []).find(g => g.groupId === groupId && g.status !== 'archived') || null;
+  if (!goal) return '';
+  return `<button type="button" class="cv-goal" data-action="open-goal" data-id="${esc(goal.id)}" title="The goal's page">${icon('target', 16)}<span>${esc(goal.title)}</span></button>`;
 }
 
 /** Which model a bot chat runs on, one tap from its Model page. Nothing in the static demo or with no model. */
@@ -529,7 +540,7 @@ function blueprintEntry(entry) {
     <ul class="bp-list">${card.items.map(i => `<li class="bp-item bp-${esc(i.sort)}"><span class="bp-label">${esc(i.label)}</span><span class="bp-sort">${esc(i.sort)}</span></li>`).join('')}</ul>
     ${card.warning ? `<p class="bp-warn">${esc(card.warning)}</p>` : ''}
     <p class="bp-note">${esc(card.note)}</p>
-    <span class="cv-card-acts"><button class="prim" data-action="blueprint-apply">Apply</button><button class="mini" data-action="blueprint-edit">Edit</button><button class="mini" data-action="blueprint-decline">Decline</button></span>
+    <span class="cv-card-acts"><button class="prim" data-action="blueprint-apply" data-id="${esc(entry.message?.id || '')}">Apply</button><button class="mini" data-action="blueprint-edit">Edit</button><button class="mini" data-action="blueprint-decline" data-id="${esc(entry.message?.id || '')}">Decline</button></span>
   </div>`;
 }
 
@@ -555,6 +566,23 @@ async function answerOutbox(id, answer) {
 
 export const conversationActions = {
   'ask-answer': b => answerAsk(b.dataset.id, b.dataset.choice),
+  // A group chat's goal link opens the goal's own page.
+  'open-goal': b => go({goal: b.dataset.id}),
+  // A blueprint card's Apply: the diff it showed, bound to its hash, through the owner-only route.
+  'blueprint-apply': async b => {
+    const line = (store.state?.chats?.[store.route?.thread ? `team-${store.route.thread}` : ''] || []).find(m => m.id === b.dataset.id) || null;
+    const card = line?.card || null;
+    if (!card) throw new Error('That card is no longer here.');
+    await api(`/api/goals/${encodeURIComponent(card.goalId)}/apply`, {method: 'POST', body: {blueprint: card.blueprint || null, hash: card.hash}});
+    await sync();
+    changed();
+  },
+  'blueprint-decline': async b => {
+    const line = (store.state?.chats?.[store.route?.thread ? `team-${store.route.thread}` : ''] || []).find(m => m.id === b.dataset.id) || null;
+    if (line) await api(`/api/chats/${encodeURIComponent(`team-${store.route.thread}`)}/messages/${encodeURIComponent(line.id)}`, {method: 'DELETE'}).catch(() => null);
+    await sync();
+    changed();
+  },
   'outbox-approve': b => answerOutbox(b.dataset.id, 'approve'),
   'outbox-edit': b => answerOutbox(b.dataset.id, 'edit'),
   'outbox-drop': b => answerOutbox(b.dataset.id, 'drop'),

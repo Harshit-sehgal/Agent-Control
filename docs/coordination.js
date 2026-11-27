@@ -2,20 +2,20 @@
  * LLM output may only extend a run's recipients through `handoffTargets`, which
  * revalidates every target against this policy and the step cap.
  */
-import {SETUP_TOOL_HINT} from './setup.js?v=eb9e01d67f';
-import {botSettings,groupSettings,pipelineOf,MAX_STEPS_LIMIT} from './bot-settings.js?v=eb9e01d67f';
-import {BROWSER_TOOL_HINT,MAX_PAGE_CHARS} from './bot-browser.js?v=eb9e01d67f';
-import {CONNECTOR_TOOL_HINT} from './connectors.js?v=eb9e01d67f';
-import {SUBAGENT_PERMISSION,SUBAGENT_TOOL_HINT} from './subagents.js?v=eb9e01d67f';
-import {BOT_ASK_TOOL_HINT,companyList} from './bot-link.js?v=eb9e01d67f';
-import {limitText} from './ask-limits.js?v=eb9e01d67f';
-import {capabilityCard, goalHead} from './goals.js?v=eb9e01d67f';
-import {BOT_CREATE_TOOL_HINT,MAX_BOTS_PER_GROUP} from './bot-create.js?v=eb9e01d67f';
-import {memoryBlock} from './memory.js?v=eb9e01d67f';
-import {isThread} from './threads.js?v=eb9e01d67f';
-import {BUSY_STATUSES as BUSY} from './run-state.js?v=eb9e01d67f';
-import {companyBots,PRIMARY_GROUP,isLead,teamOf} from './company.js?v=eb9e01d67f';
-import {OFFJOB_RULE,OFFJOB_ANYWAY,basicAsk} from './off-job.js?v=eb9e01d67f';
+import {SETUP_TOOL_HINT} from './setup.js?v=00e4948ba0';
+import {botSettings,groupSettings,pipelineOf,MAX_STEPS_LIMIT} from './bot-settings.js?v=00e4948ba0';
+import {BROWSER_TOOL_HINT,MAX_PAGE_CHARS} from './bot-browser.js?v=00e4948ba0';
+import {CONNECTOR_TOOL_HINT} from './connectors.js?v=00e4948ba0';
+import {SUBAGENT_PERMISSION,SUBAGENT_TOOL_HINT} from './subagents.js?v=00e4948ba0';
+import {BOT_ASK_TOOL_HINT,companyList} from './bot-link.js?v=00e4948ba0';
+import {limitText} from './ask-limits.js?v=00e4948ba0';
+import {capabilityCard, goalHead} from './goals.js?v=00e4948ba0';
+import {BOT_CREATE_TOOL_HINT,MAX_BOTS_PER_GROUP} from './bot-create.js?v=00e4948ba0';
+import {memoryBlock} from './memory.js?v=00e4948ba0';
+import {isThread} from './threads.js?v=00e4948ba0';
+import {BUSY_STATUSES as BUSY} from './run-state.js?v=00e4948ba0';
+import {companyBots,PRIMARY_GROUP,isLead,teamOf} from './company.js?v=00e4948ba0';
+import {OFFJOB_RULE,OFFJOB_ANYWAY,basicAsk} from './off-job.js?v=00e4948ba0';
 
 /** The default step count of a run: no limit of its own, only the backstop. A group may set fewer. */
 export const MAX_HANDOFFS = MAX_STEPS_LIMIT;
@@ -25,7 +25,7 @@ export {MAX_PAGE_CHARS};
 /** Which run statuses are busy or interruptible is decided once in
  * `shared/run-state.js`; re-exported here because callers have reached for them
  * through the coordination module since they were declared here. */
-export {BUSY_STATUSES, INTERRUPT_STATUSES} from './run-state.js?v=eb9e01d67f';
+export {BUSY_STATUSES, INTERRUPT_STATUSES} from './run-state.js?v=00e4948ba0';
 const normalize = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const safe = value => String(value ?? '').slice(0, MAX_CONTEXT_CHARS);
 const fail = (message, status) => Object.assign(new Error(message), {status});

@@ -294,3 +294,67 @@ export function roleToBot(role, {idByKey = new Map(), groupId = null} = {}) {
     groupId,
   };
 }
+
+/** The card a lead's blueprint change shows: only the diff, each change in plain words with its sort, and Apply, Edit or
+ * Decline. It is a card in the goal's group chat, built on the card markup, not on `askCard` (one ask cannot carry a list
+ * of changes). Pure, so the server and the demo build the same one. */
+export function blueprintCard(check, {goalId = null, diff = null} = {}) {
+  const changes = (check?.changes || diff || []);
+  if (!changes.length) return null;
+  const words = c => (c.kind === 'added' ? 'Add' : c.kind === 'removed' ? 'Remove' : 'Change');
+  const label = c => {
+    const [part, key] = String(c.path).split('.');
+    const what = {roles: 'a bot', playbooks: 'a playbook', lanes: 'a lane', collections: 'a collection', goal: 'the goal'}[part] || part;
+    // Which fields moved, by their own name: `roles.scout.job` is a change to `job`, not a dotted path the owner must parse.
+    const fields = (c.fields || []).map(f => String(f).split('.').at(-1)).filter(Boolean);
+    const tail = fields.length ? `: ${fields.join(', ')}` : '';
+    return `${words(c)} ${key ? `${what} "${key}"` : what}${tail}`;
+  };
+  const risky = changes.filter(c => c.sort !== 'free');
+  return {
+    kind: 'blueprint-diff',
+    goalId,
+    hash: check?.hash || null,
+    title: `${changes.length} change${changes.length === 1 ? '' : 's'} to the team`,
+    // A card shows what changed in words and which fields moved. It never carries a part's contents: a permission or a
+    // connection hidden in a block must not ride onto the card (the apply route refuses it separately).
+    items: changes.map(c => ({path: c.path, kind: c.kind, sort: c.sort, label: label(c), fields: c.fields || []})),
+    powers: risky.length,
+    note: check?.note || 'This checks the document and its references. It is not a full rehearsal.',
+    answers: ['apply', 'edit', 'decline'],
+    warning: risky.length ? `${risky.length} of these change what the team may do, so applying them is your decision.` : '',
+  };
+}
+
+/* ---------- a lead's block becomes a card (spec §10.2 step 2, §13.1) ---------- */
+
+/** The change card a lead's reply proposes, or null when it carries no block or changes nothing. `goal` is the live goal
+ * record; the card shows only the diff, never the document, and carries the hash the Apply is bound to. */
+export function blueprintCardOf(reply, goal) {
+  const next = parseBlueprintBlock(reply);
+  // A block that is not a document with the blueprint's parts is not a change: `{"roles":"not a list"}` makes no card.
+  if (!next || !goal || !['roles', 'playbooks', 'lanes', 'collections'].some(k => Array.isArray(next[k]))) return null;
+  const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
+  if (!changes.length) return null;
+  const card = blueprintCard({changes, hash: blueprintHash(goal.blueprint || emptyBlueprint(), changes), note: 'This checks the document and its references. It is not a full rehearsal: the steps themselves run when the team works.'}, {goalId: goal.id});
+  // The Apply sends the document it applies, and the hash proves it is the one the card showed. The card's *display*
+  // still shows only labels: `items` never carries a part's contents.
+  return card ? {...card, blueprint: next} : null;
+}
+
+/** The line the group chat keeps for a lead's proposal: a `blueprint` line whose card the feed renders, or null. */
+export function blueprintLine(reply, goal, {botName = 'A bot', makeId = () => crypto.randomUUID(), now = new Date().toISOString()} = {}) {
+  const card = blueprintCardOf(reply, goal);
+  if (!card) return null;
+  return {id: makeId(), role: 'system', kind: 'blueprint', at: now, text: `${botName} proposed ${card.title}.`, card};
+}
+
+/** The reply without its `blueprint` block, so the owner reads the lead's sentence and not a page of JSON. A block that
+ * does not parse is left as it came: it is the owner's to see, not the app's to hide. */
+export function stripBlueprintBlock(reply) {
+  const text = String(reply ?? '');
+  const m = /```blueprint\s*\n([\s\S]*?)```/i.exec(text);
+  if (!m) return text;
+  try { if (!isObject(JSON.parse(m[1]))) return text; } catch { return text; }
+  return (text.slice(0, m.index) + text.slice(m.index + m[0].length)).replace(/\n{3,}/g, '\n\n').trim();
+}

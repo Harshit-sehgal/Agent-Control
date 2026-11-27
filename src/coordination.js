@@ -7,6 +7,7 @@
 import {briefingMessage} from '../shared/briefing.js';
 import {scheduleRunEnded} from '../shared/schedules.js';
 import {randomUUID} from 'node:crypto';
+import {blueprintLine} from '../shared/blueprints.js';
 import {createRun,createEnvelope,declinedOf,runNote,planHandoffs,handoffTargets,instructLead,wakeBots,assessTask,summonableGuests,mayHandoff,chatKeyFor,chatIsBusy,rosterFor,previousFor,enlist,promisesAction,PROMISE_NOTE,MAX_HANDOFFS,INTERRUPT_STATUSES as INTERRUPT} from '../shared/coordination.js';
 import {isThread,noteMember} from '../shared/threads.js';
 import {isLead,companyBots} from '../shared/company.js';
@@ -436,6 +437,10 @@ async function runGroupInner(store,id,executor){
         // Connector blocks in the same reply: a page goes first, one kind at a time.
         const conn=off?{text:'',calls:[],lines:[],asks:[]}:recordConnectorCalls(s,{bot,run:live,chatKey:live.chatKey||`team-${live.groupId}`,output:body,unattended:Boolean(live.unattended),declined:live.declinedAsks||[],blockedByPage:browsed.records.length>0,makeId:randomUUID,now:stamp()});
         newAsks=[...browsed.asks,...conn.asks];
+        // A lead's `blueprint` block becomes the change card in the goal's group chat, and the document never reaches the
+        // chat text (spec §10.2 step 2). Only a goal's group carries one.
+        const goalHere=(s.goals||[]).find(g=>g.groupId===live.groupId&&g.status!=='archived')||null;
+        if(goalHere&&body.includes('```blueprint')){const line=blueprintLine(stripConnectorBlocks(body),goalHere,{botName:bot.name,makeId:randomUUID,now:stamp()});if(line){addChatMessages(s,live.chatKey||`team-${live.groupId}`,[line],{trusted:true});}}
         // A schedule runs with nobody watching: a site that signed it out is said to the owner now, once per site
         // per run, instead of waiting in a chat nobody opens (src/health-watch.js).
         // An account bot whose account already has an open sign-in card says nothing more: that card is the notice. Nor

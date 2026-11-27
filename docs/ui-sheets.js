@@ -1,8 +1,8 @@
 /** The two full-screen layers a signed-in person can still raise: sign-in (when the
  * session ends) and the change-password sheet. Everything else that used to be a
  * sheet here (new bot, new group, attach, scheduled task) is a page now (ui-profile.js). */
-import {esc, btn, field} from './ui-kit.js?v=eb9e01d67f';
-import {openSheet} from './ui-dialogs.js?v=eb9e01d67f';
+import {esc, btn, field} from './ui-kit.js?v=00e4948ba0';
+import {openSheet} from './ui-dialogs.js?v=00e4948ba0';
 
 const el = id => document.getElementById(id);
 
