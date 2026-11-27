@@ -117,7 +117,7 @@ export function liveRoutes(router, {workspaces}) {
   router.add('POST', '/api/browser-live/:botId/handback', 'admin', async c => {
     const botId = botOf(c), line = lineOf(c, botId);
     hub.handback(c.actor.workspaceId, botId, {agentId: line.agentId, account: line.account});
-    const signedIn = line.account ? await finishSignin(c.store, line.account, {actor: c.actor.email}) : null;
+    const signedIn = line.account ? await finishSignin(c.store, line.account, {actor: c.actor.email, botId}) : null;
     return {botId, state: entryOf(c, botId).state, ...(signedIn ? {signedIn: {resumed: signedIn.resumed}} : {})};
   });
 }

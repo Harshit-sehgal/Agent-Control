@@ -69,7 +69,7 @@ export const ASK_EXPIRY_MS = 24 * 3600000;
 export const MAX_SETTLED_ASKS = 500;
 
 const iso = () => new Date().toISOString();
-const botIds = state => new Set((state.groups || []).flatMap(g => (g.bots || []).map(b => b.id)));
+export const botIds = state => new Set((state.groups || []).flatMap(g => (g.bots || []).map(b => b.id)));
 
 /** The actions whose grant is for one site: a page, and a Send, Post or Delete click on it. */
 const PER_ORIGIN = ['browser.use', 'send', 'post', 'delete'];
@@ -415,11 +415,27 @@ export function createSigninAsk(state, {botId, runId = null, chatKey = null, acc
 
 /** The account's open sign-in card, or null. An entry whose ask is gone or settled, or whose bot left the roster, is
  * dropped from the map here, so a stale one never blocks a new card. */
+/** The bot that signs in as an account, if any: the first in roster order whose owner-only `browserAccount` names it. */
+function signsInAs(state, accountId) {
+  for (const group of state.groups || []) for (const bot of group.bots || []) if (bot.settings?.browserAccount === accountId) return bot;
+  return null;
+}
+
+/** The account's open sign-in card, or null.
+ *
+ * A card belongs to its account, not to the bot that happened to make it: when that bot is deleted, another bot that
+ * signs in as the same account takes it over, so the pages held on the card still find it and Hand back still answers
+ * it. Only when no bot signs in as the account any more is the card dropped (and `signin_pending` cleaned up). */
 export function openSigninAsk(state, accountId) {
   const map = state.signinPending;
   if (!map || typeof map !== 'object' || !(accountId in map)) return null;
   const ask = (state.asks || []).find(a => a.id === map[accountId]);
-  if (ask && isSigninAsk(ask) && ask.status === 'pending' && botIds(state).has(ask.botId)) return ask;
+  if (ask && isSigninAsk(ask) && ask.status === 'pending') {
+    if (botIds(state).has(ask.botId)) return ask;
+    // The bot that made it is gone: hand the card to another bot that still signs in as this account.
+    const next = signsInAs(state, accountId);
+    if (next) { ask.botId = next.id; return ask; }
+  }
   delete map[accountId];
   return null;
 }

@@ -7,7 +7,8 @@
  */
 import {addChatMessages} from '../shared/chats.js';
 import {primaryOf} from '../shared/company.js';
-import {askText} from '../shared/asks.js';
+import {askText, isSigninAsk} from '../shared/asks.js';
+import {parseQuietHours, inQuietHours} from '../shared/quiet-hours.js';
 
 export const askLineId = ask => `ask-${ask.id}`.slice(0, 64);
 
@@ -59,8 +60,14 @@ export function addAskLine(state, key, ask, bot, runId = null) {
 export const signinRoute = chatKey => (String(chatKey || '').startsWith('team-') ? `#chat/${chatKey}` : `#bot/${chatKey}`);
 
 /** Push the one notice for a new sign-in card. Quiet (never urgent): the owner signs in when they next pick up the
- * phone. Fire and forget, like `notifyAsks`. */
-export function notifySignin(store, ask, botName = 'A bot') {
+ * phone. Fire and forget, like `notifyAsks`.
+ *
+ * A push inside QUIET_HOURS would be dropped by the sender (`src/push.js`), and the card would then wait silently
+ * until it lapsed. So no attempt is made there, and the hourly ask sweep (`expirePendingAsks` in `src/ask-runs.js`)
+ * pushes each card made in those hours once the window ends, stamping `latePushAt` so it never repeats. Both read the
+ * same window from the environment; `now` is only overridden by tests. */
+export function notifySignin(store, ask, botName = 'A bot', {now = new Date(), hours = process.env.QUIET_HOURS, zone = process.env.QUIET_HOURS_TZ || ''} = {}) {
+  if (inQuietHours(parseQuietHours(hours), now, zone)) return false;
   Promise.resolve()
     .then(() => store.notify?.({
       title: `Sign in to ${ask.site}`,
@@ -69,4 +76,5 @@ export function notifySignin(store, ask, botName = 'A bot') {
       meta: {askId: ask.id, accountId: ask.accountId},
     }))
     .catch(error => console.error('Sign-in notification:', error.message));
+  return true;
 }

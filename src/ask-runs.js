@@ -10,11 +10,13 @@
  * grant) but resumes nothing.
  */
 import {startSweep} from './interval.js';
+import {parseQuietHours, inQuietHours} from '../shared/quiet-hours.js';
 import {answerAsk, expireAsks, isSigninAsk, openSigninAsk} from '../shared/asks.js';
 import {denyBrowserRequest} from '../shared/bot-browser.js';
 import {dispatchBrowserRequest, finishBrowserRequest} from './bot-browser.js';
 import {resumeAfterAsks} from './coordination.js';
 import {releaseSignin} from './signin-wait.js';
+import {notifySignin} from './ask-cards.js';
 import {fail} from './http.js';
 
 /** Dispatch a request nobody is waiting on a run for (a 1:1 chat). A failure is reported in the chat. */
@@ -85,15 +87,40 @@ export async function answerSigninFlow(store, askId, {signedIn = false, actor = 
 export async function finishSignin(store, accountId, opts = {}) {
   const pending = store.read().signinPending?.[accountId];
   if (!pending) return null;
-  const out = await store.update(s => { const card = openSigninAsk(s, accountId); return card ? releaseSignin(s, card.id, {signedIn: true}) : null; });
+  const out = await store.update(s => {
+    const card = openSigninAsk(s, accountId);
+    // The bot whose tab was handed back answers it, so a card made by a bot that has since been deleted keeps a name
+    // that exists.
+    return card ? releaseSignin(s, card.id, {signedIn: true, byBotId: opts.botId ?? null}) : null;
+  });
   if (!out) return null;
   const resumed = await carryOn(store, out, {actor: opts.actor ?? null, runtime: opts.runtime, executor: opts.executor});
   return {ask: store.read().asks.find(a => a.id === out.ask.id), resumed};
 }
 
+/** A sign-in card made inside QUIET_HOURS had its one push dropped. Once the window is over, push each such card that
+ * is still open, once, and stamp `latePushAt` so it can never repeat. A card made outside the window was pushed when it
+ * was made, and its `createdAt` says so, so it is never pushed late. Pure over the state; the caller does the pushes. */
+function lateSigninPushes(s, {now, botNameOf, window, zone}) {
+  const stamp = new Date(now).toISOString();
+  const late = [];
+  for (const ask of s.asks || []) {
+    if (!isSigninAsk(ask) || ask.status !== 'pending' || ask.latePushAt) continue;
+    // Only a card made inside the window had its push dropped.
+    if (!inQuietHours(window, new Date(ask.createdAt), zone)) continue;
+    ask.latePushAt = stamp;
+    late.push({ask, botName: botNameOf(ask.botId)});
+  }
+  return late;
+}
+
 /** Decline every ask whose 24 hours are up, release the pages it held, and let its run take its
- * closing turn. `now` is for tests. */
+ * closing turn. Also pushes, once, any sign-in card whose one push was dropped in quiet hours and whose
+ * window has since ended. `now` is for tests. */
 export async function expirePendingAsks(store, {now = new Date().toISOString(), executor, runtime} = {}) {
+  const window = parseQuietHours(process.env.QUIET_HOURS);
+  const zone = process.env.QUIET_HOURS_TZ || '';
+  const stillQuiet = inQuietHours(window, new Date(now), zone);
   const out = await store.update(s => {
     const result = expireAsks(s, now);
     const lapsed = [];
@@ -102,11 +129,15 @@ export async function expirePendingAsks(store, {now = new Date().toISOString(), 
       const request = (s.browserRequests || []).find(r => r.id === ask.requestId);
       if (request?.status === 'pending') denyBrowserRequest(s, request.id);
     }
+    const botNameOf = id => (s.groups || []).flatMap(g => g.bots || []).find(b => b.id === id)?.name || 'A bot';
+    // A push made in quiet hours was dropped: the first pass after the window ends is the one that sends it.
+    const late = !window || stillQuiet ? [] : lateSigninPushes(s, {now, botNameOf, window, zone});
     // A sign-in card is shared by every run that met the wall, not only the run that made it.
-    return {...result, resumeRunIds: [...new Set([...result.resumeRunIds, ...lapsed.flatMap(l => l.runIds)])]};
+    return {...result, late, resumeRunIds: [...new Set([...result.resumeRunIds, ...lapsed.flatMap(l => l.runIds)])]};
   });
+  for (const {ask, botName} of out.late) notifySignin(store, ask, botName);
   for (const runId of out.resumeRunIds) await resumeAfterAsks(store, runId, {executor, runtime});
-  return out;
+  return {...out, latePushed: out.late.length};
 }
 
 /** The hourly sweep for one workspace, and one pass at start-up for what lapsed while the server was off.

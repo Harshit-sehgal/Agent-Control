@@ -95,7 +95,7 @@ The server never dials the device. The device signs every request with HMAC (`do
   runs, `outsideMemory` (`src/coordination.js`) for runs handed memory written from outside text, `readOldChat` for
   a fallback's `search_chat` hit.
 - A later run whose chat holds a reply from a marked run is marked too.
-- Pruning keeps the marks (`keepOutsideMarks` in `shared/retention.js`).
+- Pruning keeps the marks (`keepOutsideMarks`, defined in `shared/asks.js` and called by `shared/retention.js`).
 - A marked run asks before every send or post, even with Hands-off on.
 - Spec §2.2 item 17: marks follow a run and its chat, not a bot.
 
@@ -127,7 +127,7 @@ The server never dials the device. The device signs every request with HMAC (`do
 
 **Schedules, watches and triggers.**
 - The durable task queue: `shared/tasks.js` (`PAYLOAD_KINDS`: `bot-task`, `group-run`, `agent-job`, `notification`;
-  `enqueueTask`, `claimDue`, `requeue`), the worker `src/queue.js`, the handlers `taskHandlers` in
+  `enqueueTask`, `claimTasks`, `requeue`), the worker `src/queue.js`, the handlers `taskHandlers` in
   `src/handlers.js`.
 - A schedule is a `bot-task`, and every run of one is a model turn. Bots propose schedules as setup cards; only the
   owner applies them.
@@ -238,7 +238,7 @@ These come from the code, not from AGENTS.md, and each has bitten before:
   `attachmentsLeftOut` list.
 - **A new task kind** needs a validator in `PAYLOAD_KINDS` (`shared/tasks.js`) and a handler in `taskHandlers`
   (`src/handlers.js`). The kill switch hard-codes `task.kind === 'bot-task'` in five functions in `shared/tasks.js`:
-  `enqueueTask`, `claimDue`, `requeue`, `pauseAllSchedules` and `resumeAllSchedules`. A new kind that acts on its
+  `enqueueTask`, `claimTasks`, `requeue`, `pauseAllSchedules` and `resumeAllSchedules`. A new kind that acts on its
   own must be held in all five.
 - **A new repeating per-workspace pass** goes through `startSweep` in `src/interval.js`, never a bare `setInterval`.
 - **The snapshot** sent to the UI is built from `SNAPSHOT_KEYS` in `src/routes-workflow.js`. The spec wants only counts
@@ -412,8 +412,8 @@ walk-through.
 
 | Need | What is there | Where |
 |---|---|---|
-| A durable queue | Kinds `bot-task`, `group-run`, `agent-job`, `notification`; leases, retries, idempotency keys | `PAYLOAD_KINDS`, `enqueueTask`, `claimDue`, `requeue` in `shared/tasks.js`; `createQueue`, `recoverQueue` in `src/queue.js`; `taskHandlers` in `src/handlers.js` |
-| The kill switch | Holds only `bot-task`, in five places | `enqueueTask`, `claimDue`, `requeue`, `pauseAllSchedules`, `resumeAllSchedules` in `shared/tasks.js` |
+| A durable queue | Kinds `bot-task`, `group-run`, `agent-job`, `notification`; leases, retries, idempotency keys | `PAYLOAD_KINDS`, `enqueueTask`, `claimTasks`, `requeue` in `shared/tasks.js`; `createQueue`, `recoverQueue` in `src/queue.js`; `taskHandlers` in `src/handlers.js` |
+| The kill switch | Holds only `bot-task`, in five places | `enqueueTask`, `claimTasks`, `requeue`, `pauseAllSchedules`, `resumeAllSchedules` in `shared/tasks.js` (`requeue` is private; also `shared/watches.js`, `src/triggers.js`) |
 | Claim before call | `running` in its own update; `running` at start-up becomes `unknown`, never repeated, with the `UNKNOWN` sentence | `runConnectorCalls` in `src/connector-runs.js` |
 | Exact-argument approval | `argsHash`, checked again when the call is made (`changed` in `src/connector-runs.js`) | `shared/connectors.js` |
 | A timed, undoable send | `holdSend`, `releaseSend`, `undoHeldSend`, `settleHeldOnStart` (a restart sends nothing) | `src/held-sends.js` |
@@ -1236,8 +1236,12 @@ These come from Phase 3's final whole-branch review and its per-task reviews. Th
 
 The items below are still open. Line numbers are from Phase 3's tree, so grep before you fix.
 
-**Do first (a real gap in Phase 3's promise)**
-- **A sign-in card made in quiet hours never buzzes, and later walls reuse it silently.**
+**Do first (a real gap in Phase 3's promise) — DONE**
+- **A sign-in card made in quiet hours never buzzed, and later walls reuse it silently.** *Fixed:* `notifySignin` makes
+  no attempt inside the window, and the hourly ask sweep (`expirePendingAsks`) pushes each still-open card made in those
+  hours once, quietly, after the window ends, stamping `latePushAt` so it never repeats. Both read `QUIET_HOURS` from
+  the same place. Test: `tests/signin-quiet-push.test.js`. AGENTS.md and `docs/DEPLOYMENT.md` updated.
+  The original wording, kept for history:
   - Where: `src/push.js` (`deliver` returns `'quiet'`), `notifySignin` in `src/ask-cards.js`, and the reuse path in
     `holdForSignin` in `src/signin-wait.js`.
   - What happens: keepers look every 30 minutes, so an overnight sign-out is found during `QUIET_HOURS`. Its one push
@@ -1254,7 +1258,12 @@ The items below are still open. Line numbers are from Phase 3's tree, so grep be
     again (no second push).
 
 **Optional**
-- **The card of a deleted bot strands another bot's run.**
+- **The card of a deleted bot strands another bot's run — DONE.** *Fixed:* a card belongs to its account. When the bot
+  that made it is gone, `openSigninAsk` hands it to another bot that signs in as the account (`signsInAs`), and
+  `releaseSignin` records the bot that answered it, so the card keeps a name that exists. A card nobody can take over
+  is dropped and `signin_pending` cleaned up. Tests: `tests/signin-card-owner.test.js`, and the end-to-end case in
+  `tests/signin-release.test.js`.
+  The original wording, kept for history:
   - What happens: bot A makes the card and bot B, on the same account, parks on it. Then A is deleted. `openSigninAsk`
     (`shared/asks.js`) drops a pending card whose bot is gone, so B's hand back answers nothing, and B waits 24 hours.
   - Fix: re-home the card to another bot that signs in as the account (`ask.botId = that bot`), and drop it only when

@@ -458,10 +458,11 @@ the task that waited on the card then carries on. For this to work from a phone:
   phone shows "Passwords and codes are only sent over HTTPS or from this computer."
   and nothing is typed. Taking control and handing back need no secret and work over
   plain HTTP.
-- **The notice is not pushed during `QUIET_HOURS`.** It is not urgent, so with
-  `QUIET_HOURS` set a card made in those hours is not pushed to the phone, then or
-  later. The card waits in the chat and in Needs you, so open the app when you wake.
-  A push when quiet hours end is a planned follow-up. Turn push on first, under
+- **The notice is not pushed during `QUIET_HOURS`; it is pushed once when the window ends.**
+  It is not urgent, so with `QUIET_HOURS` set a card made in those hours is not
+  pushed to the phone at once. The hourly ask sweep pushes it once, quietly, after
+  quiet hours end, and stamps it so it is never pushed twice. A card made outside
+  those hours is pushed at once, as before. Turn push on first, under
   Settings → Notifications (see "Push notifications" below).
 - The computer that holds the account must be running its app, with
   `AGENT_BROWSER=1`, since the sign-in happens in its browser.

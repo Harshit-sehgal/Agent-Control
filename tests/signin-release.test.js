@@ -16,6 +16,7 @@ import {resumeBrowserRun} from '../src/coordination.js';
 import {answerAskFlow, expirePendingAsks, answerSigninFlow, finishSignin} from '../src/ask-runs.js';
 import {releaseSignin, holdForSignin} from '../src/signin-wait.js';
 import {isSigninAsk, openSigninAsk, answeredText, SIGNIN_REFUSAL} from '../shared/asks.js';
+import {removeBot} from '../shared/workflow.js';
 import {BROWSER_ACCOUNTS_V1} from '../shared/device-features.js';
 import {company, model, ask as startRun} from './run-fixture.js';
 
@@ -575,4 +576,27 @@ test('answerSigninFlow and finishSignin: the card is found by account, and nothi
   assert.equal(await finishSignin(rg.store, A, {executor: rg.ai.executor}), null, 'the card is answered');
   await assert.rejects(() => answerSigninFlow(rg.store, done.ask.id, {signedIn: false}), error => error.status === 409);
   await assert.rejects(() => answerSigninFlow(rg.store, 'nope', {signedIn: false}), error => error.status === 404);
+});
+
+test('the card outlives the bot that made it: a deleted bot\'s card still answers another bot\'s parked run', async t => {
+  const rg = await rig(t);
+  // Scholar meets the wall and makes the card; Scribe meets the same wall and parks on the same card.
+  const one = await rg.parked('scholar');
+  const two = await rg.parked('scribe', 'Check the CRM too');
+  assert.equal(rg.cards().length, 1, 'one card for the account');
+  const [card] = rg.cards();
+  // The bot that made the card is deleted. Its own held page is denied (a stopped run takes no turn), and the card
+  // stays open for Scribe, which still waits on it.
+  await rg.store.update(s => { removeBot(s, 'home', rg.ids.scholar); });
+  assert.equal(rg.request(one.first.id).status, 'denied');
+  assert.equal(rg.run(two.run.id).status, 'awaiting_ask', 'Scribe is still parked on the card');
+  assert.equal(rg.store.read().asks.find(a => a.id === card.id).status, 'pending');
+  // Scribe's hand back answers the card and carries its run on.
+  const back = await rg.handback('scribe');
+  assert.deepEqual(back.body.signedIn, {resumed: 1}, 'the hand back answers the card');
+  const answered = rg.store.read().asks.find(a => a.id === card.id);
+  assert.equal(answered.status, 'allowed');
+  assert.equal(answered.botId, rg.ids.scribe, 'the card was re-homed to the bot that answered it');
+  assert.equal(rg.request(two.first.id).status, 'dispatched', 'Scribe\'s page goes out again');
+  assert.equal(rg.run(two.run.id).status, 'awaiting_browser');
 });
