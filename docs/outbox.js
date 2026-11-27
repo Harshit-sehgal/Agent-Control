@@ -113,9 +113,11 @@ export function laneLine(lane, item, reason) {
 /** The items of one batch card, in the order they will go out. Drafts and approved items only: a `sending` or
  * `unknown` item is not something a batch can approve, and a `sent` one is done. */
 export function batchOf(items, {lane = null, limit = MAX_BATCH} = {}) {
+  // Oldest first. Two made in the same turn share a timestamp, and the list's own order is the order they were made in,
+  // so a tie keeps it rather than sorting on the id (which would put them in an order the owner never saw).
   return (items || [])
     .filter(item => OPEN_STATUSES.includes(item.status) && (lane === null || item.lane === lane))
-    .sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || '') || String(a.id).localeCompare(String(b.id)))
+    .sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || ''))
     .slice(0, limit);
 }
 

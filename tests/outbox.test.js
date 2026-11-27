@@ -100,21 +100,22 @@ test('the daily cap counts what is scheduled or sent in the last 24 hours', () =
 });
 
 test('a batch card lists the open items in order, names the lane and offers each answer plus approve all', () => {
+  // Made in this order, a minute apart, so the card shows them in the order they were made whatever their ids are.
   const items = [
-    item({id: 'c', status: 'draft'}),
-    item({id: 'a', status: 'approved'}),
-    item({id: 'b', status: 'sent'}),
-    item({id: 'd', status: 'unknown'}),
+    item({id: 'c', status: 'draft', createdAt: '2026-11-27T09:57:00.000Z'}),
+    item({id: 'a', status: 'approved', createdAt: '2026-11-27T09:58:00.000Z'}),
+    item({id: 'b', status: 'sent', createdAt: '2026-11-27T09:59:00.000Z'}),
+    item({id: 'd', status: 'unknown', createdAt: '2026-11-27T09:59:30.000Z'}),
   ];
   const chosen = batchOf(items);
-  assert.deepEqual(chosen.map(i => i.id), ['a', 'c'], 'sent and unknown are not a batch the owner approves');
+  assert.deepEqual(chosen.map(i => i.id), ['c', 'a'], 'the order they were made in; sent and unknown are not a batch the owner approves');
   const card = batchCard(goal, items);
   assert.equal(card.kind, 'outbox-batch');
   assert.equal(card.lane, 'mail-sales');
   assert.equal(card.title, '2 drafts for sales@studio.test');
   assert.deepEqual(card.answers, ['approve', 'edit', 'drop']);
   assert.equal(card.approveAll, true);
-  assert.deepEqual(card.items.map(i => i.id), ['a', 'c']);
+  assert.deepEqual(card.items.map(i => i.id), ['c', 'a']);
   assert.equal(batchCard(goal, []), null);
   assert.equal(MAX_BATCH, 20);
   // A mix of lanes is named by each lane's account.

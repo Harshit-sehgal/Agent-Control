@@ -50,9 +50,13 @@ const publicItem = row => row ? ({
   payloadHash: row.payload_hash, status: row.status,
   fireAt: row.fire_at, timerId: row.timer_id,
   approval: parse(row.approval, null), result: parse(row.result, null), error: row.error,
+  // Why an item is `unknown`: a restart while it was being sent. The goal page shows it, so it survives a reopen.
+  ...(row.status === 'unknown' && row.error ? {unknownReason: row.error} : {}),
   createdAt: row.created_at, updatedAt: row.updated_at, scheduledAt: row.scheduled_at, sentAt: row.sent_at,
 }) : null;
 
+// Insertion order, not id order: drafts made in one turn share a timestamp, and the id order is not the order the
+// owner saw them in.
 const allRows = (store, goalId) => store.all('SELECT * FROM outbox_items WHERE goal_id=? ORDER BY created_at, rowid', goalId).map(publicItem);
 
 /** A goal's items, oldest first. */
@@ -158,7 +162,8 @@ export async function startOutbox(store, {now: at = Date.now()} = {}) {
   needsStore(store);
   const rows = store.all("SELECT * FROM outbox_items WHERE status='sending'").map(publicItem);
   const changed = settleOnStart(rows, {now: at});
-  for (const item of changed) write(store, item);
+  // The reason is part of the record, not only the returned value: the goal page reads it back.
+  for (const item of changed) write(store, {...item, error: item.unknownReason});
   return changed;
 }
 
