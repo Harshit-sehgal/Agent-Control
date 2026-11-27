@@ -29,6 +29,7 @@ import {initialState} from '../shared/core.js';
 import {DEFAULT_WORKSPACE, ROLES} from './auth.js';
 import {readDocuments, readMemory, readAsks} from './sqlite-store.js';
 import {GRANT_CHOICES, isAskAction} from '../shared/asks.js';
+import {ITEM_STATUSES as OUTBOX_STATUSES} from '../shared/outbox.js';
 import {INTERRUPT_STATUSES} from '../shared/coordination.js';
 import {validWorkspaceId} from './workspaces.js';
 import {MAX_FILE_BYTES, sniffType, cleanFileName, validAttachmentId, base64Bytes} from '../shared/attachments.js';
@@ -83,6 +84,31 @@ const REDACTED_PASSWORD_HASH = 'redacted';
 
 /** Browser-request cards live in kv, which backups exclude. A restored
  * awaiting_browser run would 409 the group with no card to finish it. */
+/** One restored outbox row under the spec's restore table (§9.4). A row that cannot be read is dropped rather than
+ * restored half-formed: it would be an item with no goal or no payload. */
+function settleRestoredItem(row) {
+  if (!row || typeof row.id !== 'string' || !row.id || typeof row.goal_id !== 'string' || !row.goal_id) return null;
+  if (!OUTBOX_STATUSES.includes(row.status)) return null;
+  const next = {...row};
+  if (next.status === 'sending') { next.status = 'unknown'; next.timer_id = null; next.error = next.error || 'the app stopped while this was being sent'; }
+  else if (next.status === 'scheduled') { next.status = 'approved'; next.fire_at = null; next.timer_id = null; }
+  return next;
+}
+
+/** One restored record row, or null. It must name a real goal, a collection name the app would accept, and JSON data. */
+function checkRestoredRecord(row) {
+  if (!row || typeof row.id !== 'string' || !row.id) return null;
+  if (typeof row.goal_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(row.goal_id)) return null;
+  if (typeof row.collection !== 'string' || !/^[A-Za-z_][A-Za-z0-9_-]{0,60}$/.test(row.collection)) return null;
+  try { const data = JSON.parse(row.data); if (!data || typeof data !== 'object' || Array.isArray(data)) return null; }
+  catch { return null; }
+  return {
+    ...row,
+    created_at: typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at)) ? row.created_at : new Date().toISOString(),
+    updated_at: typeof row.updated_at === 'string' && Number.isFinite(Date.parse(row.updated_at)) ? row.updated_at : new Date().toISOString(),
+  };
+}
+
 function interruptRestoredRun(row) {
   if (!row || typeof row !== 'object') return row;
   let doc = null;
@@ -438,6 +464,12 @@ export function importBackup(store, document, {force = false, primaryWorkspace =
       } : row);
       if (name === 'group_runs') rows = rows.map(interruptRestoredRun);
       if (name === 'asks') rows = rows.map(row => declineRestoredSignin(row, restoredAt));
+      // A goal's outbox follows the spec's restore table (§9.4): `sending` becomes `unknown`, `scheduled` goes back to
+      // `approved` with its timer cancelled, and a draft stays a draft. The row is otherwise checked like any other.
+      if (name === 'outbox_items') rows = rows.map(settleRestoredItem).filter(Boolean);
+      // A goal's records: each row is checked, so a hand-edited file cannot restore a row under a goal that is gone, a
+      // collection name that is not one, or a `data` blob that is not JSON (spec §9.4).
+      if (name === 'records') rows = rows.map(checkRestoredRecord).filter(Boolean);
       if (!rows.length) continue;
       // Column names go into the statement, so only the table's own are used.
       const known = new Set(store.all(`PRAGMA table_info(${name})`).map(c => c.name));

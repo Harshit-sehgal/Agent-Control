@@ -123,7 +123,9 @@ export function makeGoal({id, groupId, title, brief = '', leadBotId = null, metr
     })).filter(m => m.name),
     deadline: typeof deadline === 'string' && !Number.isNaN(Date.parse(deadline)) ? deadline : null,
     status: 'active',
-    ceilings: {...DEFAULT_CEILINGS, ...(ceilings || {})},
+    // Every ceiling is read through its own bound, so a hand-edited backup (or a blueprint) can never set one past its
+    // backstop on the way in (spec §9.3).
+    ceilings: Object.fromEntries(Object.entries(DEFAULT_CEILINGS).map(([name, fallback]) => [name, ceilingValue(name, ceilings?.[name], fallback)])),
     blueprintVersion: 0,
     createdAt: now,
     updatedAt: now,

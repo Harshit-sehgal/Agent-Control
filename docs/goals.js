@@ -8,7 +8,7 @@
  * - **The stand-up is handed only inside data**: code-computed numbers, declared `enum` labels, counts, and notes
  *   with no outside mark. A marked note is only counted, never quoted (spec §9.2).
  */
-import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=c14a9198ec';
+import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=b2401ddbb9';
 
 /** The most bots a goal may name. The app's own per-group cap, kept here so a ceiling can never pass it. */
 export const MAX_GOAL_BOTS = 12;
@@ -123,7 +123,9 @@ export function makeGoal({id, groupId, title, brief = '', leadBotId = null, metr
     })).filter(m => m.name),
     deadline: typeof deadline === 'string' && !Number.isNaN(Date.parse(deadline)) ? deadline : null,
     status: 'active',
-    ceilings: {...DEFAULT_CEILINGS, ...(ceilings || {})},
+    // Every ceiling is read through its own bound, so a hand-edited backup (or a blueprint) can never set one past its
+    // backstop on the way in (spec §9.3).
+    ceilings: Object.fromEntries(Object.entries(DEFAULT_CEILINGS).map(([name, fallback]) => [name, ceilingValue(name, ceilings?.[name], fallback)])),
     blueprintVersion: 0,
     createdAt: now,
     updatedAt: now,
