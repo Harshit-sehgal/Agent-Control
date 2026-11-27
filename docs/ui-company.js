@@ -10,9 +10,9 @@
  * A run's trace holds one entry per step: {botId, output}. A bot-to-bot ask is
  * two entries, {botId: asker, kind: 'ask', to, task} and then
  * {botId: asked, kind: 'peer', to: asker, output}. */
-import {face} from './ui-face.js?v=a26835ae30';
-import {plain} from './ui-kit.js?v=a26835ae30';
-import {waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=a26835ae30';
+import {face} from './ui-face.js?v=b0dc6375f9';
+import {plain} from './ui-kit.js?v=b0dc6375f9';
+import {waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=b0dc6375f9';
 
 const teamKey = id => `team-${id}`;
 const settingsOf = bot => bot?.settings || {};
@@ -274,6 +274,8 @@ export function companyRoute(hash, state) {
     case 'new-bot': return {newBot: true, ...(a ? {job: a} : {})};
     case 'new-thread': return {newThread: true};
     case 'company': return {company: true};
+    // A goal's own page: its group's profile with the goal's brief, metrics, ceilings, records, outbox and timers.
+    case 'goal': return (state?.goals || []).some(g => g.id === a) ? {goal: a} : home;
     case 'activity': return {activity: true};
     case 'group': return teamChat(teamKey(a));
     case 'chat':
@@ -295,5 +297,6 @@ export function companyHash(route) {
   if (route?.newThread) return 'new-thread';
   if (route?.company) return 'company';
   if (route?.activity) return 'activity';
+  if (route?.goal) return `goal/${e(route.goal)}`;
   return 'chats';
 }

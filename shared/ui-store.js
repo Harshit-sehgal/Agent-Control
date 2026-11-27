@@ -252,7 +252,7 @@ export function normalizeRoute(route) {
   if (r.profile && r.sub === 'permissions') return {settings: `perm/${r.profile}`};
   if (r.profile && r.sub === 'team') return {company: true};
   if (typeof r.settings === 'string') return r;
-  return ['bot', 'thread', 'profile', 'newBot', 'newThread', 'company', 'activity'].some(key => r[key]) ? r : {home: true};
+  return ['bot', 'thread', 'profile', 'newBot', 'newThread', 'company', 'activity', 'goal'].some(key => r[key]) ? r : {home: true};
 }
 
 /** Navigate. Every pane repaints from `store.route`, and the hash keeps

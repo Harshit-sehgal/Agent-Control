@@ -1,0 +1,161 @@
+/** The goal page and its cards, as pure view models.
+ *
+ * Spec §13.1: a goal's page lives on its group's profile and shows its Brief, Metrics, Ceilings, Records, Outbox and
+ * Timers; the group chat carries the outbox cards and the timer lines. Pure and browser-safe, so Node tests import it and
+ * the Pages demo renders the same rows (spec §13.2).
+ *
+ * Every number here is code-computed. Nothing on this page is a model's arithmetic, and a marked record field says so
+ * rather than showing its value as if the owner wrote it.
+ */
+import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=b0dc6375f9';
+import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=b0dc6375f9';
+import {isMarked, markedFields, NOTES} from './records-rules.js?v=b0dc6375f9';
+
+const MIN = 60000, HOUR = 3600000, DAY = 86400000;
+
+/** "in 5 minutes", "in 2 hours", "due now", "5 minutes ago": the words a countdown and a queue show. Pure. */
+export function inWords(whenMs, now = Date.now()) {
+  const ms = Number(whenMs) - Number(now);
+  if (!Number.isFinite(ms)) return '';
+  if (ms <= 0) return 'due now';
+  const unit = ms >= DAY ? [DAY, 'day'] : ms >= HOUR ? [HOUR, 'hour'] : [MIN, 'minute'];
+  const n = Math.round(ms / unit[0]);
+  return `in ${n} ${unit[1]}${n === 1 ? '' : 's'}`;
+}
+export const agoWords = (whenMs, now = Date.now()) => {
+  const ms = Number(now) - Number(whenMs);
+  return Number.isFinite(ms) && ms > 0 ? `${inWords(now - ms, now).replace(/^in /, '')} ago` : '';
+};
+
+/** One goal, with its group's bots, its ceilings and the day's budget: what the page needs in one object. */
+export function goalView(state, goalId, {now = Date.now()} = {}) {
+  const goal = (state?.goals || []).find(g => g.id === goalId) || null;
+  if (!goal) return null;
+  const group = (state?.groups || []).find(g => g.id === goal.groupId) || null;
+  const day = String(new Date(now).toISOString()).slice(0, 10);
+  const used = goal.byDay?.[day] || {modelRuns: 0, tokens: 0};
+  const items = (state?.outboxItems || []).filter(i => i.goalId === goalId);
+  const timers = (state?.tasks || []).filter(t => t.kind === 'timer' && t.payload?.goalId === goalId);
+  return {
+    id: goal.id,
+    goal,
+    group,
+    bots: (group?.bots || []).map(b => ({id: b.id, name: b.name})),
+    ceilings: ceilingsOf(goal),
+    budget: budgetLeft(goal, used),
+    used,
+    items,
+    timers,
+    records: state?.goalRecords?.[goalId] || {},
+    lanes: Object.fromEntries(Object.keys(goal.lanes || {}).map(k => [k, laneSettings(goal, k)])),
+    standupKey: `goal:${goal.id}:standup`,
+    counts: {records: Object.values(state?.goalRecords?.[goalId] || {}).reduce((n, rows) => n + (Array.isArray(rows) ? rows.length : 0), 0), outbox: items.length},
+  };
+}
+
+/** The metrics row: the goal's target and what the records say, in code. `have` is the record count for the metric's
+ * name when the caller maps it, so a page never asks a model to count. */
+export function metricRows(goal, have = {}, {now = Date.now()} = {}) {
+  return (goal?.metrics || []).map(m => {
+    const n = Number(have?.[m.name] ?? 0);
+    return {...m, have: Number.isFinite(n) ? n : 0, of: m.target ? `${Number.isFinite(n) ? n : 0} of ${m.target}${m.unit ? ` ${m.unit}` : ''}` : `${Number.isFinite(n) ? n : 0}${m.unit ? ` ${m.unit}` : ''}`};
+  });
+}
+
+/** Each ceiling as a row the page can show and edit. A ceiling with a backstop names it, so the owner sees the limit. */
+export function ceilingRows(goal) {
+  const c = ceilingsOf(goal);
+  // A `minutes` ceiling's value and its backstop are both shown in minutes, so the page never mixes milliseconds with them.
+  const scale = name => (name === 'minGapMs' ? 1 / 60000 : 1);
+  const row = (name, label, kind, hint = '') => ({name, label, value: c[name], kind, hint, editable: true,
+    ...(CEILING_BACKSTOP[name] !== undefined ? {max: Math.round(CEILING_BACKSTOP[name] * scale(name))} : {}),
+    ...(name === 'bots' ? {max: MAX_GOAL_BOTS} : {}),
+    // The value as the page shows it, so a caller never has to know a field is in milliseconds.
+    ...(kind === 'minutes' ? {shown: Math.round(Number(c[name]) / 60000)} : {})});
+  return [
+    row('bots', 'Bots', 'number', 'How many bots may work this goal.'),
+    row('modelRunsPerDay', 'Model runs a day', 'number', 'Every model call counts.'),
+    row('tokensPerDay', 'Tokens a day', 'number', ''),
+    row('actionsPerLanePerDay', 'Actions a lane a day', 'number', 'A send, a post or a connector write.'),
+    row('minGapMs', 'Shortest gap in a lane', 'minutes', 'A lane never sends faster than this.'),
+    row('quietHours', 'Quiet hours', 'quiet', 'Nothing goes out inside this window.'),
+    row('sendWithoutAsking', 'Send without asking', 'switch', 'Off by default, whatever Hands-off says.'),
+    row('signedInPagesAsImages', 'Signed-in pages as images', 'switch', 'Off by default: a screenshot sends private data to the model provider.'),
+  ];
+}
+
+/** The outbox, in the order the items were made: each with its status in words, its lane, and what the page may offer.
+ * An `unknown` item is the owner's to check, never to approve again (spec §8.2). */
+export function outboxRows(view, {now = Date.now()} = {}) {
+  return (view?.items || []).map(item => {
+    const lane = item.lane ? laneSettings(view.goal, item.lane) : null;
+    const who = lane?.account || lane?.channel || item.lane || '';
+    const open = ['draft', 'approved', 'scheduled'].includes(item.status);
+    return {
+      id: item.id,
+      title: item.title || 'An action',
+      lane: who,
+      status: item.status,
+      words: STATUS_WORDS[item.status] || item.status,
+      when: item.fireAt ? inWords(Date.parse(item.fireAt), now) : '',
+      canApprove: open,
+      canSendNow: ['approved', 'scheduled'].includes(item.status),
+      canEdit: open,
+      canDrop: open,
+      ...(item.status === 'unknown' ? {warning: item.unknownReason || 'It may have gone out; check before sending it again.'} : {}),
+      ...(item.error && item.status === 'failed' ? {warning: item.error} : {}),
+      ...(item.result?.url ? {link: item.result.url} : {}),
+    };
+  });
+}
+
+/** The batch card one lane would show: "3 drafts for sales@studio.test", with each item's own answers. */
+export const outboxCard = (view, {lane = null} = {}) => {
+  const items = batchOf(view?.items || [], {lane});
+  if (!items.length) return null;
+  const who = [...new Set(items.map(i => laneSettings(view.goal, i.lane).account || laneSettings(view.goal, i.lane).channel || i.lane).filter(Boolean))];
+  return {kind: 'outbox-batch', lane, title: `${items.length} draft${items.length === 1 ? '' : 's'} for ${who.join(', ') || 'this goal'}`, items: items.map(i => ({id: i.id, title: i.title, lane: i.lane})), answers: ['approve', 'edit', 'drop'], approveAll: true};
+};
+
+/** A goal's timers: a countdown, the account it will act in, and its three controls. A timer due now says so. */
+export function timerRows(state, goalId, {now = Date.now()} = {}) {
+  const goal = (state?.goals || []).find(g => g.id === goalId) || null;
+  return (state?.tasks || [])
+    .filter(t => t.kind === 'timer' && t.payload?.goalId === goalId && ['queued', 'paused'].includes(t.status))
+    .sort((a, b) => Date.parse(a.runAt || 0) - Date.parse(b.runAt || 0))
+    .map(t => {
+      const at = Number(t.payload?.timer?.at) || Date.parse(t.runAt || '') || null;
+      const itemId = t.payload?.timer?.then?.outbox || null;
+      const item = itemId ? (state.outboxItems || []).find(i => i.id === itemId) : null;
+      const lane = item?.lane && goal ? laneSettings(goal, item.lane) : null;
+      return {
+        id: t.id,
+        label: t.payload?.timer?.label || 'A timer',
+        at,
+        countdown: t.status === 'paused' ? 'held by the kill switch' : inWords(at, now),
+        account: lane?.account || lane?.channel || '',
+        itemId,
+        actions: ['now', 'cancel', 'edit'],
+      };
+    });
+}
+
+/** One collection's rows, with each row's marked fields named so the page never shows an outside value as the owner's. */
+export function recordRows(view, collection) {
+  const rows = view?.records?.[collection] || [];
+  return (Array.isArray(rows) ? rows : []).map(row => ({...row, marked: isMarked(row) ? markedFields(row) : []}));
+}
+
+/** The collections a goal keeps, notes last: what the Records tab lists. */
+export function recordCollections(view) {
+  return [...Object.keys(view?.records || {}).filter(k => k !== NOTES), ...(view?.records?.[NOTES] ? [NOTES] : [])];
+}
+
+/** The goal's status line: its own words, never a model's arithmetic. */
+export function goalStatusLine(view) {
+  if (!view) return '';
+  const {goal, budget} = view;
+  const state = goal.status === 'active' ? 'running' : goal.status;
+  const left = budget.out ? 'its budget is spent' : `${budget.modelRuns} model runs left today`;
+  return `${goal.title}: ${state}, ${left}.`;
+}

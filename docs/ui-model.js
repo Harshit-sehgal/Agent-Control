@@ -2,10 +2,10 @@
  * a pane shows: the chat list, a thread's timeline and the "needs you" count.
  * (The hash route lives in ui-company.js.) No DOM and no globals, so the product rules here are unit
  * tested directly (tests/ui-model.test.js). */
-import {botSettings} from './bot-settings.js?v=a26835ae30';
-import {STOPPABLE_STATUSES} from './run-state.js?v=a26835ae30';
-import {primaryOf} from './company.js?v=a26835ae30';
-import {plain} from './ui-kit.js?v=a26835ae30';
+import {botSettings} from './bot-settings.js?v=b0dc6375f9';
+import {STOPPABLE_STATUSES} from './run-state.js?v=b0dc6375f9';
+import {primaryOf} from './company.js?v=b0dc6375f9';
+import {plain} from './ui-kit.js?v=b0dc6375f9';
 
 const teamKey = groupId => `team-${groupId}`;
 const time = value => { const t = Date.parse(value || ''); return Number.isFinite(t) ? t : 0; };
@@ -21,7 +21,13 @@ export function runBelongsToChat(run, chatKey) {
  * the row that holds them. */
 export function needsYou(state, group) {
   if (!state || !group) return 0;
-  return (state.groupRuns || []).filter(r => r.groupId === group.id && r.status === 'awaiting_checkpoint').length;
+  const checkpoints = (state.groupRuns || []).filter(r => r.groupId === group.id && r.status === 'awaiting_checkpoint').length;
+  // A goal's outbox needs the owner too (spec §13.1): a draft waits for approval, and an `unknown` item waits to be
+  // checked. A `scheduled` or `sent` one does not: it is already the owner's decision.
+  const goal = (state.goals || []).find(g => g.groupId === group.id) || null;
+  if (!goal) return checkpoints;
+  const outbox = (state.outboxItems || []).filter(i => i.goalId === goal.id && (i.status === 'draft' || i.status === 'unknown')).length;
+  return checkpoints + outbox;
 }
 
 /** Pending browser requests in one chat that no ask covers (one made before asks existed). Dispatched and

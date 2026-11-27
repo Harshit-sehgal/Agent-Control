@@ -7,34 +7,34 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=a26835ae30';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=a26835ae30';
-import {requestOfMessage} from './bot-browser.js?v=a26835ae30';
-import {validHttpUrl} from './core.js?v=a26835ae30';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=a26835ae30';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=a26835ae30';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=a26835ae30';
-import {isPrimary} from './company.js?v=a26835ae30';
-import {hasJob, modelChip} from './ui-profile-model.js?v=a26835ae30';
-import {scheduleTaskBody} from './schedules.js?v=a26835ae30';
-import {briefingTaskBody} from './briefing.js?v=a26835ae30';
-import {feed, fileStrip} from './ui-feed.js?v=a26835ae30';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=a26835ae30';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=a26835ae30';
-import {askCard} from './ui-asks.js?v=a26835ae30';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=a26835ae30';
-import {undoToast} from './ui-settings.js?v=a26835ae30';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=a26835ae30';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=a26835ae30';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=a26835ae30';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=a26835ae30';
-import {toast, confirmSheet} from './ui-dialogs.js?v=a26835ae30';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=a26835ae30';
-import {cliChoice} from './ui-connect-model.js?v=a26835ae30';
-import {connectAppNow} from './ui-connect.js?v=a26835ae30';
-import {appById} from './app-catalog.js?v=a26835ae30';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=a26835ae30';
-import {usageWords} from './usage.js?v=a26835ae30';
+import {OFFJOB_CHOICES} from './off-job.js?v=b0dc6375f9';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=b0dc6375f9';
+import {requestOfMessage} from './bot-browser.js?v=b0dc6375f9';
+import {validHttpUrl} from './core.js?v=b0dc6375f9';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=b0dc6375f9';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=b0dc6375f9';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=b0dc6375f9';
+import {isPrimary} from './company.js?v=b0dc6375f9';
+import {hasJob, modelChip} from './ui-profile-model.js?v=b0dc6375f9';
+import {scheduleTaskBody} from './schedules.js?v=b0dc6375f9';
+import {briefingTaskBody} from './briefing.js?v=b0dc6375f9';
+import {feed, fileStrip} from './ui-feed.js?v=b0dc6375f9';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=b0dc6375f9';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=b0dc6375f9';
+import {askCard} from './ui-asks.js?v=b0dc6375f9';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=b0dc6375f9';
+import {undoToast} from './ui-settings.js?v=b0dc6375f9';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=b0dc6375f9';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=b0dc6375f9';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=b0dc6375f9';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=b0dc6375f9';
+import {toast, confirmSheet} from './ui-dialogs.js?v=b0dc6375f9';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=b0dc6375f9';
+import {cliChoice} from './ui-connect-model.js?v=b0dc6375f9';
+import {connectAppNow} from './ui-connect.js?v=b0dc6375f9';
+import {appById} from './app-catalog.js?v=b0dc6375f9';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=b0dc6375f9';
+import {usageWords} from './usage.js?v=b0dc6375f9';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -305,6 +305,8 @@ function entryHtml(entry, conv) {
     case 'no-model': return noModelEntry(entry);
     case 'offline': return offlineEntry(entry);
     case 'learned': return learnedEntry(entry);
+    case 'outbox': return outboxEntry(entry, conv);
+    case 'timer': return timerEntry(entry, conv);
     default: return '';
   }
 }
@@ -504,8 +506,64 @@ export const conversationChanges = {
   'ask-for': control => { lastsPicked.set(control.dataset.for, control.value); },
 };
 
+/** The outbox card in the goal's chat: each draft with its own Approve, Edit or Drop, and Approve all (spec §8.2). */
+function outboxEntry(entry, conv) {
+  const items = entry.items || [];
+  if (!items.length) return '';
+  return `<div class="cv-card ob-card" data-outbox="${esc(entry.goalId || '')}">
+    <div class="cv-card-top">${esc(entry.title)}</div>
+    <ul class="ob-list">${items.map(i => `<li class="ob-item" data-item="${esc(i.id)}"><span class="ob-title">${esc(i.title || 'An action')}</span>
+      <span class="ob-acts"><button class="mini" data-action="outbox-approve" data-id="${esc(i.id)}">Approve</button><button class="mini" data-action="outbox-edit" data-id="${esc(i.id)}">Edit</button><button class="mini" data-action="outbox-drop" data-id="${esc(i.id)}">Drop</button></span></li>`).join('')}</ul>
+    <button class="prim" data-action="outbox-approve-all">Approve all</button>
+  </div>`;
+}
+
+/** A timer's line in the chat: a countdown, the account it will act in, and Do it now, Cancel and Edit (spec §8.1). */
+function timerEntry(entry) {
+  const t = entry.timer || {};
+  return `<div class="cv-line cv-timer" data-timer="${esc(t.id || '')}">
+    <span class="cv-timer-label">${esc(t.label || 'A timer')}</span>
+    <span class="cv-timer-when">${esc(t.countdown || '')}</span>
+    ${t.account ? `<span class="cv-timer-account">${esc(t.account)}</span>` : ''}
+    <span class="cv-timer-acts"><button class="mini" data-action="timer-now" data-id="${esc(t.id || '')}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(t.id || '')}">Cancel</button></span>
+  </div>`;
+}
+
+/** Answer one outbox item; every repaint reads the new status from the snapshot. */
+async function answerOutbox(id, answer) {
+  const item = (store.state?.outboxItems || []).find(i => i.id === id);
+  if (!item) throw new Error('That draft is no longer waiting.');
+  await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, {method: 'POST', body: {answer}});
+  await sync();
+  changed();
+}
+
 export const conversationActions = {
   'ask-answer': b => answerAsk(b.dataset.id, b.dataset.choice),
+  'outbox-approve': b => answerOutbox(b.dataset.id, 'approve'),
+  'outbox-edit': b => answerOutbox(b.dataset.id, 'edit'),
+  'outbox-drop': b => answerOutbox(b.dataset.id, 'drop'),
+  'outbox-approve-all': b => {
+    const card = b.closest('.ob-card');
+    const ids = [...(card?.querySelectorAll('.ob-item') || [])].map(li => li.dataset.item);
+    return Promise.all(ids.map(id => answerOutbox(id, 'approve')));
+  },
+  // A timer's own controls: send its item now, or cancel it.
+  'timer-now': async b => {
+    const timer = (store.state?.tasks || []).find(t => t.id === b.dataset.id);
+    const itemId = timer?.payload?.timer?.then?.outbox;
+    if (!itemId) throw new Error('That timer has nothing to send.');
+    const item = (store.state?.outboxItems || []).find(i => i.id === itemId);
+    if (!item) throw new Error('That timer\'s item is gone.');
+    await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(itemId)}/send`, {method: 'POST'});
+    await sync();
+    changed();
+  },
+  'timer-cancel': async b => {
+    await api(`/api/tasks/${encodeURIComponent(b.dataset.id)}/cancel`, {method: 'POST'}).catch(() => null);
+    await sync();
+    changed();
+  },
   // The sign-in card's Take control: the ask's own bot and address, read from the state, not from the page.
   'signin-take-control': b => {
     const ask = (store.state?.asks || []).find(a => a.id === b.dataset.id);

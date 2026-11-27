@@ -64,7 +64,7 @@ function keepFocus(paint) {
 }
 /** One renderer per route key: it gets the route and returns the page's markup. */
 export const PAGE_VIEWS = {...profileViews, ...settingsViews};
-const PAGE_KEYS = ['profile', 'settings', 'newBot', 'company', 'activity'];
+const PAGE_KEYS = ['profile', 'settings', 'newBot', 'company', 'activity', 'goal'];
 const pageView = route => PAGE_VIEWS[PAGE_KEYS.find(k => (k === 'settings' ? typeof route.settings === 'string' : route[k]))](route);
 
 let lastDesk = null, lastHome = '';
