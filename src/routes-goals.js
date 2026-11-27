@@ -16,6 +16,7 @@ import {collectionShape} from '../shared/records-rules.js';
 import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';
 import {runStandup} from './standup.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, roleToBot, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate, installPlan, goalTemplate, MAX_GOAL_TEMPLATES} from '../shared/goal-templates.js';
 import {batchCard, laneSettings, laneKeys} from '../shared/outbox.js';
 import {cleanText} from '../shared/core.js';
 
@@ -182,6 +183,42 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const item = await addItem(c.store, {goalId: goal.id, ...body});
     return {item};
+  });
+
+  // Goal templates: the four built-ins, and the owner's own. Installing one fills its blanks and hands back the
+  // blueprint, which the ordinary Check and Apply routes take: one Apply card, as spec §10.3 says.
+  router.add('GET', '/api/goal-templates', 'member', c => ({
+    builtIn: BUILT_IN_GOAL_TEMPLATES.map(t => ({name: t.name, title: t.title, about: t.about, blanks: t.blanks, powers: t.powers})),
+    saved: (c.store.read().goalTemplates || []).map(t => ({name: t.name, title: t.title, about: t.about, blanks: t.blanks})),
+  }));
+
+  router.add('POST', '/api/goal-templates/:name/fill', 'owner', async c => {
+    const body = (await c.body()) || {};
+    const template = BUILT_IN_GOAL_TEMPLATES.find(t => t.name === c.params.name)
+      || (c.store.read().goalTemplates || []).find(t => t.name === c.params.name) || null;
+    if (!template) fail('That template is not one this app has.', 404);
+    const filled = fillTemplate(template, body.values || {});
+    if (!filled.ok) fail(filled.problems[0], 400);
+    // The card lists the powers the template needs, and a goal whose ceilings forbid one refuses the install here.
+    const goal = body.goalId ? goalOf(c, body.goalId) : null;
+    const plan = installPlan(template, filled.blueprint, {ceilings: goal ? ceilingsOf(goal) : null});
+    if (!plan.ok) fail(plan.problems[0], 409);
+    return {blueprint: filled.blueprint, powers: plan.powers, title: template.title, note: 'This is the same Apply card a blueprint gets: nothing takes effect until you apply it.'};
+  });
+
+  // Saving a working team as a template: its account and connection choices are left out, and it is a `goal` kind beside
+  // the message templates.
+  router.add('POST', '/api/goal-templates', 'owner', async c => {
+    const body = (await c.body()) || {};
+    if (!body.blueprint || !Array.isArray(body.blueprint.roles)) fail('Send the blueprint to save.', 400);
+    const made = goalTemplate({name: body.name, title: body.title, about: body.about, blanks: body.blanks, blueprint: body.blueprint});
+    await c.store.update(s => {
+      s.goalTemplates ??= [];
+      s.goalTemplates = s.goalTemplates.filter(t => t.name !== made.name).concat(made).slice(-MAX_GOAL_TEMPLATES);
+      logActivity(s, {kind: 'goal', text: `Goal template saved: ${made.name}`});
+      return true;
+    });
+    return {template: {name: made.name, title: made.title}};
   });
 
   // A blueprint: the goal's team as one document. The lead may propose; only the owner's Apply changes the team.
