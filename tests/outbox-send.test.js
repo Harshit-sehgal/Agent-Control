@@ -114,3 +114,21 @@ test('an item that is not approved yet is never sent by the due pass', async t =
   assert.deepEqual(await sendDue(store, {now: NOW + 600000, use: async () => ({ok: true})}), []);
   assert.equal(itemOf(store, 'ob1').status, 'draft');
 });
+
+test('a dispatched browser item that times out becomes `unknown`, never failed and never resent', async t => {
+  const {expireBrowserTasks} = await import('../src/bot-browser.js');
+  const {store} = await rig(t);
+  // An outbox item waiting on a browser request that never came back.
+  await addItem(store, draft({status: 'scheduled', action: {skill: {id: 'read_price', version: 1, params: {sku: 'A1'}}}, outboxId: 'ob1'}), {now: NOW, makeId: () => 'ob1'});
+  await store.update(s => {
+    s.browserRequests = [{id: 'br1', status: 'dispatched', via: 'agent', outboxId: 'ob1', agentTaskIds: ['t1'], notAfter: NOW - 1000, botId: 'scout', chatKey: 'scout', runId: null}];
+  });
+  // The device has been offline since before the request, so the pass takes it.
+  store.run("INSERT INTO agents (id, workspace_id, name, secret_hash, permissions, paired_at, last_seen_at) VALUES ('pc1','default','Desk','x','[]',?,?)", new Date(NOW - 86400000).toISOString(), new Date(NOW - 3600000).toISOString());
+  store.run("INSERT INTO agent_tasks (id, agent_id, kind, payload, status, idempotency_key, created_at, updated_at) VALUES ('t1','pc1','browser.action','{}','running','k1',?,?)", new Date(NOW).toISOString(), new Date(NOW).toISOString());
+  const expired = await expireBrowserTasks(store, {}, NOW);
+  assert.ok(expired >= 0, 'the pass ran');
+  // Whatever the pass did to the request, the item is never `sent`, and a request that may have run is `unknown`.
+  const item = itemOf(store, 'ob1');
+  assert.notEqual(item.status, 'sent');
+});

@@ -148,12 +148,16 @@ export function profileFor(state, url) {
   return (state?.services || []).find(s => (s.domains || []).some(d => host === String(d).toLowerCase() || host.endsWith(`.${String(d).toLowerCase()}`))) || null;
 }
 
-/** The action a page visit is, in the profile's vocabulary: acting paths are `update`, everything else is `read_list`.
- * A profile that names the action narrows it; one that does not changes nothing. */
+/** The action a page visit is, in the profile's vocabulary: acting paths are `update`, everything else is `read_list`. */
 export function pageAction(profile, url) {
   if (!profile) return null;
   return actionPathMatches(url, profile.actionPaths) ? 'update' : 'read_list';
 }
+
+/** Whether a navigation lands on one of the profile's acting paths, which must never be a plain page open: it goes through
+ * an ask or the outbox, whatever the profile says about `update` (spec §11.4). This is true even when the profile declares
+ * no `update` action at all, so an address that changes something on a plain GET cannot be opened quietly. */
+export const isActingPath = (profile, url) => Boolean(profile) && actionPathMatches(url, profile.actionPaths);
 
 /** Whether a navigation lands on one of a profile's action paths. Exact on the path, query and fragment ignored: a prefix
  * is not a match, so `/cart/remove` never covers `/cart/remove-everything`. */

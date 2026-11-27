@@ -23,7 +23,7 @@
 import {cleanText, validHttpUrl} from './core.js';
 import {fail} from './errors.js';
 import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js';
-import {profileFor, pageAction, mayAct} from './services.js';
+import {profileFor, pageAction, mayAct, isActingPath} from './services.js';
 import {botSettings} from './bot-settings.js';
 import {controlFence} from './reply-blocks.js';
 import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js';
@@ -688,9 +688,14 @@ export function recordBrowserRequests(state, {bot, groupId, chatKey, output, dep
     // A service profile can only narrow what a page visit may do (spec §11.1): if the page is on a service the owner
     // defined, and the profile marks that action `never` or asks each time, the gate follows it. `mayAct` takes the
     // gate's own answer and returns the stricter of the two, so a profile never widens anything.
-    const profile = profileFor(state, item.request?.url || item.request?.steps?.find(x => x?.op === 'navigate')?.url || '');
+    const pageUrl = item.request?.url || item.request?.steps?.find(x => x?.op === 'navigate')?.url || '';
+    const profile = profileFor(state, pageUrl);
+    // An acting path is never a plain open, whatever the profile says about `update`: it goes through an ask (spec §11.4).
+    const acting = isActingPath(profile, pageUrl);
     const decision0 = decide(state, bot, needs, {goalId: run?.goalId || null, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
-    const narrowed = profile ? mayAct(profile.actions?.[pageAction(profile, item.request?.url || '')], {grant: decision0.verdict === 'allow' ? 'allow' : decision0.verdict === 'deny' ? 'deny' : 'ask'}) : decision0.verdict;
+    const narrowed = profile
+      ? (acting ? 'ask' : mayAct(profile.actions?.[pageAction(profile, pageUrl)], {grant: decision0.verdict === 'allow' ? 'allow' : decision0.verdict === 'deny' ? 'deny' : 'ask'}))
+      : decision0.verdict;
     const decision = narrowed === decision0.verdict ? decision0 : narrowed === 'deny'
       ? {verdict: 'deny', message: `${profile.service} does not allow that, so it was not opened. Change it in Settings → Services.`}
       : narrowed === 'ask' ? {verdict: 'ask', ...decision0, need: decision0.need} : {verdict: 'allow'};

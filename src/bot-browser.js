@@ -318,6 +318,14 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
         : Number.isFinite(request.notAfter) && nowMs > request.notAfter ? 'Your computer did not open the page in time.' : null;
       if (!reason) continue;
       agent.failAgentTasks(store, [taskId], reason);
+      // A request an outbox item is waiting on may have reached the page before the app again lost it, so the item becomes
+      // `unknown` rather than `failed`: it is never resent, and the owner is told to check (spec §8.2).
+      if (request.outboxId) {
+        try {
+          const {settleUnknown} = await import('./outbox.js');
+          await settleUnknown(store, request.outboxId, {now: nowMs, reason: `${reason} It may have gone out.`});
+        } catch { /* the item was dropped meanwhile: nothing to settle */ }
+      }
       if (await onAgentTaskResult(store, taskId, hooks)) expired++;
     }
   }

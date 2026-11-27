@@ -159,3 +159,16 @@ test('a page on a service the owner defined follows that profile\'s action, and 
   assert.equal(mayAct({allowed: 'yes'}, {grant: 'ask'}), 'ask');
   assert.equal(mayAct({allowed: 'yes'}, {grant: 'deny'}), 'deny');
 });
+
+test('an acting path asks even when the profile declares no `update` action, so it is never a plain open', async () => {
+  const {isActingPath, mayAct, pageAction} = await import('../shared/services.js');
+  const bare = {...profile(), actions: {read_item: {method: 'browser', allowed: 'yes'}}};
+  // The path acts, and the profile says nothing about `update`: it must still ask, not open quietly.
+  assert.equal(isActingPath(bare, 'https://supplier-a.example/cart/remove?sku=A1'), true);
+  assert.equal(pageAction(bare, 'https://supplier-a.example/cart/remove?sku=A1'), 'update');
+  assert.equal(bare.actions.update, undefined, 'the profile declares no update action at all');
+  // `mayAct` alone would allow it (no action, grant allow), which is exactly why the gate forces `ask` for an acting path.
+  assert.equal(mayAct(bare.actions.update, {grant: 'allow'}), 'allow');
+  assert.equal(isActingPath(bare, 'https://supplier-a.example/part/AB-12'), false);
+  assert.equal(isActingPath(null, 'https://supplier-a.example/cart/remove'), false);
+});
