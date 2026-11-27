@@ -37,7 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {startBrowserSession, ACTION_OPS, MAX_ACTIONS} from './browser.mjs';
 import {FOCUSED_IS_SECRET_JS, TAG_FOCUSED_SECRET_JS, CLEAR_SECRETS_ON_HANDBACK_JS, rememberTyped, scrubTyped} from './page-secrets.mjs';
-import {hostAllowed, hostOf} from '../shared/bot-browser.js';
+import {hostAllowed, hostOf, isSigninHost} from '../shared/bot-browser.js';
 import {accountWall, onSite, stepsAct} from '../shared/browser-accounts.js';
 import {cleanInput, KEYS, VIEWPORT} from './live-input.mjs';
 import {ACCOUNT_ID} from '../shared/bot-settings.js';
@@ -318,9 +318,13 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
   function noteResult(account, url, result, clicked) {
     const site = listed?.get(account)?.site;
     if (!site) return;
+    const landing = hostOf(result?.finalUrl || result?.url);
     let found;
     if (accountWall(site, url, result, {clicked})) found = 'signed-out';
-    else if (onSite(hostOf(result?.finalUrl || result?.url), site)) found = 'signed-in';
+    // A click or a type that ended on an identity provider says nothing about the account, even when the IdP host is on
+    // the account's own site (`google.com` and `accounts.google.com`): leave the state as it was (AGENT-PROTOCOL).
+    else if (clicked && isSigninHost(landing)) return;
+    else if (onSite(landing, site)) found = 'signed-in';
     else return;
     const first = restoredPending.delete(account), before = states.get(account);
     // `lost`: the jar was put back and the first look at the site found a sign-in page, so the site keeps its sign-in outside cookies.

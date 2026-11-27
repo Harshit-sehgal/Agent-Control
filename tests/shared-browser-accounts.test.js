@@ -267,3 +267,21 @@ test('an account with nothing open any more still forgets what was typed on it w
   await sb.setAccounts([{id: A, site: ''}, {id: B, site: ''}]);
   assert.ok(JSON.stringify(await sb.run('scout', {url: ECHO, account: A})).includes(TYPED), 'nothing of it is left to hide');
 });
+
+test('a click that lands on an identity provider says nothing about the account, even when the site is its parent', async t => {
+  // The account is typed as `docs.example.com`, and a step task clicks through to an identity provider. The landing is
+  // not a detected wall (the click was the bot's own step) and it must not be read as signed in either: the account's
+  // state is left as it was (handoff §6.2, AGENT-PROTOCOL).
+  const {sb} = rig(t, {jars: memJars({[A]: [who('alice')]}), allow: ['docs.example.com', 'accounts.google.com'], pages: {
+    [URL_]: () => ({title: 'Docs', text: 'Sign in with Google', elements: [{index: 1, tag: 'button', text: 'Continue with Google'}]}),
+    'https://accounts.google.com/v3/signin/identifier': () => ({title: 'Sign in', text: 'Choose an account', elements: [{index: 2, tag: 'input', type: 'password'}]}),
+  }});
+  await sb.setAccounts([{id: A, site: 'docs.example.com'}]);
+  // The first look signs it in, so there is a state to leave alone.
+  await sb.run('scout', {url: URL_, account: A});
+  assert.equal(sb.accountStates().find(s => s.id === A).state, 'signed-in');
+  const steps = [{op: 'click', index: 1}];
+  await sb.run('scout', {url: URL_, account: A, steps});
+  const after = sb.accountStates().find(s => s.id === A);
+  assert.equal(after.state, 'signed-in', 'the clicked IdP landing left the state as it was');
+});

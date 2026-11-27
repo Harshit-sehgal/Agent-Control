@@ -8,12 +8,12 @@
  * permission. It changes `state` in place, so the caller wraps it in its own
  * write (a store update, or the demo's state object).
  */
-import {activity} from './core.js?v=66fec900ee';
-import {logActivity} from './activity-log.js?v=66fec900ee';
-import {isLead, managerOf, companyBots} from './company.js?v=66fec900ee';
-import {noteBotWork} from './runaway.js?v=66fec900ee';
-import {TINT_COUNT} from './ui-kit.js?v=66fec900ee';
-import {MAX_BOTS_PER_GROUP, buildCreatedBot, nameFromSentence, firstUnusedTint} from './bot-create.js?v=66fec900ee';
+import {activity} from './core.js?v=75873cc3a0';
+import {logActivity} from './activity-log.js?v=75873cc3a0';
+import {isLead, managerOf, companyBots} from './company.js?v=75873cc3a0';
+import {noteBotWork} from './runaway.js?v=75873cc3a0';
+import {TINT_COUNT} from './ui-kit.js?v=75873cc3a0';
+import {MAX_BOTS_PER_GROUP, buildCreatedBot, nameFromSentence, firstUnusedTint} from './bot-create.js?v=75873cc3a0';
 
 /** `{record, groupName}` (no group name when there is only one company) for the bot that was added, or `{refused}` with the
  * reason, in words that follow "tried to create a new bot, but". */

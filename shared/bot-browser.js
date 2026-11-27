@@ -292,15 +292,25 @@ export function onSite(host, site) {
   return Boolean(h && s && (h === s || h.endsWith(`.${s}`)));
 }
 
+/** The path words that mean a page is the account's own, not its wall: a signed-in bot that opens a change-password form
+ * shows a password field too, and treating that as the wall would hold a healthy run (handoff §6.2). */
+const SIGNED_IN_PATH = /^\/(?:[\w-]+\/)*(?:settings?|account|profile|password|security|preferences|user|me)(?:\/|$)/i;
+
 /** The site to sign in to for a page result: `signinSite` of where the page ended, else, when the page shows a visible
- * password field (the snapshot lists only visible elements), the page's own host, else null. */
-export function signinPage(result) {
+ * password field (the snapshot lists only visible elements) and nothing says the account is signed in, the page's own
+ * host, else null. `signedIn` lets a caller that knows the page is a signed-in one say so. */
+export function signinPage(result, {signedIn = false} = {}) {
   const r = result && typeof result === 'object' ? result : {};
   const url = r.finalUrl || r.url;
   const site = signinSite(url);
   if (site) return site;
+  if (signedIn) return null;
   if (!(Array.isArray(r.elements) ? r.elements : []).some(e => e && e.tag === 'input' && e.type === 'password')) return null;
-  try { return new URL(url).hostname.toLowerCase() || null; } catch { return null; }
+  try {
+    const u = new URL(url);
+    if (SIGNED_IN_PATH.test(u.pathname)) return null;
+    return u.hostname.toLowerCase() || null;
+  } catch { return null; }
 }
 
 /** Page text the next bot turn can draft from: `limit` characters at most. `part` (from 1) reads a long page in

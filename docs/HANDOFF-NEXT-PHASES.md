@@ -1268,18 +1268,15 @@ The items below are still open. Line numbers are from Phase 3's tree, so grep be
     (`shared/asks.js`) drops a pending card whose bot is gone, so B's hand back answers nothing, and B waits 24 hours.
   - Fix: re-home the card to another bot that signs in as the account (`ask.botId = that bot`), and drop it only when
     there is none. Add one test.
-- **A visible password field on the account's own site reads as the wall.** An example is a signed-in bot that clicks
-  into a change-password form (`accountWall` in `shared/browser-accounts.js`).
-  - It fails safe: two holds, then the bot gets the page.
-  - The `clicked` flag could also gate this branch, for an end page that is not a sign-in path.
+- **A visible password field on the account's own site reads as the wall — DONE.** *Fixed:* `signinPage` no longer
+  treats any password field as a wall. A field on an account, settings or change-password path is the account's own
+  form, `accountWall` only falls back to a field on the page that was *asked for* (so a two-step login is still found),
+  and a caller that knows the page is signed in can say so. Test: `tests/account-wall.test.js`.
 
-- **An account whose site is the parent of the IdP host reads signed in after a clicked wall.**
-  - What happens: a signed-out account typed as `google.com` (or `live.com`, `apple.com`) runs a step task that lands
-    on `accounts.google.com`. The `clicked` gate in `accountWall` passes, then `noteResult` in
-    `agent/shared-browser.mjs` falls through to `onSite` and records `signed-in`. It heals at the keeper's next look
-    (30 minutes), and it contradicts `docs/AGENT-PROTOCOL.md` ("the account's state is left as it was").
-  - Fix: in `noteResult`, return with no finding when `clicked && isSigninHost(finalHost)`, before the `onSite` branch.
-    Add a keeper test with site `google.com`.
+- **An account whose site is the parent of the IdP host reads signed in after a clicked wall — DONE.** *Fixed:*
+  `noteResult` in `agent/shared-browser.mjs` returns with no finding when a click or a type led to an identity provider,
+  before the `onSite` branch, so the state is left as it was. Tests: `tests/account-wall.test.js`, and the device case
+  in `tests/shared-browser-accounts.test.js`.
 - **A run whose resume write fails stays `awaiting_ask` forever.** `carryOn` in `src/ask-runs.js` now logs the
   failure, but `lapseOrphans` and `expireAsks` only look at pending asks, and `markInterrupted` skips `awaiting_ask`.
   Fix: give such a run the orphan treatment, or retry it on the next ask sweep.

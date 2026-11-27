@@ -7,10 +7,10 @@
  *
  * Pure and browser-safe, no secrets: a jar never reaches this file. The route checks that `deviceId` is a paired
  * computer of the workspace; the rules here check only its shape. */
-import {cleanText} from './core.js?v=66fec900ee';
-import {fail} from './errors.js?v=66fec900ee';
-import {hostOf, onSite, isSigninHost, signinPage} from './bot-browser.js?v=66fec900ee';
-import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js?v=66fec900ee';
+import {cleanText} from './core.js?v=75873cc3a0';
+import {fail} from './errors.js?v=75873cc3a0';
+import {hostOf, onSite, isSigninHost, signinPage} from './bot-browser.js?v=75873cc3a0';
+import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js?v=75873cc3a0';
 
 export const MAX_ACCOUNTS = 20;
 export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'unknown'];
@@ -114,12 +114,22 @@ export const stepsAct = steps => (Array.isArray(steps) ? steps : []).some(step =
  * an identity provider is the bot going through a sign-in it chose ("Continue with Google", an OAuth connect), not
  * the account's wall. A plain read or a navigate the site sends there still is, and so is a click that ends on the
  * site's own sign-in page. The device and the server both decide with this. */
+/** Whether a page came back as its account's own sign-in wall. `url` is the address that was asked for, so a two-step
+ * login whose second page has no path word (only a password field) is still found: the page that was *asked for* was
+ * the sign-in path. `clicked` is whether the task clicked or typed, because a click on Continue with Google is the bot's
+ * own step and a landing on an identity provider after it says nothing about the account. */
 export function accountWall(site, url, result, {clicked = false} = {}) {
   const r = result && typeof result === 'object' ? result : {};
-  if (clicked && isSigninHost(hostOf(r.finalUrl || r.url))) return false;
+  const landing = hostOf(r.finalUrl || r.url);
+  // The bot's own click took it to an identity provider: that is not a detected wall, and the account's state is left as
+  // it was. This also covers a site that is the parent of the IdP host (`google.com` and `accounts.google.com`).
+  if (clicked && isSigninHost(landing)) return false;
   const page = signinPage(result);
   if (page && onSite(page, site)) return true;
-  return onSite(hostOf(url), site) && isSigninHost(hostOf(r.finalUrl || r.url));
+  // A password field on the page that was asked for, when the page it ended on has no path word: a two-step login.
+  if (signinPage({...r, url: r.finalUrl || r.url}) === null && signinPage({url}) !== null && Array.isArray(r.elements)
+    && r.elements.some(e => e && e.tag === 'input' && e.type === 'password') && onSite(landing, site)) return true;
+  return onSite(hostOf(url), site) && isSigninHost(landing);
 }
 
 /** The computer a bot's pages run on: its account's, else its own pin, else null for any computer. */
