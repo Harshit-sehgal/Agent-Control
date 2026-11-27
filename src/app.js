@@ -48,6 +48,7 @@ import {liveRoutes} from './routes-live.js';
 import {browserAccountRoutes} from './routes-browser-accounts.js';
 import {fileRoutes} from './routes-files.js';
 import {goalRoutes} from './routes-goals.js';
+import {startOutbox, settleRestoredItems} from './outbox.js';
 import {pruneAttachments} from './attachments.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'shared');
@@ -73,6 +74,8 @@ export function createWorkspaceStarter({auth, push}) {
     const ready = (async () => {
       await ws.update(s => { wf.migrate(s); });
       await markInterrupted(ws);
+      // An item still `sending` when the server comes back is `unknown`: it may have gone out, so it is never resent.
+      for (const item of await startOutbox(ws)) console.log(`Outbox: ${item.title || item.id} may have been sent, so it was not tried again.`);
       await migrateModelBooks(ws);
       await recoverQueue(ws);
     })();

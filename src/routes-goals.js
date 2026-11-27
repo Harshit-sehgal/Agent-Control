@@ -13,6 +13,8 @@ import {
 } from '../shared/goals.js';
 import {addRecord, upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats, recordsGroups} from './records.js';
 import {collectionShape} from '../shared/records-rules.js';
+import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, startOutbox, settleRestoredItems, laneRefusal} from './outbox.js';
+import {batchCard, laneSettings, laneKeys} from '../shared/outbox.js';
 import {cleanText} from '../shared/core.js';
 
 const goalOf = (c, id) => {
@@ -165,6 +167,39 @@ export function goalRoutes(router) {
     const goal = goalOf(c, c.params.goal);
     const line = addNote(c.store, goal.id, String((await c.body())?.text ?? ''), {fromOutside: c.actor?.outside === true});
     return {line};
+  });
+
+  // The outbox: drafts are made by a run, approved by the owner, and sent in the lane's own slot.
+  router.add('GET', '/api/goals/:goal/outbox', 'member', c => {
+    const goal = goalOf(c, c.params.goal);
+    return {items: itemsOf(c.store, goal.id), lanes: laneKeys(goal).map(k => ({key: k, ...laneSettings(goal, k)})), card: batchCard(goal, itemsOf(c.store, goal.id))};
+  });
+
+  router.add('POST', '/api/goals/:goal/outbox', 'member', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const body = (await c.body()) || {};
+    const item = await addItem(c.store, {goalId: goal.id, ...body});
+    return {item};
+  });
+
+  // Scheduling a lane: each approved item is chained from the lane's last slot, and a timer is stored for it.
+  router.add('POST', '/api/goals/:goal/outbox/schedule', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const body = (await c.body()) || {};
+    const refusal = laneRefusal(c.store, goal.id, String(body.lane || ''), {now: Date.now()});
+    if (refusal) fail(refusal, 409);
+    const items = await rescheduleBatch(c.store, goal.id, String(body.lane || ''));
+    return {items};
+  });
+
+  // One card per item, or one answer to a batch: each item takes its own Approve, Edit or Drop.
+  router.add('POST', '/api/goals/:goal/outbox/:item', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const body = (await c.body()) || {};
+    if (!itemOf(c.store, c.params.item) || itemOf(c.store, c.params.item).goalId !== goal.id) fail('That draft was not found.', 404);
+    const item = await answerItem(c.store, c.params.item, String(body.answer || ''), {by: c.actor?.email ?? null});
+    await c.store.update(s => { logActivity(s, {kind: 'goal', text: `Outbox ${body.answer}: ${item.title || item.id}`}); return true; });
+    return {item, card: batchCard(goal, itemsOf(c.store, goal.id))};
   });
 
   router.add('DELETE', '/api/goals/:goal/data', 'owner', async c => {

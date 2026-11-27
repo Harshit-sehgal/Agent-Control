@@ -178,13 +178,15 @@ export function itemLine(item, goal) {
 
 /** A new draft's shape, so the server and the demo write the same fields. `payloadHash` is not set here: it is taken
  * over the account, the call and every parameter by `src/outbox.js`, which has the canonical JSON encoder. */
-export function draftItem({goalId, lane, account, action, title = '', preview = '', now = Date.now(), makeId}) {
+/** A new item. It starts as a draft unless the caller names another open status: a restore or a test may need an item
+ * that is already approved or scheduled, and a status outside the chain is never accepted. */
+export function draftItem({goalId, lane, account, action, title = '', preview = '', status = 'draft', now = Date.now(), makeId}) {
   return {
     id: makeId(),
     goalId, lane, account, action,
     title: String(title).slice(0, 200),
     preview: String(preview).slice(0, 500),
-    status: 'draft',
+    status: ITEM_STATUSES.includes(status) ? status : 'draft',
     fireAt: null,
     scheduledAt: null,
     sentAt: null,

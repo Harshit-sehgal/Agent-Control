@@ -460,6 +460,18 @@ const MIGRATIONS = [
       data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY (goal_id, collection, id));
       CREATE INDEX IF NOT EXISTS records_goal ON records(goal_id, collection, updated_at);`);
+  }},
+  // v17: the outbox (shared/outbox.js, src/outbox.js). An item waits for hours or days, so it gets its own table rather
+  // than a JSON blob rewritten on every change. `payload` is the account, the call and every parameter, as JSON;
+  // `payload_hash` is what an approval covers, so an edit after approval fails the check at send time.
+  {to: 17, up(db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS outbox_items (
+      id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, lane TEXT, account TEXT,
+      payload TEXT NOT NULL, payload_hash TEXT NOT NULL, status TEXT NOT NULL,
+      fire_at TEXT, timer_id TEXT, approval TEXT, result TEXT, error TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, scheduled_at TEXT, sent_at TEXT);
+      CREATE INDEX IF NOT EXISTS outbox_goal ON outbox_items(goal_id, status, fire_at);
+      CREATE INDEX IF NOT EXISTS outbox_lane ON outbox_items(lane, status, scheduled_at);`);
   }}];
 /** Current schema version, derived from the migration list so it cannot drift.
  * Tests and operators read it. */

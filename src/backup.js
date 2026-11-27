@@ -46,7 +46,7 @@ export {fail};
 const EXPORT_TABLES = ['users', 'password_resets', 'workspaces', 'workspace_members', 'agents', 'agent_tasks', 'jobs', 'notifications', 'notification_prefs', 'settings', 'tasks', 'groups', 'bots', 'runs', 'events', 'group_runs', 'group_messages'];
 // Added after the first backups were written: exported when present, and an
 // older file that lacks them still restores.
-const OPTIONAL_TABLES = ['chat_messages', 'memory', 'asks', 'grants', 'activity', 'records'];
+const OPTIONAL_TABLES = ['chat_messages', 'memory', 'asks', 'grants', 'activity', 'records', 'outbox_items'];
 // X-engage's tables, dropped at schema v11. A backup written before then lists
 // them; it still restores, and their rows are ignored.
 const RETIRED_TABLES = ['candidates', 'drafts', 'evidence'];

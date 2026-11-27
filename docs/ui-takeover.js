@@ -9,10 +9,10 @@
  * It is a screenshot remote control, not a live stream: one JPEG per call. The
  * server enforces the same allowlist and the same X refusal as any other page,
  * so this is a way to sign in, never a way around the rules. */
-import {esc, btn} from './ui-kit.js?v=3f13ab25fc';
-import {takeoverControl} from './ui-model.js?v=3f13ab25fc';
-import {api, sync, isStaticDemo} from './ui-store.js?v=3f13ab25fc';
-import {openSheet, closeSheet, sheetOpen, toast} from './ui-dialogs.js?v=3f13ab25fc';
+import {esc, btn} from './ui-kit.js?v=d509a76194';
+import {takeoverControl} from './ui-model.js?v=d509a76194';
+import {api, sync, isStaticDemo} from './ui-store.js?v=d509a76194';
+import {openSheet, closeSheet, sheetOpen, toast} from './ui-dialogs.js?v=d509a76194';
 
 /** The open takeover: its session id on the server, the request it belongs to,
  * the last page the server sent, and the control the person is typing into. */
