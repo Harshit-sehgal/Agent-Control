@@ -14,6 +14,7 @@ import {
 import {addRecord, upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats, recordsGroups} from './records.js';
 import {collectionShape} from '../shared/records-rules.js';
 import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';
+import {runStandup} from './standup.js';
 import {batchCard, laneSettings, laneKeys} from '../shared/outbox.js';
 import {cleanText} from '../shared/core.js';
 
@@ -180,6 +181,13 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const item = await addItem(c.store, {goalId: goal.id, ...body});
     return {item};
+  });
+
+  // The stand-up: its facts and its one status line, on demand. A schedule runs the same thing daily.
+  router.add('POST', '/api/goals/:goal/standup', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const out = await runStandup(c.store, goal.id);
+    return {line: out.line, wrote: out.wrote};
   });
 
   // Send now: skips the timer, never the approval. The item must already be approved or scheduled.

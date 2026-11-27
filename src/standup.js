@@ -1,0 +1,98 @@
+/** A goal's daily stand-up.
+ *
+ * Spec §9.2. It is the daily briefing narrowed to one goal, and it runs under its own chat key, `goal:<id>:standup`,
+ * never the group chat, so it does not inherit the scouts' marks (spec §2.2 item 17). It is handed only inside data:
+ * code-computed numbers, declared `enum` labels, outbox and timer counts, the budget left, and notes lines with no
+ * outside mark. A marked note is only counted. Its one status line is posted to the group chat.
+ *
+ * Server only. The inside-data rule itself lives in `standupFacts` (`shared/goals.js`), so the demo can run it too; this
+ * module assembles the facts from the real tables and writes the two lines.
+ */
+import {standupFacts, ceilingsOf, isActive} from '../shared/goals.js';
+import {NOTES, isMarked} from '../shared/records-rules.js';
+import {notesOf, addRecord, goalRecords} from './records.js';
+import {itemsOf} from './outbox.js';
+import {usageOfGoal} from './usage.js';
+import {addChatMessages} from '../shared/chats.js';
+import {logActivity} from '../shared/activity-log.js';
+
+const now = () => new Date().toISOString();
+
+/** The goal's groups of records, as the stand-up may see them: every collection except the notebook. */
+function recordsOf(store, goalId) {
+  const out = {};
+  try {
+    const names = store.all('SELECT DISTINCT collection FROM records WHERE goal_id=? AND collection<>?', goalId, NOTES).map(r => r.collection);
+    for (const name of names) out[name] = goalRecords(store, goalId, name);
+  } catch { /* an older database with no table */ }
+  return out;
+}
+
+/** Build one goal's stand-up facts. `nowMs` is for tests. */
+export function goalStandupFacts(store, goalId, {nowMs = Date.now()} = {}) {
+  const state = store.read();
+  const goal = (state.goals || []).find(g => g.id === goalId) || null;
+  if (!goal) return null;
+  const items = itemsOf(store, goalId);
+  const timers = (state.tasks || []).filter(t => t.kind === 'timer' && t.payload?.goalId === goalId && ['queued', 'paused'].includes(t.status));
+  const notes = notesOf(store, goalId).map(n => ({at: n.at, text: n.text, ...(isMarked(n) ? {outside: true, outsideFields: n.outsideFields} : {})}));
+  return standupFacts({
+    goal,
+    records: recordsOf(store, goalId),
+    notes,
+    blueprint: goal.blueprint || null,
+    counts: {
+      outboxDrafts: items.filter(i => i.status === 'draft').length,
+      outboxUnknown: items.filter(i => i.status === 'unknown').length,
+      outboxScheduled: items.filter(i => i.status === 'scheduled').length,
+      sentToday: items.filter(i => i.status === 'sent' && String(i.sentAt || '').slice(0, 10) === String(new Date(nowMs).toISOString()).slice(0, 10)).length,
+      timersPending: timers.length,
+    },
+    used: usageOfGoal(goal, new Date(nowMs).toISOString()),
+  });
+}
+
+/** The words the stand-up's own chat line carries: the goal's numbers, never a model's arithmetic. */
+export function standupLine(facts) {
+  if (!facts) return '';
+  const parts = [];
+  const rows = facts.collections?.find(c => c.collection === 'leads') || facts.collections?.[0] || null;
+  if (rows) parts.push(`${rows.count} row${rows.count === 1 ? '' : 's'}`);
+  if (facts.counts?.outboxDrafts) parts.push(`${facts.counts.outboxDrafts} waiting for you`);
+  if (facts.counts?.outboxUnknown) parts.push(`${facts.counts.outboxUnknown} to check`);
+  if (facts.notes?.line) parts.push(facts.notes.line);
+  parts.push(facts.budget?.out ? 'budget spent' : `${facts.budget.modelRuns} model runs left`);
+  return `${facts.title}: ${parts.join(', ')}.`;
+}
+
+/** Run one goal's stand-up: its own facts into its own chat, and one status line into the group chat.
+ * Returns `{line, wrote}`; a paused goal writes nothing. */
+export async function runStandup(store, goalId, {nowMs = Date.now()} = {}) {
+  const state = store.read();
+  const goal = (state.goals || []).find(g => g.id === goalId) || null;
+  if (!goal || !isActive(goal)) return {line: '', wrote: false};
+  const facts = goalStandupFacts(store, goalId, {nowMs});
+  const line = standupLine(facts);
+  const at = new Date(nowMs).toISOString();
+  await store.update(s => {
+    // The facts go into the stand-up's own chat, so the owner can read what it was handed.
+    addChatMessages(s, `goal:${goalId}:standup`, [{id: `standup-${goalId}-${nowMs}`, role: 'system', kind: 'standup', at, text: JSON.stringify(facts)}], {trusted: true});
+    // And its one status line goes to the group chat.
+    addChatMessages(s, `team-${goal.groupId}`, [{id: `standup-line-${goalId}-${nowMs}`, role: 'system', kind: 'standup', at, text: line}], {trusted: true});
+    logActivity(s, {kind: 'goal', text: `Stand-up: ${line}`});
+    return true;
+  });
+  return {line, wrote: true, facts};
+}
+
+/** The schedule a goal's stand-up runs on: an ordinary owner-applied schedule whose body is the stand-up, so the rule
+ * that only the owner makes schedules holds (spec §16.4). Returned as a task body a route or a card may enqueue. */
+export function standupSchedule(goal, {at = '09:00'} = {}) {
+  return {
+    kind: 'bot-task', title: `Stand-up: ${goal.title}`, idempotencyKey: `standup:${goal.id}`,
+    payload: {groupId: goal.groupId, botId: goal.leadBotId || null, message: `Stand-up for ${goal.title}.`, kind: 'interval', intervalMinutes: 1440, at, standupGoal: goal.id},
+  };
+}
+
+/** Whether a task body is a goal's stand-up, and for which goal. */
+export const standupGoalOf = task => (typeof task?.payload?.standupGoal === 'string' ? task.payload.standupGoal : null);
