@@ -460,7 +460,7 @@ test('a card that cannot be posted does not fail the beat', async t => {
   assert.equal(out.status, 200, 'the beat goes through');
   assert.ok(out.body.accounts, 'with its account list in the reply');
   assert.equal(signinCards(store).length, 1, 'the card was made; only its push failed');
-  assert.equal(sent.length, 0);
+  assert.deepEqual(sent, [], 'the notifier was called and threw, so nothing was delivered');
   assert.ok(logged.some(l => /push down/.test(l)), 'and the failure is logged');
 
   // The write that makes the card itself fails: logged as `Sign-in card:`, the beat still answers.

@@ -49,7 +49,12 @@ const lying = claimed => live => new Proxy(live, {get(target, prop) {
   const value = target[prop];
   return typeof value === 'function' ? value.bind(target) : value;
 }});
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const sleep = ms => new Promise((resolve, reject) => setTimeout(resolve, ms));
+/** Wait for a condition the device really reaches, so a test never depends on how fast the machine is. */
+const until = async (check, note) => {
+  for (let i = 0; i < 500; i++) { if (check()) return; await sleep(10); }
+  throw new Error(`timed out waiting for ${note}`);
+};
 
 test('two bots on two accounts of one site each see their own sign-in, side by side', async t => {
   const {sb, jars, processes} = rig(t, {jars: memJars({[A]: [who('alice')], [B]: [who('bob')]})});
@@ -77,7 +82,9 @@ test('one bot on two accounts gets two tabs and two lanes; the same account and 
   assert.equal(tabKey(null, 'scout'), '\u0000scout');
   // The owner holding A's tab parks only that tab: the same bot's other tab goes on.
   await sb.takeover('scout', A);
-  const other = await Promise.race([sb.run('scout', {url: URL_, account: B}), sleep(1500).then(() => 'waited')]);
+  // Not a wall-clock race: the second tab is asked and must answer on its own, while the first is held. The promise
+  // settles as soon as the device has done the work, and the timeout only stops a hang from passing.
+  const other = await Promise.race([sb.run('scout', {url: URL_, account: B}), sleep(5000).then(() => { throw new Error('the other tab never answered while one was held'); })]);
   assert.equal(other.text, 'bob');
   assert.equal(sb.owner(), 'scout');
   await sb.handback('scout');
@@ -157,7 +164,8 @@ test('a takeover and the bot\'s own first task open one tab, not two', async t =
     const {sb, processes} = rig(t, {jars: memJars({[A]: [who('alice')]})});
     const start = {takeover: () => sb.takeover('scout', A), run: () => sb.run('scout', {url: URL_, account: A})};
     const one = start[first](), two = start[second]();
-    await sleep(150); // a task asked while the owner holds the tab waits for the hand back
+    // Wait for the real event (the tab is held, so the task is queued), not for a guessed number of milliseconds.
+    await until(() => sb.owner() === 'scout', 'the takeover to hold the tab');
     await sb.handback('scout');
     const outcomes = await Promise.all([one, two]);
     assert.equal(outcomes.find(o => o?.text)?.text, 'alice', 'the task ran and read the account\'s page');

@@ -1206,9 +1206,9 @@ numbers are as that plan gave them.
   - "is removed".
 
 **Tests**
-- `serverIn` should pass `LOCAL_AGENT: '0'`. Without the npm preload the spawned server runs its own agent and can
-  wipe the test's jar (`tests/agent-accounts-e2e.test.js:49`).
-- Wall-clock sleeps (a 1500 ms race) in `tests/shared-browser-accounts.test.js`.
+- ~~`serverIn` should pass `LOCAL_AGENT: '0'`~~ — **DONE.**
+- ~~Wall-clock sleeps (a 1500 ms race)~~ — **DONE**: both waits are real events (`until`), so the suite does not
+depend on how fast the machine is.
 - A misnamed test in `tests/browser-account-dispatch.test.js`.
 - The wrong-proof test passed before the feature existed (`tests/browser-account-heartbeat.test.js`).
 
