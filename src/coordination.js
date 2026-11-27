@@ -164,7 +164,10 @@ export async function queueGroupRun(store,{groupId,message,directBotId=null,chec
     // timer was already the approval, so it must not sit on Start.
     const confirm=confirmPlan===undefined?groupSettings(group).confirmPlan:Boolean(confirmPlan);
     const task=instructed.task?{...instructed.task,confirm}:null;
-    const run=createRun({group,message:messageText,directBotId:instructed.directBotId,makeId:randomUUID,checkpoints:Boolean(checkpoints),chatKey,guests,task,anyway:anyway===true});
+    // A run in a goal's group carries the goal, so its model calls count against that goal's budget (§9.3), and it
+    // records who started it, so a bot may cancel only its own work (§4.2).
+    const goalHere=(s.goals||[]).find(g=>g.groupId===group.id&&g.status!=='archived')||null;
+    const run=createRun({group,message:messageText,directBotId:instructed.directBotId,makeId:randomUUID,checkpoints:Boolean(checkpoints),chatKey,guests,task,anyway:anyway===true,...(goalHere?{goalId:goalHere.id}:{}),startedBy:{kind:taskId||scheduleId?'schedule':'owner',botId:instructed.directBotId||null}});
     // What the owner typed and asked every bot to remember goes to the company notes before the run reads them.
     if(!taskId&&!scheduleId&&!unattended){const saved=rememberFromOwner(s,messageText);if(saved?.length)run.remembered=saved.map(r=>String(r?.text??r).slice(0,200));}
     if(taskId)run.taskId=taskId;
@@ -358,7 +361,7 @@ async function runGroupInner(store,id,executor){
       const gate=()=>store.update(s=>noteBotWork(s,'run').paused);
       // Every model call in the turn (the bot's, a helper's, a teammate's answer, a fallback) is counted on the
       // run and on each bot's day (src/usage.js).
-      const metered=await meterTurn(store,{runId:id},()=>runBotTurn(store,{bot,envelope,executor,config,peers:everyone,configFor:peerId=>resolveConfig(store,peerId),memoryForPeer:(mate,mateConfig)=>markOutside(memoryFor(store,{bot:mate,config:mateConfig,chatKey:r.chatKey})),handoffAllowed:mayHandoff(r,bot)&&!closing&&!declinedTurn,spawnRounds:(r.subagents||[]).some(spawn=>spawn.botId===bot.id)?MAX_SUBAGENT_DEPTH:0,budget,onEvent,gate,resume:resumed,stop:stopped,groupId:home?.id??null,runId:id,chatKey:r.chatKey,makeId:randomUUID,now:stamp}));
+      const metered=await meterTurn(store,{runId:id,...(r.goalId?{goalId:r.goalId}:{})},()=>runBotTurn(store,{bot,envelope,executor,config,peers:everyone,configFor:peerId=>resolveConfig(store,peerId),memoryForPeer:(mate,mateConfig)=>markOutside(memoryFor(store,{bot:mate,config:mateConfig,chatKey:r.chatKey})),handoffAllowed:mayHandoff(r,bot)&&!closing&&!declinedTurn,spawnRounds:(r.subagents||[]).some(spawn=>spawn.botId===bot.id)?MAX_SUBAGENT_DEPTH:0,budget,onEvent,gate,resume:resumed,stop:stopped,groupId:home?.id??null,runId:id,chatKey:r.chatKey,makeId:randomUUID,now:stamp}));
       const reply=metered.value,fellBack=fallbacksOf(metered.calls);
       if(reply.limit){
         // A checkpoint, not a failure: what was said stays said, the bots still

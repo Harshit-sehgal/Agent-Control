@@ -215,7 +215,7 @@ export function chatIsBusy(runs, group, key) {
   return (runs||[]).some(r=>r.groupId===group.id&&BUSY.includes(r.status)&&(group.id!==PRIMARY_GROUP||(r.chatKey||`team-${r.groupId}`)===key));
 }
 
-export function createRun({group, message, directBotId=null, now=new Date().toISOString(), makeId, checkpoints=false, chatKey=null, guests=[], task=null, anyway=false}) {
+export function createRun({group, message, directBotId=null, now=new Date().toISOString(), makeId, checkpoints=false, chatKey=null, guests=[], task=null, anyway=false, goalId=null, startedBy=null}) {
   if(isThread(group))directBotId=null;
   const settings=groupSettings(group);
   const cap=Math.min(settings.maxSteps, MAX_STEPS_LIMIT);
@@ -229,6 +229,10 @@ export function createRun({group, message, directBotId=null, now=new Date().toIS
     mode, status: task?.confirm ? 'awaiting_plan' : 'queued', currentStep:0, createdAt:now,
     // "Do it anyway": the owner chose to have this bot do a request that is not its job, once.
     ...(anyway?{anyway:true}:{}),
+    // The goal this run works for, when its group has one: every model call it makes is counted under that goal (§9.3).
+    ...(goalId?{goalId}:{}),
+    // Who started it, so a bot may cancel only what it started (§4.2).
+    ...(startedBy?{startedBy}:{}),
     task: task?.botIds?.length ? {objective: safe(message), botIds: recipients, doneWhen: task.doneWhen, summary: task.summary, retried: false, woke: recipients.filter(id => { const bot = group.bots.find(b => b.id === id); return bot && !enabled(bot); })} : null,
     trace:[], lastOutput:null,
     // A checkpointed run pauses between steps until a human approves each

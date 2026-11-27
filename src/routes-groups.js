@@ -31,6 +31,7 @@ import {failAgentTasks} from './agent.js';
 import {fail, requireSecureSecret} from './http.js';
 import {reply, allows} from './router.js';
 import {peek} from './sqlite-store.js';
+import {goalOfBot} from '../shared/goals.js';
 
 /** Deny waiting pages (clear chat, remove bot) then drop the agent jobs those
  * pages had already been sent as, so the device is not still asked to open them. */
@@ -128,7 +129,13 @@ async function runOneBotInner(store, {botId, input, page = '', browserDepth = 0}
   // `groupId` is null and that step is skipped.
   // Its model calls count on the bot's day and on the run record (src/usage.js).
   let used = null;
-  const turn = await withLimitLine(store, bot, async () => { const metered = await meterTurn(store, {}, () => runBotTurn(store, {bot, envelope, executor: executeCustomBot, config, peers: roster, configFor: peerId => resolveConfig(store, peerId), memoryForPeer: (mate, mateConfig) => memoryFor(store, {bot: mate, config: mateConfig, chatKey: bot.id}), handoffAllowed: botSettings(bot).canHandoff, groupId: group?.id ?? null, chatKey: bot.id})); used = metered.total; return metered.value; });
+  // The 1:1 chat's turn belongs to the goal whose group this bot works in, when it has one, so its calls count there.
+  const turnGoal = goalOfBot(store.read(), bot.id);
+  const turn = await withLimitLine(store, bot, async () => {
+    const metered = await meterTurn(store, turnGoal ? {goalId: turnGoal.id} : {}, () => runBotTurn(store, {bot, envelope, executor: executeCustomBot, config, peers: roster, configFor: peerId => resolveConfig(store, peerId), memoryForPeer: (mate, mateConfig) => memoryFor(store, {bot: mate, config: mateConfig, chatKey: bot.id}), handoffAllowed: botSettings(bot).canHandoff, groupId: group?.id ?? null, chatKey: bot.id}));
+    used = metered.total;
+    return metered.value;
+  });
   const raw = turn.output;
   const lines = turn.lines;
   const groupId = group?.id;

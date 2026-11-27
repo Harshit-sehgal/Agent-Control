@@ -2,19 +2,19 @@
  * LLM output may only extend a run's recipients through `handoffTargets`, which
  * revalidates every target against this policy and the step cap.
  */
-import {SETUP_TOOL_HINT} from './setup.js?v=ff8e3f0008';
-import {botSettings,groupSettings,pipelineOf,MAX_STEPS_LIMIT} from './bot-settings.js?v=ff8e3f0008';
-import {BROWSER_TOOL_HINT,MAX_PAGE_CHARS} from './bot-browser.js?v=ff8e3f0008';
-import {CONNECTOR_TOOL_HINT} from './connectors.js?v=ff8e3f0008';
-import {SUBAGENT_PERMISSION,SUBAGENT_TOOL_HINT} from './subagents.js?v=ff8e3f0008';
-import {BOT_ASK_TOOL_HINT,companyList} from './bot-link.js?v=ff8e3f0008';
-import {limitText} from './ask-limits.js?v=ff8e3f0008';
-import {BOT_CREATE_TOOL_HINT,MAX_BOTS_PER_GROUP} from './bot-create.js?v=ff8e3f0008';
-import {memoryBlock} from './memory.js?v=ff8e3f0008';
-import {isThread} from './threads.js?v=ff8e3f0008';
-import {BUSY_STATUSES as BUSY} from './run-state.js?v=ff8e3f0008';
-import {companyBots,PRIMARY_GROUP,isLead,teamOf} from './company.js?v=ff8e3f0008';
-import {OFFJOB_RULE,OFFJOB_ANYWAY,basicAsk} from './off-job.js?v=ff8e3f0008';
+import {SETUP_TOOL_HINT} from './setup.js?v=66f5d16bd7';
+import {botSettings,groupSettings,pipelineOf,MAX_STEPS_LIMIT} from './bot-settings.js?v=66f5d16bd7';
+import {BROWSER_TOOL_HINT,MAX_PAGE_CHARS} from './bot-browser.js?v=66f5d16bd7';
+import {CONNECTOR_TOOL_HINT} from './connectors.js?v=66f5d16bd7';
+import {SUBAGENT_PERMISSION,SUBAGENT_TOOL_HINT} from './subagents.js?v=66f5d16bd7';
+import {BOT_ASK_TOOL_HINT,companyList} from './bot-link.js?v=66f5d16bd7';
+import {limitText} from './ask-limits.js?v=66f5d16bd7';
+import {BOT_CREATE_TOOL_HINT,MAX_BOTS_PER_GROUP} from './bot-create.js?v=66f5d16bd7';
+import {memoryBlock} from './memory.js?v=66f5d16bd7';
+import {isThread} from './threads.js?v=66f5d16bd7';
+import {BUSY_STATUSES as BUSY} from './run-state.js?v=66f5d16bd7';
+import {companyBots,PRIMARY_GROUP,isLead,teamOf} from './company.js?v=66f5d16bd7';
+import {OFFJOB_RULE,OFFJOB_ANYWAY,basicAsk} from './off-job.js?v=66f5d16bd7';
 
 /** The default step count of a run: no limit of its own, only the backstop. A group may set fewer. */
 export const MAX_HANDOFFS = MAX_STEPS_LIMIT;
@@ -24,7 +24,7 @@ export {MAX_PAGE_CHARS};
 /** Which run statuses are busy or interruptible is decided once in
  * `shared/run-state.js`; re-exported here because callers have reached for them
  * through the coordination module since they were declared here. */
-export {BUSY_STATUSES, INTERRUPT_STATUSES} from './run-state.js?v=ff8e3f0008';
+export {BUSY_STATUSES, INTERRUPT_STATUSES} from './run-state.js?v=66f5d16bd7';
 const normalize = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const safe = value => String(value ?? '').slice(0, MAX_CONTEXT_CHARS);
 const fail = (message, status) => Object.assign(new Error(message), {status});
@@ -215,7 +215,7 @@ export function chatIsBusy(runs, group, key) {
   return (runs||[]).some(r=>r.groupId===group.id&&BUSY.includes(r.status)&&(group.id!==PRIMARY_GROUP||(r.chatKey||`team-${r.groupId}`)===key));
 }
 
-export function createRun({group, message, directBotId=null, now=new Date().toISOString(), makeId, checkpoints=false, chatKey=null, guests=[], task=null, anyway=false}) {
+export function createRun({group, message, directBotId=null, now=new Date().toISOString(), makeId, checkpoints=false, chatKey=null, guests=[], task=null, anyway=false, goalId=null, startedBy=null}) {
   if(isThread(group))directBotId=null;
   const settings=groupSettings(group);
   const cap=Math.min(settings.maxSteps, MAX_STEPS_LIMIT);
@@ -229,6 +229,10 @@ export function createRun({group, message, directBotId=null, now=new Date().toIS
     mode, status: task?.confirm ? 'awaiting_plan' : 'queued', currentStep:0, createdAt:now,
     // "Do it anyway": the owner chose to have this bot do a request that is not its job, once.
     ...(anyway?{anyway:true}:{}),
+    // The goal this run works for, when its group has one: every model call it makes is counted under that goal (§9.3).
+    ...(goalId?{goalId}:{}),
+    // Who started it, so a bot may cancel only what it started (§4.2).
+    ...(startedBy?{startedBy}:{}),
     task: task?.botIds?.length ? {objective: safe(message), botIds: recipients, doneWhen: task.doneWhen, summary: task.summary, retried: false, woke: recipients.filter(id => { const bot = group.bots.find(b => b.id === id); return bot && !enabled(bot); })} : null,
     trace:[], lastOutput:null,
     // A checkpointed run pauses between steps until a human approves each
