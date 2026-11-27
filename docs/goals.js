@@ -8,7 +8,7 @@
  * - **The stand-up is handed only inside data**: code-computed numbers, declared `enum` labels, counts, and notes
  *   with no outside mark. A marked note is only counted, never quoted (spec §9.2).
  */
-import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=b2401ddbb9';
+import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=022f8c169e';
 
 /** The most bots a goal may name. The app's own per-group cap, kept here so a ceiling can never pass it. */
 export const MAX_GOAL_BOTS = 12;
@@ -235,6 +235,47 @@ export function standupFacts({goal, records = [], counts = {}, used = {}, notes 
   }
   facts.notes.line = markedNoteLine(facts.notes.markedCount);
   return facts;
+}
+
+/** The capability card's stable half (spec §4.3): what only the owner changes. The account names, the lanes and the
+ * goal's own words. It goes in `tools`, a STABLE_KEYS entry, so it sits before the Anthropic cache breakpoint and must
+ * never carry a number that changes on its own. */
+export function capabilityCard(goal) {
+  if (!goal) return null;
+  const lanes = Object.keys(goal.lanes || {});
+  const accounts = [...new Set(lanes.map(k => laneAccountOf(goal, k)).filter(Boolean))];
+  return {
+    goal: `You work the goal "${String(goal.title ?? '').slice(0, 120)}"${goal.brief ? `: ${String(goal.brief).slice(0, 400)}` : ''}.`,
+    ...(accounts.length ? {accounts: `The accounts you act in: ${accounts.join(', ')}.`} : {}),
+    ...(lanes.length ? {lanes: `You may send through: ${lanes.join(', ')}.`} : {}),
+    ...(Array.isArray(goal.metrics) && goal.metrics.length ? {metrics: `Measured on: ${goal.metrics.map(m => `${m.name}${m.target ? ` (target ${m.target}${m.unit ? ` ${m.unit}` : ''})` : ''}`).join(', ')}.`} : {}),
+    ...(Array.isArray(goal.playbooks) && goal.playbooks.length ? {playbooks: `Your playbooks: ${goal.playbooks.map(p => p.key || p.name).filter(Boolean).join(', ')}.`} : {}),
+  };
+}
+
+/** One lane's account or channel, read without importing the outbox module (which imports this one). */
+function laneAccountOf(goal, key) {
+  const lane = goal?.lanes?.[key] || (Array.isArray(goal?.lanes) ? goal.lanes.find(l => (l.key || l.name) === key) : null) || {};
+  return typeof lane.account === 'string' ? lane.account : (typeof lane.channel === 'string' ? lane.channel : '');
+}
+
+/** The card's volatile half (spec §4.3): the numbers that change on their own. It is deliberately not a STABLE_KEYS
+ * entry, so it lands after the cache breakpoint. `used`, `counts` and `signedOut` are code-computed. */
+export function goalHead(goal, {used = {}, counts = {}, signedOut = []} = {}) {
+  if (!goal) return null;
+  const ceilings = ceilingsOf(goal);
+  const left = budgetLeft(goal, used);
+  const parts = [];
+  if (counts.outboxDrafts) parts.push(`${counts.outboxDrafts} draft${counts.outboxDrafts === 1 ? '' : 's'} wait for the owner`);
+  if (counts.outboxUnknown) parts.push(`${counts.outboxUnknown} may have gone out`);
+  if (counts.timersPending) parts.push(`${counts.timersPending} timer${counts.timersPending === 1 ? '' : 's'} wait`);
+  const out = signedOut.filter(Boolean);
+  if (out.length) parts.push(`${out.join(', ')} ${out.length === 1 ? 'is' : 'are'} signed out`);
+  return {
+    budget: `${left.modelRuns} model runs and ${left.tokens} tokens left today${left.out ? ' (out: nothing more runs until tomorrow or the owner raises it)' : ''}.`,
+    ...(parts.length ? {headline: `Right now: ${parts.join('; ')}.`} : {}),
+    ...(ceilings.sendWithoutAsking ? {} : {sending: 'Sending waits for the owner: this goal does not send without asking.'}),
+  };
 }
 
 /** Whether a goal counts as running: active, not archived, and holding no pause of its own. */

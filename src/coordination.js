@@ -10,6 +10,25 @@ import {randomUUID} from 'node:crypto';
 import {createRun,createEnvelope,declinedOf,runNote,planHandoffs,handoffTargets,instructLead,wakeBots,assessTask,summonableGuests,mayHandoff,chatKeyFor,chatIsBusy,rosterFor,previousFor,enlist,promisesAction,PROMISE_NOTE,MAX_HANDOFFS,INTERRUPT_STATUSES as INTERRUPT} from '../shared/coordination.js';
 import {isThread,noteMember} from '../shared/threads.js';
 import {isLead,companyBots} from '../shared/company.js';
+import {usageOfGoal} from './usage.js';
+
+/** The envelope's goal fields (spec §4.3): the record, the day's usage and the counts the card and the stand-up read.
+ * The numbers are code-computed, and only the stable half reaches the cached head. */
+function goalEnvelope(state, goalId) {
+  const goal = (state.goals || []).find(g => g.id === goalId) || null;
+  if (!goal) return {};
+  const items = (state.outboxItems || []).filter(i => i.goalId === goalId);
+  return {
+    goal,
+    goalUsed: usageOfGoal(goal, new Date().toISOString()),
+    goalCounts: {
+      outboxDrafts: items.filter(i => i.status === 'draft').length,
+      outboxUnknown: items.filter(i => i.status === 'unknown').length,
+      timersPending: (state.tasks || []).filter(t => t.kind === 'timer' && t.payload?.goalId === goalId && ['queued', 'paused'].includes(t.status)).length,
+    },
+    goalSignedOut: [],
+  };
+}
 import {extendLimits, ASK_CEILING} from '../shared/ask-limits.js';
 import {noteBotWork,paused as botsPaused,resumeGuard} from '../shared/runaway.js';
 import {parseOffJob,offJobMessage} from '../shared/off-job.js';
@@ -339,7 +358,9 @@ async function runGroupInner(store,id,executor){
       const thread=threadContext(current.chats?.[r.chatKey]);
       const envelope=createEnvelope({run:r,bot,previous,thread,team:closing?[]:rosterFor(current,bot,roster,{thread:isThread(g)}),company:everyone,memory,lead,closing,connectors:closing?[]:envelopeConnectors(current),
         // Every bot knows the workspace, so the owner can ask any of them to change a setting instead of learning Settings.
-        workspace:!closing?workspaceBrief(current,{agents:agentsBrief(store),connectors:envelopeConnectors(current),speaker:bot}):null,budget:runBudget(current,r)});
+        workspace:!closing?workspaceBrief(current,{agents:agentsBrief(store),connectors:envelopeConnectors(current),speaker:bot}):null,budget:runBudget(current,r),
+        // The goal this run works (spec §4.3): its stable capability card in `tools`, and its day's numbers after the head.
+        ...(r.goalId?goalEnvelope(current,r.goalId):{})});
       // Each bot runs on its own chosen model/provider, else the workspace
       // default. The turn itself is the one sequence every caller runs: a
       // sub-agent round, then a peer ask, then a new-bot block. A bot that

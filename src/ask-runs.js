@@ -138,7 +138,9 @@ export async function expirePendingAsks(store, {now = new Date().toISOString(), 
     // A sign-in card is shared by every run that met the wall, not only the run that made it.
     return {...result, late, retryRunIds, resumeRunIds: [...new Set([...result.resumeRunIds, ...lapsed.flatMap(l => l.runIds), ...retryRunIds])]};
   });
-  for (const {ask, botName} of out.late) notifySignin(store, ask, botName);
+  // The same moment the sweep decided the window had ended: `notifySignin` must not re-check against a later wall clock,
+  // or a sweep at 07:01 could decide it is 06:59 by the time it pushes.
+  for (const {ask, botName} of out.late) notifySignin(store, ask, botName, {now: new Date(now), hours: process.env.QUIET_HOURS, zone});
   for (const runId of out.resumeRunIds) await resumeAfterAsks(store, runId, {executor, runtime});
   return {...out, latePushed: out.late.length};
 }
