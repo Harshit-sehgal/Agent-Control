@@ -1173,10 +1173,11 @@ numbers are as that plan gave them.
 
 **Jars and the lock**
 - Jars:
-  - there is no folder fsync after a jar or config rename (`agent/account-jars.mjs:61-75`, `agent/agent.mjs:79-100`);
-  - `retain` leaves a stray `<id>.jar.tmp` for kept ids;
-  - `chmodSync(dir)` follows a symlinked folder (`agent/account-jars.mjs:64`);
-  - the failed-rename path of `rekeyJars` is untested (`agent/account-jars.mjs:123-135`).
+  - ~~there is no folder fsync after a jar rename~~ — **DONE**: `syncFolder` after every commit;
+  - ~~`retain` leaves a stray `<id>.jar.tmp` for kept ids~~ — **DONE**: every staging file goes, kept or not;
+  - ~~`chmodSync(dir)` follows a symlinked folder~~ — **DONE**: `privateFolder` refuses a symlink;
+  - the failed-rename path of `rekeyJars` is untested (`agent/account-jars.mjs`).
+  - Tests: `tests/jar-integrity.test.js`.
 - Lock staleness on pid reuse, a server-started `run` refused while the previous one drains (about 60 s), and the
   judge-then-unlink window, all in `agent/agent-lock.mjs`.
 

@@ -58,10 +58,30 @@ function unseal(secret, id, text) {
 
 /** Writes a jar to `<id>.jar.tmp`, private and fsynced, and hands back the means
  * to put it in place or drop it. Private: every caller has already checked the id. */
+/** Make the jar folder private. A symlinked folder is refused rather than chmodded through: the mode would then be
+ * changed on whatever it points at, which may be anywhere on the machine. */
+function privateFolder(dir) {
+  fs.mkdirSync(dir, {recursive: true, mode: 0o700});
+  const stat = fs.lstatSync(dir);
+  if (stat.isSymbolicLink()) throw new Error('The cookie jar folder is a symlink, so it is refused.');
+  if (!stat.isDirectory()) throw new Error('The cookie jar folder is not a folder.');
+  fs.chmodSync(dir, 0o700);
+  return dir;
+}
+
+/** Sync a folder's own entry table, so a rename into it (or a new file in it) survives a crash. Without this a `save`
+ * that reported success can leave a zero-length or missing name after a power cut. A folder that cannot be opened for a
+ * sync is not fatal: the file is written and fsynced, and the failure is reported by the caller's own write. */
+function syncFolder(dir) {
+  let fd;
+  try { fd = fs.openSync(dir, 'r'); fs.fsyncSync(fd); }
+  catch { /* a platform that cannot open a folder read-only: the file's own fsync still holds */ }
+  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* already closed */ } }
+}
+
 function stage({dir, secret}, id, cookies) {
   if (!Array.isArray(cookies)) throw new Error('A cookie jar holds an array of cookies.');
-  fs.mkdirSync(dir, {recursive: true, mode: 0o700});
-  fs.chmodSync(dir, 0o700);
+  privateFolder(dir);
   const jar = path.join(dir, `${id}.jar`), tmp = `${jar}.tmp`;
   rmQuiet(tmp);                                  // never write through a link someone left here
   const fd = fs.openSync(tmp, 'wx', 0o600);
@@ -71,7 +91,8 @@ function stage({dir, secret}, id, cookies) {
     fs.fsyncSync(fd);
   } catch (e) { fs.closeSync(fd); rmQuiet(tmp); throw e; }
   fs.closeSync(fd);
-  return {commit: () => fs.renameSync(tmp, jar), discard: () => rmQuiet(tmp)};
+  // The rename is followed by a folder sync, so the new name is on disk before the caller is told it is saved.
+  return {commit: () => { fs.renameSync(tmp, jar); syncFolder(dir); }, discard: () => rmQuiet(tmp)};
 }
 
 /** The jars of one folder, opened with one secret. */
@@ -100,7 +121,10 @@ export function createJarStore({dir, secret}) {
       if (!Array.isArray(ids)) return [];
       const keep = new Set(ids.filter(id => typeof id === 'string' && JAR_ID.test(id)));
       const wiped = names('.jar').filter(id => !keep.has(id));
-      for (const id of new Set([...wiped, ...names('.jar.tmp')])) if (!keep.has(id)) wipeId(id);
+      // Every staging file goes, kept ids included: a crash before a rename leaves one that is not a jar and would
+      // otherwise sit in the folder for ever.
+      for (const id of names('.jar.tmp')) rmQuiet(path.join(dir, `${id}.jar.tmp`));
+      for (const id of wiped) wipeId(id);
       return wiped;
     },
   };
