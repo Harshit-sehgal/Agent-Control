@@ -14,6 +14,8 @@ import {notesOf, addRecord, goalRecords} from './records.js';
 import {itemsOf} from './outbox.js';
 import {usageOfGoal} from './usage.js';
 import {addChatMessages} from '../shared/chats.js';
+import * as blueprintsModule from '../shared/blueprints.js';
+import * as freeModule from '../shared/free-changes.js';
 import {logActivity} from '../shared/activity-log.js';
 
 const now = () => new Date().toISOString();
@@ -63,6 +65,43 @@ export function standupLine(facts) {
   if (facts.notes?.line) parts.push(facts.notes.line);
   parts.push(facts.budget?.out ? 'budget spent' : `${facts.budget.modelRuns} model runs left`);
   return `${facts.title}: ${parts.join(', ')}.`;
+}
+
+/** The sorts this goal's last blueprint change would need, each one classified by the spec's table. Used before a
+ * change is proposed, so the stand-up knows which of them it may make by itself. */
+export function freeChangeCandidates(goal, changes = []) {
+  const {sortDiff} = blueprintsModule;
+  return sortDiff(changes).filter(c => c.sort === 'free');
+}
+
+/** A free change the stand-up may make by itself: only from its own run (spec §10.2 step 4), and only when the gate
+ * allows it. It writes the change, records it with its reason, and returns the line for the next stand-up. */
+export async function applyFreeChange(store, goalId, {path, before = null, after = null, reason = ''} = {}, {now = Date.now(), run = null} = {}) {
+  const {freeChangeAllowed, recordFreeChange} = freeModule;
+  const state = store.read();
+  const goal = (state.goals || []).find(g => g.id === goalId) || null;
+  if (!goal) return {ok: false, reason: 'gone'};
+  // The stand-up's own run is the one whose chat carries no scouts' marks. `run` says whether this is it.
+  const allowed = freeChangeAllowed({goal, sort: 'free', run: run || {standupGoal: goalId}}, {now});
+  if (!allowed.ok) return allowed;
+  const entry = await store.update(s => {
+    const live = (s.goals || []).find(g => g.id === goalId);
+    if (!live) return null;
+    const made = recordFreeChange(live, {path, before, after, reason}, {now});
+    logActivity(s, {kind: 'goal', text: `The stand-up changed ${path}${reason ? `: ${reason}` : ''}`});
+    return made;
+  });
+  return entry ? {ok: true, entry} : {ok: false, reason: 'gone'};
+}
+
+/** Undo a free change: the one-tap the stand-up line offers. */
+export async function undoFreeChangeFlow(store, goalId, id) {
+  const {undoFreeChange} = freeModule;
+  const out = await store.update(s => {
+    const live = (s.goals || []).find(g => g.id === goalId);
+    return live ? undoFreeChange(live, id) : {ok: false, reason: 'gone'};
+  });
+  return out;
 }
 
 /** Run one goal's stand-up: its own facts into its own chat, and one status line into the group chat.

@@ -23,6 +23,7 @@
 import {cleanText, validHttpUrl} from './core.js';
 import {fail} from './errors.js';
 import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js';
+import {profileFor, pageAction, mayAct} from './services.js';
 import {botSettings} from './bot-settings.js';
 import {controlFence} from './reply-blocks.js';
 import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js';
@@ -684,7 +685,15 @@ export function recordBrowserRequests(state, {bot, groupId, chatKey, output, dep
     if (no) { say(`${bot.name} asked to ${describe(item.request)}, but you declined that in this task, so it was not asked again.`); invalid.push(`the owner declined ${no.action === 'browser.use' ? 'opening' : no.action} ${hostOf(no.target)} in this task; do not ask for it again.`); continue; }
     // Per page: every site the request reaches that is not one of the run's private hosts asks, including one a
     // `navigate` step opens after a private first page.
-    const decision = decide(state, bot, needs, {goalId: run?.goalId || null, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
+    // A service profile can only narrow what a page visit may do (spec §11.1): if the page is on a service the owner
+    // defined, and the profile marks that action `never` or asks each time, the gate follows it. `mayAct` takes the
+    // gate's own answer and returns the stricter of the two, so a profile never widens anything.
+    const profile = profileFor(state, item.request?.url || item.request?.steps?.find(x => x?.op === 'navigate')?.url || '');
+    const decision0 = decide(state, bot, needs, {goalId: run?.goalId || null, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
+    const narrowed = profile ? mayAct(profile.actions?.[pageAction(profile, item.request?.url || '')], {grant: decision0.verdict === 'allow' ? 'allow' : decision0.verdict === 'deny' ? 'deny' : 'ask'}) : decision0.verdict;
+    const decision = narrowed === decision0.verdict ? decision0 : narrowed === 'deny'
+      ? {verdict: 'deny', message: `${profile.service} does not allow that, so it was not opened. Change it in Settings → Services.`}
+      : narrowed === 'ask' ? {verdict: 'ask', ...decision0, need: decision0.need} : {verdict: 'allow'};
     if (decision.verdict === 'deny') { say(`${bot.name} asked to ${describe(item.request)}. ${decision.message}`); continue; }
     // The owner's per-site daily limit (Settings → Limits): past it, nothing more opens on that site today.
     const site = siteOf(item.request.url);

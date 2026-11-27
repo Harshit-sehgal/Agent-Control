@@ -20,13 +20,14 @@
  * X and Twitter work like any other site: a bot may read, click and type there, and a click on Post asks
  * unless the owner set Always allow for posting on that site.
  */
-import {cleanText, validHttpUrl} from './core.js?v=6767e97ee0';
-import {fail} from './errors.js?v=6767e97ee0';
-import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=6767e97ee0';
-import {botSettings} from './bot-settings.js?v=6767e97ee0';
-import {controlFence} from './reply-blocks.js?v=6767e97ee0';
-import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=6767e97ee0';
-import {appForHost} from './app-catalog.js?v=6767e97ee0';
+import {cleanText, validHttpUrl} from './core.js?v=648bac3857';
+import {fail} from './errors.js?v=648bac3857';
+import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=648bac3857';
+import {profileFor, pageAction, mayAct} from './services.js?v=648bac3857';
+import {botSettings} from './bot-settings.js?v=648bac3857';
+import {controlFence} from './reply-blocks.js?v=648bac3857';
+import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=648bac3857';
+import {appForHost} from './app-catalog.js?v=648bac3857';
 
 /** The most page text one model turn carries (the pages of a round together). */
 export const MAX_PAGE_CHARS = 24000;
@@ -684,7 +685,15 @@ export function recordBrowserRequests(state, {bot, groupId, chatKey, output, dep
     if (no) { say(`${bot.name} asked to ${describe(item.request)}, but you declined that in this task, so it was not asked again.`); invalid.push(`the owner declined ${no.action === 'browser.use' ? 'opening' : no.action} ${hostOf(no.target)} in this task; do not ask for it again.`); continue; }
     // Per page: every site the request reaches that is not one of the run's private hosts asks, including one a
     // `navigate` step opens after a private first page.
-    const decision = decide(state, bot, needs, {goalId: run?.goalId || null, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
+    // A service profile can only narrow what a page visit may do (spec §11.1): if the page is on a service the owner
+    // defined, and the profile marks that action `never` or asks each time, the gate follows it. `mayAct` takes the
+    // gate's own answer and returns the stricter of the two, so a profile never widens anything.
+    const profile = profileFor(state, item.request?.url || item.request?.steps?.find(x => x?.op === 'navigate')?.url || '');
+    const decision0 = decide(state, bot, needs, {goalId: run?.goalId || null, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
+    const narrowed = profile ? mayAct(profile.actions?.[pageAction(profile, item.request?.url || '')], {grant: decision0.verdict === 'allow' ? 'allow' : decision0.verdict === 'deny' ? 'deny' : 'ask'}) : decision0.verdict;
+    const decision = narrowed === decision0.verdict ? decision0 : narrowed === 'deny'
+      ? {verdict: 'deny', message: `${profile.service} does not allow that, so it was not opened. Change it in Settings → Services.`}
+      : narrowed === 'ask' ? {verdict: 'ask', ...decision0, need: decision0.need} : {verdict: 'allow'};
     if (decision.verdict === 'deny') { say(`${bot.name} asked to ${describe(item.request)}. ${decision.message}`); continue; }
     // The owner's per-site daily limit (Settings → Limits): past it, nothing more opens on that site today.
     const site = siteOf(item.request.url);

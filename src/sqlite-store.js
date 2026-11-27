@@ -649,6 +649,9 @@ export class SqliteStore {
       goals: (() => { try { const v = JSON.parse(this.kvGet('goals') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
       // Service profiles and their skills (shared/services.js): what each service allows and the steps the team learned.
       services: (() => { try { const v = JSON.parse(this.kvGet('services') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
+      // Goal templates (shared/goal-templates.js): the owner's saved ones beside the built-ins. A separate kind from the
+      // message templates, because a goal template is a blueprint, not a message.
+      goalTemplates: (() => { try { const v = JSON.parse(this.kvGet('goal_templates') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
       memory: readMemory(kind => this.db.prepare('SELECT key, doc FROM memory WHERE kind=? ORDER BY rowid').all(kind)),
     };
     const cfg = this.db.prepare('SELECT * FROM settings WHERE id=1').get();
@@ -760,6 +763,7 @@ export class SqliteStore {
       kv('signin_pending', JSON.stringify(state.signinPending || {}));
       kv('goals', JSON.stringify(state.goals || []));
       kv('services', JSON.stringify(state.services || []));
+      kv('goal_templates', JSON.stringify(state.goalTemplates || []));
       const retention = state.settings?.retention ? JSON.stringify(state.settings.retention) : null;
       if (this.kvWritten.get('\0settings') !== String(retention)) {
         this.stmt('INSERT INTO settings (id,retention) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET retention=excluded.retention').run(retention);

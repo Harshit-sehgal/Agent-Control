@@ -37,6 +37,7 @@ import {addTemplate} from '../shared/templates.js';
 import {setLimits} from '../shared/limits.js';
 import {makeGoal, MAX_GOALS, MAX_VERSIONS} from '../shared/goals.js';
 import {cleanProfile, cleanSkill, MAX_SERVICES} from '../shared/services.js';
+import {goalTemplate, MAX_GOAL_TEMPLATES} from '../shared/goal-templates.js';
 import {sanitizeWatch, MAX_WATCHES} from '../shared/watches.js';
 import {recordDay} from '../shared/usage.js';
 import {sanitizeAccount, MAX_ACCOUNTS} from '../shared/browser-accounts.js';
@@ -67,7 +68,7 @@ export const ATTACHMENT_BACKUP_BYTES = 16 * 1024 * 1024;
 // The owner's settings kept in kv, as `tables.owner_settings` rows {key, value}.
 // A backup without that table (written before they travelled) leaves the live
 // values alone; one with it sets every key it names and resets the rest.
-const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'hands_off', 'limits', 'services', 'templates', 'usage', 'watches'];
+const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'goal_templates', 'hands_off', 'limits', 'services', 'templates', 'usage', 'watches'];
 // Not a device credential. agents.secret_hash cannot be SQL NULL (the column
 // is NOT NULL), and a backup must still restore the agent row.
 const REDACTED_AGENT_HASH = 'redacted';
@@ -254,6 +255,11 @@ function checkOwnerSettings(rows) {
         addTemplate(scratch, {title: t?.title, text: t?.text}, {makeId: () => id, now: at});
       }
       out.set(key, JSON.stringify(scratch.templates));
+    } else if (key === 'goal_templates') {
+      // A saved template: a `goal` kind, with no account id or connection in it. Anything else is dropped.
+      const list = parse(key, value);
+      if (!Array.isArray(list)) fail('Backup goal templates are not a list.');
+      out.set(key, JSON.stringify(list.filter(t => t && t.kind === 'goal' && typeof t.name === 'string' && t.blueprint).map(t => goalTemplate(t)).slice(-MAX_GOAL_TEMPLATES)));
     } else if (key === 'services') {
       // A service profile and its skills go back through the live cleaner, so a hand-edited file cannot restore an
       // `allowed` the app would not accept or a skill that never passed its own check.

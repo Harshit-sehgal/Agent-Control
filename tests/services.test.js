@@ -142,3 +142,20 @@ test('a fixed-query or action-path `go` can never be trusted as a read', () => {
   // A plain read path is fine.
   assert.equal(skillProblems({...base, steps: [{go: 'https://supplier-a.example/part/{sku}'}]}, {profile: profile()}).includes('trusted-read'), false);
 });
+
+test('a page on a service the owner defined follows that profile\'s action, and never widens it', async () => {
+  const {profileFor, pageAction, mayAct} = await import('../shared/services.js');
+  const state = {services: [profile()]};
+  assert.equal(profileFor(state, 'https://supplier-a.example/part/AB-12')?.service, 'supplier-a');
+  assert.equal(profileFor(state, 'https://cdn.supplier-a.example/x')?.service, 'supplier-a', 'a subdomain is on the service');
+  assert.equal(profileFor(state, 'https://other.example/')?.service, undefined, 'an unknown service narrows nothing');
+  // Reading a part is `read_list`; an acting path is `update`.
+  assert.equal(pageAction(state.services[0], 'https://supplier-a.example/part/AB-12'), 'read_list');
+  assert.equal(pageAction(state.services[0], 'https://supplier-a.example/cart/remove?sku=A1'), 'update');
+  // A profile that says never refuses even where the gate would allow, and one that says ask asks.
+  assert.equal(mayAct({allowed: 'never'}, {grant: 'allow'}), 'deny');
+  assert.equal(mayAct({allowed: 'ask-each'}, {grant: 'allow'}), 'ask');
+  // A profile that says yes changes nothing: the gate's own answer stands.
+  assert.equal(mayAct({allowed: 'yes'}, {grant: 'ask'}), 'ask');
+  assert.equal(mayAct({allowed: 'yes'}, {grant: 'deny'}), 'deny');
+});

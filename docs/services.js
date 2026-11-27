@@ -140,6 +140,21 @@ export function mayAct(profileAction, {grant = null} = {}) {
   return grant === 'allow' ? 'allow' : grant || 'ask';
 }
 
+/** The profile that owns a page's host: the first whose domain it is on, exactly or below. Null when no profile covers
+ * it, which means the service is unknown and nothing here narrows. */
+export function profileFor(state, url) {
+  let host;
+  try { host = new URL(String(url)).hostname.toLowerCase(); } catch { return null; }
+  return (state?.services || []).find(s => (s.domains || []).some(d => host === String(d).toLowerCase() || host.endsWith(`.${String(d).toLowerCase()}`))) || null;
+}
+
+/** The action a page visit is, in the profile's vocabulary: acting paths are `update`, everything else is `read_list`.
+ * A profile that names the action narrows it; one that does not changes nothing. */
+export function pageAction(profile, url) {
+  if (!profile) return null;
+  return actionPathMatches(url, profile.actionPaths) ? 'update' : 'read_list';
+}
+
 /** Whether a navigation lands on one of a profile's action paths. Exact on the path, query and fragment ignored: a prefix
  * is not a match, so `/cart/remove` never covers `/cart/remove-everything`. */
 export function actionPathMatches(url, actionPaths) {
