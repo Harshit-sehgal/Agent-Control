@@ -550,6 +550,9 @@ export function revokeAgent(store, agentId) {
   const agent = store.get('SELECT * FROM agents WHERE id=?', agentId);
   if (!agent) fail('Agent not found.', 404);
   store.run('UPDATE agents SET revoked_at=?, status=? WHERE id=?', now(), 'revoked', agentId);
+  // What the revoked computer reported about its accounts, and which features it said it has, belong to a live pairing.
+  // Leaving them would let a later computer read another one's sign-in state and inherit a stale feature list.
+  store.run('DELETE FROM kv WHERE key IN (?,?)', `agent_accounts:${agentId}`, `agent_features:${agentId}`);
   // In-flight work must not complete for a revoked device.
   store.run("UPDATE agent_tasks SET status='failed', error='Agent was revoked before completion.', lease_until=NULL, updated_at=? WHERE agent_id=? AND status IN ('queued','running')", now(), agentId);
   // Drop its replay cache so a revoked agent's entry is not retained for the

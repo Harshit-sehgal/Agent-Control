@@ -1182,7 +1182,9 @@ numbers are as that plan gave them.
   judge-then-unlink window, all in `agent/agent-lock.mjs`.
 
 **Server and routes**
-- The stale `agent_accounts:` and `agent_features:<oldId>` rows survive a revoke (`src/agent.js:545`).
+- ~~The stale `agent_accounts:` and `agent_features:<oldId>` rows survive a revoke~~ — **DONE**: `revokeAgent` drops
+  both, so a later computer cannot read another one's sign-in state or inherit a stale feature list. Test:
+  `tests/agent-revoke-rows.test.js`.
 - The route's existence checks run before `c.store.update`. This fails closed (`src/routes-browser-accounts.js`).
 - The route has no tests of its own for a 404, the limit, a duplicate or `storage: 'profile'`. The pure tests cover
   each (`tests/browser-accounts.test.js:14-60`).
