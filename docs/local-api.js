@@ -4,28 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=00e4948ba0';
-import {addTemplate, removeTemplate} from './templates.js?v=00e4948ba0';
-import {initialState, cleanText} from './core.js?v=00e4948ba0';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=00e4948ba0';
-import {RETENTION_DEFAULTS} from './retention.js?v=00e4948ba0';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=00e4948ba0';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=00e4948ba0';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=00e4948ba0';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=00e4948ba0';
-import {createThread, titleFrom} from './threads.js?v=00e4948ba0';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=00e4948ba0';
-import {simulateGroup} from './group-simulator.js?v=00e4948ba0';
-import {BUSY_STATUSES} from './run-state.js?v=00e4948ba0';
-import {botSettings} from './bot-settings.js?v=00e4948ba0';
-import {denyBrowserRequest} from './bot-browser.js?v=00e4948ba0';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=00e4948ba0';
-import {applyPreset} from './presets.js?v=00e4948ba0';
-import {setLimits} from './limits.js?v=00e4948ba0';
-import {activityPage} from './activity-log.js?v=00e4948ba0';
-import {withLocalLock} from './locks.js?v=00e4948ba0';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=00e4948ba0';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=00e4948ba0';
+import {briefingMessage} from './briefing.js?v=0772751b47';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=0772751b47';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=0772751b47';
+import {ceilingsOf} from './goals.js?v=0772751b47';
+import {intake} from './intake.js?v=0772751b47';
+import {BUILT_IN_GOAL_TEMPLATES} from './goal-templates.js?v=0772751b47';
+import {publicProfile} from './services.js?v=0772751b47';
+import {addTemplate, removeTemplate} from './templates.js?v=0772751b47';
+import {initialState, cleanText} from './core.js?v=0772751b47';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=0772751b47';
+import {RETENTION_DEFAULTS} from './retention.js?v=0772751b47';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=0772751b47';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=0772751b47';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=0772751b47';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=0772751b47';
+import {createThread, titleFrom} from './threads.js?v=0772751b47';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=0772751b47';
+import {simulateGroup} from './group-simulator.js?v=0772751b47';
+import {BUSY_STATUSES} from './run-state.js?v=0772751b47';
+import {botSettings} from './bot-settings.js?v=0772751b47';
+import {denyBrowserRequest} from './bot-browser.js?v=0772751b47';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=0772751b47';
+import {applyPreset} from './presets.js?v=0772751b47';
+import {setLimits} from './limits.js?v=0772751b47';
+import {activityPage} from './activity-log.js?v=0772751b47';
+import {withLocalLock} from './locks.js?v=0772751b47';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=0772751b47';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=0772751b47';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -421,6 +427,60 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     return {ok: true, model: body.model || null, chat: body.chat || null};
   }
   if (path === '/api/memory/consolidate' && method === 'POST') throw Object.assign(new Error('Updating memory needs the Node build and an AI provider. Rules you add by hand still work here.'), {status: 409});
+  // A goal's page and the outbox run on the same pure rules here (spec §13.2). A send shows as "sent (demo)" and nothing
+  // leaves the page; a timer runs on this page's clock while it is open; a blueprint is checked, diffed and sorted exactly
+  // as the server does, and its Apply changes the demo's own state. Devices, accounts and sign-in need the server.
+  if (path === '/api/goals' && method === 'GET') return {goals: (state.goals || []).map(g => ({...g, bots: ((state.groups || []).find(x => x.id === g.groupId)?.bots || []).map(b => ({id: b.id, name: b.name}))}))};
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox$/)) && method === 'GET') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const items = (state.outboxItems || []).filter(i => i.goalId === goal.id);
+    return {items, lanes: Object.keys(goal.lanes || {}).map(k => ({key: k, ...laneSettings(goal, k)})), card: batchCard(goal, items)};
+  }
+  // One answer on an item, on the demo's own state.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox\/([A-Za-z0-9_-]+)$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    const item = (state.outboxItems || []).find(i => i.id === m[2] && (!goal || i.goalId === goal.id));
+    if (!item) throw Object.assign(new Error('That draft was not found.'), {status: 404});
+    const out = answerItem(item, String(body.answer || ''));
+    if (out.refusal) throw Object.assign(new Error(out.refusal), {status: 409});
+    Object.assign(item, out, {updatedAt: new Date().toISOString()});
+    save(state);
+    return {item, card: goal ? batchCard(goal, (state.outboxItems || []).filter(i => i.goalId === goal.id)) : null};
+  }
+  // Send now: in the demo a send never leaves the page, so it is marked sent with a demo result and says so.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox\/([A-Za-z0-9_-]+)\/send$/)) && method === 'POST') {
+    const item = (state.outboxItems || []).find(i => i.id === m[2]);
+    if (!item) throw Object.assign(new Error('That draft was not found.'), {status: 404});
+    if (!['approved', 'scheduled'].includes(item.status)) throw Object.assign(new Error('That one is not approved to send.'), {status: 409});
+    Object.assign(item, {status: 'sent', sentAt: new Date().toISOString(), result: {url: null, externalId: 'demo', text: 'sent (demo)'}});
+    save(state);
+    return {ok: true, status: 'sent', item, note: 'sent (demo)'};
+  }
+  // A blueprint: same check, same diff, same sorting, and an Apply that changes only the demo's state.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/blueprint\/check$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const next = body.blueprint || null;
+    const checked = validateBlueprint(next, {goal, ceilings: ceilingsOf(goal), accounts: state.browserAccounts || [], connectors: state.connectors || []});
+    const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
+    return {ok: checked.ok, problems: checked.problems, changes, hash: blueprintHash(goal.blueprint || emptyBlueprint(), changes), note: 'This checks the document and its references. It is not a full rehearsal: the steps themselves run when the team works.'};
+  }
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/apply$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const next = body.blueprint || null;
+    const checked = validateBlueprint(next, {goal, ceilings: ceilingsOf(goal), accounts: state.browserAccounts || [], connectors: state.connectors || []});
+    if (!checked.ok) throw Object.assign(new Error(checked.problems[0] || 'That blueprint is not valid.'), {status: 400});
+    goal.blueprint = next;
+    goal.blueprintVersion = (goal.blueprintVersion || 0) + 1;
+    save(state);
+    return {applied: [], version: goal.blueprintVersion, changes: sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next))};
+  }
+  // Intake and the templates run here too: both are pure, so one sentence becomes the same card.
+  if (path === '/api/goals/intake' && method === 'POST') return intake(body.sentence, {services: state.services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});
+  if (path === '/api/goal-templates' && method === 'GET') return {builtIn: BUILT_IN_GOAL_TEMPLATES.map(t => ({name: t.name, title: t.title, about: t.about, blanks: t.blanks, powers: t.powers})), saved: state.goalTemplates || []};
+  if (path === '/api/services' && method === 'GET') return {services: (state.services || []).map(publicProfile)};
   // First boot of the demo: start from the same workspace the server seeds.
   if (path === '/api/reset-workspace' && method === 'POST') { const fresh = migrate(initialState()); save(fresh); return {state: fresh}; }
   throw Object.assign(new Error(`Not available in the browser-local demo: ${method} ${path}`), {status: 404});
