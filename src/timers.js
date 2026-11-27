@@ -12,6 +12,7 @@ import {logActivity} from '../shared/activity-log.js';
 import {ceilingsOf, isActive} from '../shared/goals.js';
 import {laneSettings, laneHold, laneLine} from '../shared/outbox.js';
 import {inQuietHours, parseQuietHours} from '../shared/quiet-hours.js';
+import {FAIL_STREAK} from '../shared/limits.js';
 import {addChatMessages} from '../shared/chats.js';
 import {botIds} from '../shared/asks.js';
 
@@ -78,13 +79,36 @@ export async function fireTimer(store, task) {
 
 /** Run one playbook step. The deterministic steps are in code and each is its own store update; a role step hands its
  * turn to a `bot-task`. Three failed runs in a row of one playbook pause that playbook, not the goal. */
+/** One failure of a playbook. `FAIL_STREAK` failures in a row pause that playbook, not the goal, and the stand-up says
+ * so (spec §8.4). Returns the playbook's streak after this failure. */
+export async function noteFailure(store, goalId, playbookKey) {
+  return store.update(s => {
+    const live = (s.goals || []).find(g => g.id === goalId);
+    const book = (live?.playbooks || []).find(b => (b.key || b.name) === playbookKey);
+    if (!book) return 0;
+    book.failStreak = (Number(book.failStreak) || 0) + 1;
+    if (book.failStreak >= FAIL_STREAK) {
+      book.paused = true;
+      book.pausedReason = `${FAIL_STREAK} runs in a row failed`;
+      logActivity(s, {kind: 'goal', text: `Playbook paused: ${playbookKey} (${book.failStreak} failures in a row)`});
+    }
+    return book.failStreak;
+  });
+}
+
 export async function runPlaybookStep(store, task, {enqueue} = {}) {
   const {goalId, playbook, step = 0} = task.payload || {};
   const goal = (store.read().goals || []).find(g => g.id === goalId);
   if (!goal) return {stopped: 'goal-gone'};
-  if (!isActive(goal)) return {stopped: 'goal-paused'};
+  // A paused goal is a check a step re-runs like any other, so it says so in the chat rather than stopping silently.
+  if (!isActive(goal)) { await say(store, goal, `The playbook "${playbook}" stopped: its goal is paused.`); return {stopped: 'its goal is paused'}; }
   const book = (goal.playbooks || []).find(b => (b.key || b.name) === playbook) || null;
   if (!book) return {stopped: 'playbook-gone'};
+  if (book.paused) return {stopped: 'playbook-paused'};
+  // Each step re-checks what a timer checks, because a playbook was written earlier and the world moves (spec §8.4). A
+  // failure stops the playbook with one line in the goal's chat, and counts toward its failure streak.
+  const refusal = timerRefusal(store.read(), {goalId, botId: null, then: {}}, {nowMs: Date.now()});
+  if (refusal) { await say(store, goal, `The playbook "${playbook}" stopped: ${refusal}.`); await noteFailure(store, goalId, playbook); return {stopped: refusal}; }
   const steps = Array.isArray(book.steps) ? book.steps : [];
   const thisStep = steps[step];
   if (!thisStep) {
@@ -97,10 +121,11 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
     });
     return {done: true};
   }
-  // A role step is a bot turn carrying the goal, so the run is counted per goal and its sends still ask.
+  // A role step is a bot turn carrying the goal, so the run is counted per goal and its sends still ask. A step marked
+  // `"wait": false` goes on to the next one straight away instead of waiting for that turn to end.
   if (thisStep.role || thisStep.bot) {
     if (enqueue) enqueue(store, {kind: 'bot-task', title: `Playbook ${playbook}: ${thisStep.role || thisStep.bot}`, payload: {groupId: goal.groupId, botId: thisStep.bot || null, message: String(thisStep.message || thisStep.say || '').slice(0, 2000), kind: 'once', goalId, source: 'playbook'}});
-    return {handed: true, next: step + 1};
+    return {handed: true, next: thisStep.wait === false ? step + 1 : null, wait: thisStep.wait !== false};
   }
   // The `outbox` step: an item from the blueprint's template, waiting for the owner. The owner's approval is what sends
   // it, never the playbook: a step writes a draft.
@@ -113,11 +138,20 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
     });
     return {drafted: item.id, next: step + 1};
   }
+  // A step with several inputs waits for all of them: one that failed or was skipped skips this step, and the line says
+  // which one and why (spec §8.4). A skip does not count toward the failure streak; a failure does.
+  const inputs = Array.isArray(thisStep.in) ? thisStep.in.map(String) : [];
+  const values = task.payload.values || {};
+  const missing = inputs.filter(name => values[name] === undefined || values[name] === null);
+  if (missing.length) {
+    await say(store, goal, `skipped: \`${thisStep.key || playbook}\` waited for \`${missing[0]}\`, which did not come.`);
+    return {skipped: true, next: step + 1};
+  }
   // A step whose condition is false is skipped, and says so.
   if (typeof thisStep.when === 'string') {
     const {evalWhen} = await import('../shared/playbook-rules.js');
     const verdict = evalWhen(thisStep.when, task.payload.values || {});
-    if (!verdict.ok) return {failed: verdict.error};
+    if (!verdict.ok) { await say(store, goal, `The playbook "${playbook}" stopped: ${verdict.error}.`); await noteFailure(store, goalId, playbook); return {failed: verdict.error}; }
     if (!verdict.value) { await say(store, goal, `skipped: \`${thisStep.key || playbook}\` was not true`); return {skipped: true, next: step + 1}; }
   }
   return {next: step + 1};
