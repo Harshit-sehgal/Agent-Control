@@ -2,12 +2,12 @@
  * and its sheet (use one, save what you typed, delete a saved one), and the Daily briefing sheet that picks the
  * morning time. A chip fills the composer and the owner edits before sending; only the briefing makes a schedule.
  * The lists and rules are pure (shared/templates.js, shared/briefing.js); this file is markup and events. */
-import {templateChips} from './templates.js?v=022f8c169e';
-import {briefingTaskBody} from './briefing.js?v=022f8c169e';
-import {esc, icon, btn, field} from './ui-kit.js?v=022f8c169e';
-import {store, api, sync, canWrite, findBot} from './ui-store.js?v=022f8c169e';
-import {openSheet, closeSheet, toast} from './ui-dialogs.js?v=022f8c169e';
-import {primaryOf} from './company.js?v=022f8c169e';
+import {templateChips} from './templates.js?v=9d197f0d74';
+import {briefingTaskBody} from './briefing.js?v=9d197f0d74';
+import {esc, icon, btn, field} from './ui-kit.js?v=9d197f0d74';
+import {store, api, sync, canWrite, findBot} from './ui-store.js?v=9d197f0d74';
+import {openSheet, closeSheet, toast} from './ui-dialogs.js?v=9d197f0d74';
+import {primaryOf} from './company.js?v=9d197f0d74';
 
 const box = () => document.querySelector('#chat-form textarea[name="message"], #new-thread-form textarea[name="message"]');
 const chip = t => `<button type="button" data-action="use-template" data-id="${esc(t.id)}"${t.action === 'briefing' ? ' class="tp-brief"' : ''}>${t.action === 'briefing' ? icon('clock', 14) : ''}${esc(t.title)}</button>`;

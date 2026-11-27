@@ -12,8 +12,8 @@
  *
  * `state.limits = {pages, rounds, steps, perSite, askCheckpoints}`. Pure and browser-safe.
  */
-import {fail} from './errors.js?v=022f8c169e';
-import {logActivity} from './activity-log.js?v=022f8c169e';
+import {fail} from './errors.js?v=9d197f0d74';
+import {logActivity} from './activity-log.js?v=9d197f0d74';
 
 export const BACKSTOP = {pages: 8, rounds: 25, steps: 30};
 export const FAIL_STREAK = 3;

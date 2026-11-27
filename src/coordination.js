@@ -356,7 +356,7 @@ async function runGroupInner(store,id,executor){
       // Context is automatic: the newest lines that fit; the stored recap, which is
       // in the memory block, stands in for whatever had to be cut.
       const thread=threadContext(current.chats?.[r.chatKey]);
-      const envelope=createEnvelope({run:r,bot,previous,thread,team:closing?[]:rosterFor(current,bot,roster,{thread:isThread(g)}),company:everyone,memory,lead,closing,connectors:closing?[]:envelopeConnectors(current),
+      const envelope=createEnvelope({run:r,bot,previous,thread,team:closing?[]:rosterFor(current,bot,roster,{thread:isThread(g)}),company:everyone,memory,lead,closing,connectors:closing?[]:envelopeConnectors(current,bot),
         // Every bot knows the workspace, so the owner can ask any of them to change a setting instead of learning Settings.
         workspace:!closing?workspaceBrief(current,{agents:agentsBrief(store),connectors:envelopeConnectors(current),speaker:bot}):null,budget:runBudget(current,r),
         // The goal this run works (spec §4.3): its stable capability card in `tools`, and its day's numbers after the head.

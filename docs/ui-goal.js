@@ -7,9 +7,9 @@
  * Every number here is code-computed. Nothing on this page is a model's arithmetic, and a marked record field says so
  * rather than showing its value as if the owner wrote it.
  */
-import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=022f8c169e';
-import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=022f8c169e';
-import {isMarked, markedFields, NOTES} from './records-rules.js?v=022f8c169e';
+import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=9d197f0d74';
+import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=9d197f0d74';
+import {isMarked, markedFields, NOTES} from './records-rules.js?v=9d197f0d74';
 
 const MIN = 60000, HOUR = 3600000, DAY = 86400000;
 
