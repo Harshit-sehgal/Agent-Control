@@ -307,6 +307,7 @@ function entryHtml(entry, conv) {
     case 'learned': return learnedEntry(entry);
     case 'outbox': return outboxEntry(entry, conv);
     case 'timer': return timerEntry(entry, conv);
+    case 'blueprint': return blueprintEntry(entry);
     default: return '';
   }
 }
@@ -515,6 +516,20 @@ function outboxEntry(entry, conv) {
     <ul class="ob-list">${items.map(i => `<li class="ob-item" data-item="${esc(i.id)}"><span class="ob-title">${esc(i.title || 'An action')}</span>
       <span class="ob-acts"><button class="mini" data-action="outbox-approve" data-id="${esc(i.id)}">Approve</button><button class="mini" data-action="outbox-edit" data-id="${esc(i.id)}">Edit</button><button class="mini" data-action="outbox-drop" data-id="${esc(i.id)}">Drop</button></span></li>`).join('')}</ul>
     <button class="prim" data-action="outbox-approve-all">Approve all</button>
+  </div>`;
+}
+
+/** A blueprint change card: only the diff, with Apply, Edit and Decline (spec §10.2). Every change is shown with its sort,
+ * so the owner sees which of them change what the team may do. */
+function blueprintEntry(entry) {
+  const card = entry.card;
+  if (!card) return '';
+  return `<div class="cv-card bp-card" data-blueprint="${esc(card.hash || '')}">
+    <div class="cv-card-top">${esc(card.title)}</div>
+    <ul class="bp-list">${card.items.map(i => `<li class="bp-item bp-${esc(i.sort)}"><span class="bp-label">${esc(i.label)}</span><span class="bp-sort">${esc(i.sort)}</span></li>`).join('')}</ul>
+    ${card.warning ? `<p class="bp-warn">${esc(card.warning)}</p>` : ''}
+    <p class="bp-note">${esc(card.note)}</p>
+    <span class="cv-card-acts"><button class="prim" data-action="blueprint-apply">Apply</button><button class="mini" data-action="blueprint-edit">Edit</button><button class="mini" data-action="blueprint-decline">Decline</button></span>
   </div>`;
 }
 

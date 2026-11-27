@@ -15,6 +15,7 @@ import {addRecord, upsertRecord, queryRecords, goalRecords, notesOf, addNote, de
 import {collectionShape} from '../shared/records-rules.js';
 import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';
 import {runStandup} from './standup.js';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, roleToBot, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
 import {batchCard, laneSettings, laneKeys} from '../shared/outbox.js';
 import {cleanText} from '../shared/core.js';
 
@@ -181,6 +182,95 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const item = await addItem(c.store, {goalId: goal.id, ...body});
     return {item};
+  });
+
+  // A blueprint: the goal's team as one document. The lead may propose; only the owner's Apply changes the team.
+  router.add('GET', '/api/goals/:goal/blueprint', 'member', c => {
+    const goal = goalOf(c, c.params.goal);
+    return {blueprint: goal.blueprint || null, version: goal.blueprintVersion || 0, versions: (goal.versions || []).map(v => ({version: v.version, at: v.at}))};
+  });
+
+  // A dry run: what would change, each change's sort, and the problems. Nothing is written.
+  router.add('POST', '/api/goals/:goal/blueprint/check', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const body = (await c.body()) || {};
+    const next = body.blueprint || null;
+    const ceilings = ceilingsOf(goal);
+    const accounts = c.store.read().browserAccounts || [];
+    const connectors = c.store.read().connectors || [];
+    const checked = validateBlueprint(next, {goal, ceilings, accounts, connectors});
+    const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
+    const ops = checked.ok ? botOps(next, {group: groupOf(c, goal.groupId), limits: ceilings}) : {ok: false, problems: []};
+    return {
+      ok: checked.ok && ops.ok,
+      problems: [...checked.problems, ...(ops.problems || [])],
+      changes,
+      hash: blueprintHash(goal.blueprint || emptyBlueprint(), changes),
+      // The card says this is not a full rehearsal: the simulator covers handoffs, not every step.
+      note: 'This checks the document and its references. It is not a full rehearsal: the steps themselves run when the team works.',
+    };
+  });
+
+  // Apply: the whole diff again, in one store update, logged under `goal`. Bound to the hash the card showed.
+  router.add('POST', '/api/goals/:goal/apply', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const body = (await c.body()) || {};
+    const next = body.blueprint || null;
+    const ceilings = ceilingsOf(goal);
+    const accounts = c.store.read().browserAccounts || [];
+    const connectors = c.store.read().connectors || [];
+    const checked = validateBlueprint(next, {goal, ceilings, accounts, connectors});
+    if (!checked.ok) fail(checked.problems[0] || 'That blueprint is not valid.', 400);
+    const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
+    // The card is bound to what it showed: a diff that moved since is a fresh card, never a silent apply.
+    if (typeof body.hash === 'string' && body.hash !== blueprintHash(goal.blueprint || emptyBlueprint(), changes)) fail(BLUEPRINT_REFUSALS.changed, 409);
+    const group = groupOf(c, goal.groupId);
+    const ops = botOps(next, {group, limits: ceilings});
+    if (!ops.ok) fail(ops.problems[0], 409);
+    // One update: the bots, the goal's blueprint and its versions all land together or not at all.
+    const out = await c.store.update(s => {
+      const live = s.goals.find(g => g.id === goal.id);
+      const liveGroup = s.groups.find(g => g.id === goal.groupId);
+      const idByKey = new Map();
+      const applied = [];
+      for (const op of ops.ops) {
+        if (op.op === 'update') {
+          const bot = liveGroup.bots.find(b => b.id === op.botId);
+          if (bot) { bot.instructions = String(op.role.job).slice(0, 4000); idByKey.set(op.role.key, bot.id); applied.push({op: 'update', botId: bot.id}); }
+        } else if (op.op === 'create') {
+          const made = roleToBot(op.role, {idByKey, groupId: liveGroup.id});
+          // Only a role's own words and manager: no permission, account or connection comes from a blueprint.
+          liveGroup.bots.push({id: made.id, name: made.name, instructions: made.instructions, type: 'custom', settings: made.settings});
+          idByKey.set(op.role.key, made.id);
+          applied.push({op: 'create', botId: made.id});
+        } else if (op.op === 'retire') {
+          const at = liveGroup.bots.findIndex(b => b.id === op.botId);
+          if (at >= 0) { liveGroup.bots.splice(at, 1); applied.push({op: 'retire', botId: op.botId}); }
+        }
+      }
+      // A create whose manager had not been made yet is fixed in a second pass, so a chain reports correctly.
+      for (const bot of liveGroup.bots) {
+        const role = (next.roles || []).find(r => r.key === bot.id) || null;
+        if (role?.reportsTo) bot.settings = {...(bot.settings || {}), reportsTo: idByKey.get(role.reportsTo) || null};
+      }
+      // The versions: the previous document is kept, the newest 50 kept.
+      live.versions = [...(live.versions || []), {version: (live.blueprintVersion || 0) + 1, at: new Date().toISOString(), blueprint: live.blueprint || emptyBlueprint()}].slice(-MAX_VERSIONS);
+      live.blueprint = next;
+      live.blueprintVersion = (live.blueprintVersion || 0) + 1;
+      live.updatedAt = new Date().toISOString();
+      logActivity(s, {kind: 'goal', text: `Blueprint applied: ${changes.length} change${changes.length === 1 ? '' : 's'} to ${live.title}`});
+      return {applied, version: live.blueprintVersion};
+    });
+    return {...out, changes};
+  });
+
+  // Restoring an old version is one tap, and is itself an Apply: it is validated again like any other.
+  router.add('POST', '/api/goals/:goal/blueprint/restore/:version', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const version = Number(c.params.version);
+    const found = (goal.versions || []).find(v => v.version === version);
+    if (!found) fail('That version is not kept any more.', 404);
+    return {blueprint: found.blueprint};
   });
 
   // The stand-up: its facts and its one status line, on demand. A schedule runs the same thing daily.

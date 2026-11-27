@@ -7,9 +7,9 @@
  * Every number here is code-computed. Nothing on this page is a model's arithmetic, and a marked record field says so
  * rather than showing its value as if the owner wrote it.
  */
-import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=f855aa1b15';
-import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=f855aa1b15';
-import {isMarked, markedFields, NOTES} from './records-rules.js?v=f855aa1b15';
+import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=2b868be14d';
+import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=2b868be14d';
+import {isMarked, markedFields, NOTES} from './records-rules.js?v=2b868be14d';
 
 const MIN = 60000, HOUR = 3600000, DAY = 86400000;
 
@@ -158,4 +158,36 @@ export function goalStatusLine(view) {
   const state = goal.status === 'active' ? 'running' : goal.status;
   const left = budget.out ? 'its budget is spent' : `${budget.modelRuns} model runs left today`;
   return `${goal.title}: ${state}, ${left}.`;
+}
+
+/* ---------- the blueprint change card (spec §10.2, §13.1) ---------- */
+
+/** The card a lead's blueprint change shows: only the diff, each change in plain words with its sort, and Apply, Edit or
+ * Decline. It is a card in the goal's group chat, built on the same card markup as an ask, not on `askCard` itself (one
+ * ask cannot carry a list of changes). */
+export function blueprintCard(check, {goalId = null, diff = null} = {}) {
+  const changes = (check?.changes || diff || []);
+  if (!changes.length) return null;
+  const words = c => (c.kind === 'added' ? 'Add' : c.kind === 'removed' ? 'Remove' : 'Change');
+  const label = c => {
+    const [part, key] = String(c.path).split('.');
+    const what = {roles: 'a bot', playbooks: 'a playbook', lanes: 'a lane', collections: 'a collection', goal: 'the goal'}[part] || part;
+    // Which fields moved, by their own name: `roles.scout.job` is a change to `job`, not a dotted path the owner must parse.
+    const fields = (c.fields || []).map(f => String(f).split('.').at(-1)).filter(Boolean);
+    const tail = fields.length ? `: ${fields.join(', ')}` : '';
+    return `${words(c)} ${key ? `${what} "${key}"` : what}${tail}`;
+  };
+  const risky = changes.filter(c => c.sort !== 'free');
+  return {
+    kind: 'blueprint-diff',
+    goalId,
+    hash: check?.hash || null,
+    title: `${changes.length} change${changes.length === 1 ? '' : 's'} to the team`,
+    items: changes.map(c => ({path: c.path, kind: c.kind, sort: c.sort, label: label(c), before: c.before ?? null, after: c.after ?? null, fields: c.fields || []})),
+    powers: risky.length,
+    note: check?.note || 'This checks the document and its references. It is not a full rehearsal.',
+    answers: ['apply', 'edit', 'decline'],
+    // The one thing the card must never hide: a change that needs the owner's own tap.
+    warning: risky.length ? `${risky.length} of these change what the team may do, so applying them is your decision.` : '',
+  };
 }

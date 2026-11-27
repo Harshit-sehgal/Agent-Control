@@ -7,34 +7,34 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=f855aa1b15';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=f855aa1b15';
-import {requestOfMessage} from './bot-browser.js?v=f855aa1b15';
-import {validHttpUrl} from './core.js?v=f855aa1b15';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=f855aa1b15';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=f855aa1b15';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=f855aa1b15';
-import {isPrimary} from './company.js?v=f855aa1b15';
-import {hasJob, modelChip} from './ui-profile-model.js?v=f855aa1b15';
-import {scheduleTaskBody} from './schedules.js?v=f855aa1b15';
-import {briefingTaskBody} from './briefing.js?v=f855aa1b15';
-import {feed, fileStrip} from './ui-feed.js?v=f855aa1b15';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=f855aa1b15';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=f855aa1b15';
-import {askCard} from './ui-asks.js?v=f855aa1b15';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=f855aa1b15';
-import {undoToast} from './ui-settings.js?v=f855aa1b15';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=f855aa1b15';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=f855aa1b15';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=f855aa1b15';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=f855aa1b15';
-import {toast, confirmSheet} from './ui-dialogs.js?v=f855aa1b15';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=f855aa1b15';
-import {cliChoice} from './ui-connect-model.js?v=f855aa1b15';
-import {connectAppNow} from './ui-connect.js?v=f855aa1b15';
-import {appById} from './app-catalog.js?v=f855aa1b15';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=f855aa1b15';
-import {usageWords} from './usage.js?v=f855aa1b15';
+import {OFFJOB_CHOICES} from './off-job.js?v=2b868be14d';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=2b868be14d';
+import {requestOfMessage} from './bot-browser.js?v=2b868be14d';
+import {validHttpUrl} from './core.js?v=2b868be14d';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=2b868be14d';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=2b868be14d';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=2b868be14d';
+import {isPrimary} from './company.js?v=2b868be14d';
+import {hasJob, modelChip} from './ui-profile-model.js?v=2b868be14d';
+import {scheduleTaskBody} from './schedules.js?v=2b868be14d';
+import {briefingTaskBody} from './briefing.js?v=2b868be14d';
+import {feed, fileStrip} from './ui-feed.js?v=2b868be14d';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=2b868be14d';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=2b868be14d';
+import {askCard} from './ui-asks.js?v=2b868be14d';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=2b868be14d';
+import {undoToast} from './ui-settings.js?v=2b868be14d';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=2b868be14d';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=2b868be14d';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=2b868be14d';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=2b868be14d';
+import {toast, confirmSheet} from './ui-dialogs.js?v=2b868be14d';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=2b868be14d';
+import {cliChoice} from './ui-connect-model.js?v=2b868be14d';
+import {connectAppNow} from './ui-connect.js?v=2b868be14d';
+import {appById} from './app-catalog.js?v=2b868be14d';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=2b868be14d';
+import {usageWords} from './usage.js?v=2b868be14d';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -307,6 +307,7 @@ function entryHtml(entry, conv) {
     case 'learned': return learnedEntry(entry);
     case 'outbox': return outboxEntry(entry, conv);
     case 'timer': return timerEntry(entry, conv);
+    case 'blueprint': return blueprintEntry(entry);
     default: return '';
   }
 }
@@ -515,6 +516,20 @@ function outboxEntry(entry, conv) {
     <ul class="ob-list">${items.map(i => `<li class="ob-item" data-item="${esc(i.id)}"><span class="ob-title">${esc(i.title || 'An action')}</span>
       <span class="ob-acts"><button class="mini" data-action="outbox-approve" data-id="${esc(i.id)}">Approve</button><button class="mini" data-action="outbox-edit" data-id="${esc(i.id)}">Edit</button><button class="mini" data-action="outbox-drop" data-id="${esc(i.id)}">Drop</button></span></li>`).join('')}</ul>
     <button class="prim" data-action="outbox-approve-all">Approve all</button>
+  </div>`;
+}
+
+/** A blueprint change card: only the diff, with Apply, Edit and Decline (spec §10.2). Every change is shown with its sort,
+ * so the owner sees which of them change what the team may do. */
+function blueprintEntry(entry) {
+  const card = entry.card;
+  if (!card) return '';
+  return `<div class="cv-card bp-card" data-blueprint="${esc(card.hash || '')}">
+    <div class="cv-card-top">${esc(card.title)}</div>
+    <ul class="bp-list">${card.items.map(i => `<li class="bp-item bp-${esc(i.sort)}"><span class="bp-label">${esc(i.label)}</span><span class="bp-sort">${esc(i.sort)}</span></li>`).join('')}</ul>
+    ${card.warning ? `<p class="bp-warn">${esc(card.warning)}</p>` : ''}
+    <p class="bp-note">${esc(card.note)}</p>
+    <span class="cv-card-acts"><button class="prim" data-action="blueprint-apply">Apply</button><button class="mini" data-action="blueprint-edit">Edit</button><button class="mini" data-action="blueprint-decline">Decline</button></span>
   </div>`;
 }
 

@@ -14,12 +14,12 @@
  *
  * Pure and browser-safe, like the other shared modules.
  */
-import {cleanText} from './core.js?v=f855aa1b15';
-import {botSettings} from './bot-settings.js?v=f855aa1b15';
-import {controlFence} from './reply-blocks.js?v=f855aa1b15';
-import {decide, createAsk, declinedNeed, outsideRead} from './asks.js?v=f855aa1b15';
-import {BACKSTOP, pagesCap, roundsCap} from './limits.js?v=f855aa1b15';
-import {runPrivateHosts} from './bot-browser.js?v=f855aa1b15';
+import {cleanText} from './core.js?v=2b868be14d';
+import {botSettings} from './bot-settings.js?v=2b868be14d';
+import {controlFence} from './reply-blocks.js?v=2b868be14d';
+import {decide, createAsk, declinedNeed, outsideRead} from './asks.js?v=2b868be14d';
+import {BACKSTOP, pagesCap, roundsCap} from './limits.js?v=2b868be14d';
+import {runPrivateHosts} from './bot-browser.js?v=2b868be14d';
 
 export const CONNECTOR_KINDS = ['google', 'mcp', 'site'];
 /** `ready` works; `setup` is Google with a client saved and no sign-in yet; `reconnect` is a sign-in that

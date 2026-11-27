@@ -4,28 +4,28 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=f855aa1b15';
-import {addTemplate, removeTemplate} from './templates.js?v=f855aa1b15';
-import {initialState, cleanText} from './core.js?v=f855aa1b15';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=f855aa1b15';
-import {RETENTION_DEFAULTS} from './retention.js?v=f855aa1b15';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=f855aa1b15';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=f855aa1b15';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=f855aa1b15';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=f855aa1b15';
-import {createThread, titleFrom} from './threads.js?v=f855aa1b15';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=f855aa1b15';
-import {simulateGroup} from './group-simulator.js?v=f855aa1b15';
-import {BUSY_STATUSES} from './run-state.js?v=f855aa1b15';
-import {botSettings} from './bot-settings.js?v=f855aa1b15';
-import {denyBrowserRequest} from './bot-browser.js?v=f855aa1b15';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=f855aa1b15';
-import {applyPreset} from './presets.js?v=f855aa1b15';
-import {setLimits} from './limits.js?v=f855aa1b15';
-import {activityPage} from './activity-log.js?v=f855aa1b15';
-import {withLocalLock} from './locks.js?v=f855aa1b15';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=f855aa1b15';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=f855aa1b15';
+import {briefingMessage} from './briefing.js?v=2b868be14d';
+import {addTemplate, removeTemplate} from './templates.js?v=2b868be14d';
+import {initialState, cleanText} from './core.js?v=2b868be14d';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=2b868be14d';
+import {RETENTION_DEFAULTS} from './retention.js?v=2b868be14d';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=2b868be14d';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=2b868be14d';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=2b868be14d';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=2b868be14d';
+import {createThread, titleFrom} from './threads.js?v=2b868be14d';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=2b868be14d';
+import {simulateGroup} from './group-simulator.js?v=2b868be14d';
+import {BUSY_STATUSES} from './run-state.js?v=2b868be14d';
+import {botSettings} from './bot-settings.js?v=2b868be14d';
+import {denyBrowserRequest} from './bot-browser.js?v=2b868be14d';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=2b868be14d';
+import {applyPreset} from './presets.js?v=2b868be14d';
+import {setLimits} from './limits.js?v=2b868be14d';
+import {activityPage} from './activity-log.js?v=2b868be14d';
+import {withLocalLock} from './locks.js?v=2b868be14d';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=2b868be14d';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=2b868be14d';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
