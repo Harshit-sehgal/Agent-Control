@@ -2,10 +2,10 @@
  * a pane shows: the chat list, a thread's timeline and the "needs you" count.
  * (The hash route lives in ui-company.js.) No DOM and no globals, so the product rules here are unit
  * tested directly (tests/ui-model.test.js). */
-import {botSettings} from './bot-settings.js?v=21fa26bd54';
-import {STOPPABLE_STATUSES} from './run-state.js?v=21fa26bd54';
-import {primaryOf} from './company.js?v=21fa26bd54';
-import {plain} from './ui-kit.js?v=21fa26bd54';
+import {botSettings} from './bot-settings.js?v=66fec900ee';
+import {STOPPABLE_STATUSES} from './run-state.js?v=66fec900ee';
+import {primaryOf} from './company.js?v=66fec900ee';
+import {plain} from './ui-kit.js?v=66fec900ee';
 
 const teamKey = groupId => `team-${groupId}`;
 const time = value => { const t = Date.parse(value || ''); return Number.isFinite(t) ? t : 0; };

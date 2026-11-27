@@ -113,12 +113,12 @@ test('a bot\'s account is the owner\'s to set, must exist, and an account in use
   assert.equal((await owner('DELETE', `/api/browser-accounts/${acct.id}`)).status, 200);
 });
 
-test('accounts survive a restart, and the schema is v15', async t => {
+test('accounts survive a restart, and the schema is current', async t => {
   const {owner, pcId, store, dbPath, jsonPath} = await rig(t);
-  assert.equal(SCHEMA_DB_VERSION, 15);
+  assert.equal(SCHEMA_DB_VERSION, 16);
   const {state, lost, checkedAt, ...acct} = (await owner('POST', '/api/browser-accounts', {name: 'CRM', site: 'crm.example.com', deviceId: pcId})).body;
   assert.equal(state, 'signed-out');
-  assert.equal(store.get('SELECT version FROM schema_meta WHERE id=1').version, 15);
+  assert.equal(store.get('SELECT version FROM schema_meta WHERE id=1').version, SCHEMA_DB_VERSION);
   await store.close();
   const reopened = await new SqliteStore(dbPath, jsonPath).init();
   t.after(() => reopened.close());

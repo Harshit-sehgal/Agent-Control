@@ -34,6 +34,7 @@ import {validWorkspaceId} from './workspaces.js';
 import {MAX_FILE_BYTES, sniffType, cleanFileName, validAttachmentId, base64Bytes} from '../shared/attachments.js';
 import {addTemplate} from '../shared/templates.js';
 import {setLimits} from '../shared/limits.js';
+import {makeGoal, MAX_GOALS, MAX_VERSIONS} from '../shared/goals.js';
 import {sanitizeWatch, MAX_WATCHES} from '../shared/watches.js';
 import {recordDay} from '../shared/usage.js';
 import {sanitizeAccount, MAX_ACCOUNTS} from '../shared/browser-accounts.js';
@@ -45,7 +46,7 @@ export {fail};
 const EXPORT_TABLES = ['users', 'password_resets', 'workspaces', 'workspace_members', 'agents', 'agent_tasks', 'jobs', 'notifications', 'notification_prefs', 'settings', 'tasks', 'groups', 'bots', 'runs', 'events', 'group_runs', 'group_messages'];
 // Added after the first backups were written: exported when present, and an
 // older file that lacks them still restores.
-const OPTIONAL_TABLES = ['chat_messages', 'memory', 'asks', 'grants', 'activity'];
+const OPTIONAL_TABLES = ['chat_messages', 'memory', 'asks', 'grants', 'activity', 'records'];
 // X-engage's tables, dropped at schema v11. A backup written before then lists
 // them; it still restores, and their rows are ignored.
 const RETIRED_TABLES = ['candidates', 'drafts', 'evidence'];
@@ -64,7 +65,7 @@ export const ATTACHMENT_BACKUP_BYTES = 16 * 1024 * 1024;
 // The owner's settings kept in kv, as `tables.owner_settings` rows {key, value}.
 // A backup without that table (written before they travelled) leaves the live
 // values alone; one with it sets every key it names and resets the rest.
-const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'hands_off', 'limits', 'templates', 'usage', 'watches'];
+const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'hands_off', 'limits', 'templates', 'usage', 'watches'];
 // Not a device credential. agents.secret_hash cannot be SQL NULL (the column
 // is NOT NULL), and a backup must still restore the agent row.
 const REDACTED_AGENT_HASH = 'redacted';
@@ -226,6 +227,28 @@ function checkOwnerSettings(rows) {
         addTemplate(scratch, {title: t?.title, text: t?.text}, {makeId: () => id, now: at});
       }
       out.set(key, JSON.stringify(scratch.templates));
+    } else if (key === 'goals') {
+      const list = parse(key, value);
+      if (!Array.isArray(list)) fail('Backup goals are not a list.');
+      // Each goal goes back through the live shape, so a hand-edited backup cannot set a status or a ceiling the app
+      // would not: every goal comes back paused (spec §9.4), and its ceilings are bounded by their backstops.
+      const kept = [];
+      for (const raw of list) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const id = typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : null;
+        const groupId = typeof raw.groupId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.groupId) ? raw.groupId : null;
+        if (!id || !groupId || kept.some(g => g.id === id)) continue;
+        const goal = makeGoal({id, groupId, title: raw.title, brief: raw.brief, leadBotId: raw.leadBotId, metrics: raw.metrics, deadline: raw.deadline, ceilings: raw.ceilings, now: typeof raw.createdAt === 'string' && Number.isFinite(Date.parse(raw.createdAt)) ? raw.createdAt : undefined});
+        // A restore's own rule: nothing acts until the owner resumes it.
+        goal.status = 'paused';
+        goal.blueprintVersion = Number.isInteger(raw.blueprintVersion) ? raw.blueprintVersion : 0;
+        if (raw.blueprint && typeof raw.blueprint === 'object') goal.blueprint = raw.blueprint;
+        if (Array.isArray(raw.versions)) goal.versions = raw.versions.slice(-MAX_VERSIONS);
+        else if (Array.isArray(raw.playbooks)) goal.playbooks = raw.playbooks;
+        if (raw.lanes && typeof raw.lanes === 'object') goal.lanes = raw.lanes;
+        kept.push(goal);
+      }
+      out.set(key, JSON.stringify(kept.slice(0, MAX_GOALS)));
     } else {
       const days = parse(key, value)?.days;
       if (!days || typeof days !== 'object' || Array.isArray(days)) fail('Backup usage has no days.');

@@ -83,13 +83,13 @@ test('one goal is one group: a goal is found by its group, and a bot by its goal
 test('a bot belongs to at most one goal, and a move is refused with one sentence', () => {
   const s = state();
   assert.equal(refuseMove(s, 'scout', 'home'), null, 'moving within its own goal is no move');
-  assert.equal(refuseMove(s, 'plan', 'home'), MOVE_REFUSALS.gone, 'a bot must be in the group it moves to');
+  assert.equal(refuseMove(s, 'plan', 'home'), null, 'a bot elsewhere in the company can be moved in');
   assert.equal(refuseMove(s, 'nobody', 'home'), MOVE_REFUSALS.gone);
-  // A bot may not be a copy in a second goal's group: that is two goals.
+  // A bot that already works in another goal's group stays there until the move is made to that goal.
   s.goals.push({id: 'g2', groupId: 'other'});
-  s.groups[0].bots.push({id: 'plan', name: 'Planner'});
-  assert.equal(refuseMove(s, 'plan', 'home'), MOVE_REFUSALS.taken);
+  assert.equal(refuseMove(s, 'plan', 'home'), MOVE_REFUSALS.taken, 'it already works in another goal');
   assert.match(MOVE_REFUSALS.taken, /^That bot already works in another goal\./);
+  assert.equal(refuseMove(s, 'plan', 'other'), null, 'no move at all');
 });
 
 test('the stand-up has its own chat key, never the group chat', () => {

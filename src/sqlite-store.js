@@ -450,7 +450,17 @@ const MIGRATIONS = [
   // v15: browser accounts (shared/browser-accounts.js, kv `browser_accounts`). Nothing is converted: a bot with an
   // account must never run on the default profile, and migrate() refuses a database from a newer build, so a
   // downgraded build cannot open this one and run account bots with someone else's sign-in.
-  {to: 15, up() {}}];
+  {to: 15, up() {}},
+  // v16: a goal's records and notes (shared/records-rules.js, src/records.js). Its own table, like `attachments`, so
+  // the rows never sit in the state document or the snapshot. `collection` is the blueprint's collection name, `data`
+  // is the row as JSON with its outside marks, and `goal_id` scopes the 20,000-row cap and the delete-on-archive.
+  {to: 16, up(db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS records (
+      goal_id TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL,
+      data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      PRIMARY KEY (goal_id, collection, id));
+      CREATE INDEX IF NOT EXISTS records_goal ON records(goal_id, collection, updated_at);`);
+  }}];
 /** Current schema version, derived from the migration list so it cannot drift.
  * Tests and operators read it. */
 export const SCHEMA_DB_VERSION = MIGRATIONS.length;
@@ -622,6 +632,9 @@ export class SqliteStore {
       browserAccounts: (() => { try { return JSON.parse(this.kvGet('browser_accounts') || '[]'); } catch { return []; } })(),
       // The open sign-in card of each browser account, `{accountId: askId}` (shared/asks.js). It names asks and requests, so it is not backed up.
       signinPending: (() => { try { const v = JSON.parse(this.kvGet('signin_pending') || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
+      // Goals (shared/goals.js): one per group, with its brief, ceilings and blueprint. Their records and notes are
+      // in the `records` table, and their outbox items in `outbox_items`; neither is part of this document.
+      goals: (() => { try { const v = JSON.parse(this.kvGet('goals') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
       memory: readMemory(kind => this.db.prepare('SELECT key, doc FROM memory WHERE kind=? ORDER BY rowid').all(kind)),
     };
     const cfg = this.db.prepare('SELECT * FROM settings WHERE id=1').get();
@@ -731,6 +744,7 @@ export class SqliteStore {
       kv('watches', JSON.stringify(state.watches || []));
       kv('browser_accounts', JSON.stringify(state.browserAccounts || []));
       kv('signin_pending', JSON.stringify(state.signinPending || {}));
+      kv('goals', JSON.stringify(state.goals || []));
       const retention = state.settings?.retention ? JSON.stringify(state.settings.retention) : null;
       if (this.kvWritten.get('\0settings') !== String(retention)) {
         this.stmt('INSERT INTO settings (id,retention) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET retention=excluded.retention').run(retention);

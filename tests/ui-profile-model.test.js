@@ -257,9 +257,9 @@ test('Edit saves the browser account only when the owner changed it; a form with
 // ---- activity ----
 
 const NOW = Date.parse('2026-11-11T15:00:00Z');
-test('the four filters are All, Sent outside, Permissions and Bots, in that order', () => {
-  assert.deepEqual(ACTIVITY_FILTERS.map(f => f[0]), ['all', 'outside', 'perm', 'bots']);
-  assert.deepEqual(ACTIVITY_FILTERS.map(f => f[1]), ['All', 'Sent outside', 'Permissions', 'Bots']);
+test('the filters are All, Sent outside, Permissions, Bots and Goals, in that order', () => {
+  assert.deepEqual(ACTIVITY_FILTERS.map(f => f[0]), ['all', 'outside', 'perm', 'bots', 'goal']);
+  assert.deepEqual(ACTIVITY_FILTERS.map(f => f[1]), ['All', 'Sent outside', 'Permissions', 'Bots', 'Goals']);
 });
 
 test('the activity request names the chip, the page size, the bot and the cursor', () => {

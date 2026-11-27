@@ -159,13 +159,16 @@ export const MOVE_REFUSALS = {
 };
 export function refuseMove(state, botId, toGroupId) {
   const group = (state.groups || []).find(g => g.id === toGroupId);
-  if (!group || !(group.bots || []).some(b => b.id === botId)) return MOVE_REFUSALS.gone;
-  if ((group.bots || []).length > MAX_GOAL_BOTS) return MOVE_REFUSALS.full;
-  // A goal is one group, so a bot in one group is in one goal by construction. The rule still has to hold if the same
-  // bot id is a copy in another goal's group: that is two goals, so the move is refused.
-  const elsewhere = (state.goals || []).some(goal => goal.groupId !== toGroupId
-    && ((state.groups || []).find(g => g.id === goal.groupId)?.bots || []).some(b => b.id === botId));
-  return elsewhere ? MOVE_REFUSALS.taken : null;
+  if (!group) return MOVE_REFUSALS.gone;
+  // The bot must exist somewhere: it is being moved into this goal's group, so it need not be there yet.
+  const exists = (state.groups || []).some(g => (g.bots || []).some(b => b.id === botId));
+  if (!exists) return MOVE_REFUSALS.gone;
+  if ((group.bots || []).length >= MAX_GOAL_BOTS && !(group.bots || []).some(b => b.id === botId)) return MOVE_REFUSALS.full;
+  // A bot that already works in another goal's group stays there until the owner moves it out: one goal at a time, and the
+  // move is that owner's tap. A bot already in this goal's group is no move at all.
+  const current = goalOfBot(state, botId);
+  if (current && current.groupId !== toGroupId) return MOVE_REFUSALS.taken;
+  return null;
 }
 
 /** The stand-up's own chat key (spec §9.2). It is never the group chat, so a stand-up does not inherit the scouts'

@@ -47,6 +47,7 @@ import {connectorRoutes} from './routes-connectors.js';
 import {liveRoutes} from './routes-live.js';
 import {browserAccountRoutes} from './routes-browser-accounts.js';
 import {fileRoutes} from './routes-files.js';
+import {goalRoutes} from './routes-goals.js';
 import {pruneAttachments} from './attachments.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'shared');
@@ -139,6 +140,7 @@ export function createApp({store, auth, workspaces, push, version}) {
   liveRoutes(router, app);
   browserAccountRoutes(router);
   fileRoutes(router);
+  goalRoutes(router);
 
   async function api(req, res, u) {
     const found = router.find(req.method, u.pathname), access = found?.route.access;
