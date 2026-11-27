@@ -56,15 +56,23 @@ export async function fireTimer(store, task) {
   if (refusal) { await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: ${refusal}.`); return {acted: false, refusal}; }
   const then = timer.then || {};
   await store.update(s => { logActivity(s, {kind: 'goal', text: `Timer fired: ${timer.label || 'unnamed'}`}); return true; });
-  if (then.outbox) {
-    // Release the item: its own sender claims it, so the timer only marks it ready.
-    await store.update(s => {
-      const item = (s.outboxItems || []).find(i => i.id === then.outbox);
-      if (item && item.status === 'approved') item.status = 'scheduled';
-      return true;
-    });
-  }
+  // The fired line comes first, whatever its item does next: the owner always learns the timer acted.
   await say(store, goal, `The timer fired: ${timer.label || 'unnamed'}.`);
+  if (then.outbox) {
+    // The item's slot has come: send it now, through its own claim, so a crash is `unknown` rather than a second send.
+    // An item that was dropped or deleted since is said, not a crash.
+    const {sendOne, itemOf} = await import('./outbox.js');
+    if (!itemOf(store, then.outbox)) {
+      await say(store, goal, `Its item is gone, so nothing was sent.`);
+      return {acted: true, sent: 'gone'};
+    }
+    const out = await sendOne(store, then.outbox);
+    if (!out.ok) {
+      await say(store, goal, `Its item was not sent: ${String(out.reason || 'the app said no').slice(0, 200)}`);
+      return {acted: true, sent: out.status};
+    }
+    return {acted: true, sent: 'sent'};
+  }
   return {acted: true};
 }
 
@@ -93,6 +101,17 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
   if (thisStep.role || thisStep.bot) {
     if (enqueue) enqueue(store, {kind: 'bot-task', title: `Playbook ${playbook}: ${thisStep.role || thisStep.bot}`, payload: {groupId: goal.groupId, botId: thisStep.bot || null, message: String(thisStep.message || thisStep.say || '').slice(0, 2000), kind: 'once', goalId, source: 'playbook'}});
     return {handed: true, next: step + 1};
+  }
+  // The `outbox` step: an item from the blueprint's template, waiting for the owner. The owner's approval is what sends
+  // it, never the playbook: a step writes a draft.
+  if (thisStep.outbox) {
+    const {addItem} = await import('./outbox.js');
+    const spec = thisStep.outbox;
+    const item = await addItem(store, {
+      goalId, lane: spec.lane, account: spec.account,
+      action: spec.action || null, title: spec.title || thisStep.title || 'Outbox draft', preview: spec.preview || '',
+    });
+    return {drafted: item.id, next: step + 1};
   }
   // A step whose condition is false is skipped, and says so.
   if (typeof thisStep.when === 'string') {

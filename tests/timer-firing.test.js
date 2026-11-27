@@ -25,9 +25,10 @@ async function rig(t, {status = 'active', botId = 'scout'} = {}) {
 test('a healthy timer fires: one line says so, and the item is marked ready', async t => {
   const {store, task, chat} = await rig(t);
   const out = await fireTimer(store, task);
-  assert.deepEqual(out, {acted: true});
-  assert.equal(chat().length, 1);
-  assert.match(chat()[0].text, /^The timer fired: Send 2 of 5\.$/);
+  assert.deepEqual(out, {acted: true, sent: 'gone'}, 'its item does not exist in this fixture, so it says so');
+  const said = chat().map(m => m.text).join(' ');
+  assert.match(said, /The timer fired: Send 2 of 5\./);
+  assert.match(said, /Its item is gone, so nothing was sent\./, 'a missing item is said, not a crash');
   assert.ok(store.read().activity.some(e => e.kind === 'goal' && /Timer fired/.test(e.text)));
 });
 

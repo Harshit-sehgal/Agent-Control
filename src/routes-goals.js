@@ -13,7 +13,7 @@ import {
 } from '../shared/goals.js';
 import {addRecord, upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats, recordsGroups} from './records.js';
 import {collectionShape} from '../shared/records-rules.js';
-import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, startOutbox, settleRestoredItems, laneRefusal} from './outbox.js';
+import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';
 import {batchCard, laneSettings, laneKeys} from '../shared/outbox.js';
 import {cleanText} from '../shared/core.js';
 
@@ -180,6 +180,16 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const item = await addItem(c.store, {goalId: goal.id, ...body});
     return {item};
+  });
+
+  // Send now: skips the timer, never the approval. The item must already be approved or scheduled.
+  router.add('POST', '/api/goals/:goal/outbox/:item/send', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const item = itemOf(c.store, c.params.item);
+    if (!item || item.goalId !== goal.id) fail('That draft was not found.', 404);
+    if (!['approved', 'scheduled'].includes(item.status)) fail('That one is not approved to send.', 409);
+    const out = await sendOne(c.store, item.id);
+    return {ok: out.ok, status: out.status, item: itemOf(c.store, item.id), ...(out.reason ? {reason: out.reason} : {})};
   });
 
   // Scheduling a lane: each approved item is chained from the lane's last slot, and a timer is stored for it.

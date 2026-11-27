@@ -11,6 +11,8 @@
  */
 import crypto from 'node:crypto';
 import {fail} from './http.js';
+import {logActivity} from '../shared/activity-log.js';
+import * as recordsModuleImport from './records.js';
 import {
   ITEM_STATUSES, OPEN_STATUSES, draftItem, answerItem as answerRules, laneSettings, nextSlot, laneHold,
   settleOnStart, settleRestored, ITEM_REFUSALS,
@@ -148,10 +150,11 @@ export async function settleFailed(store, id, error, {now: at = Date.now()} = {}
 }
 
 /** A send that may have happened. Never resent, and the owner is told. */
-export async function settleUnknown(store, id, {now: at = Date.now()} = {}) {
+export async function settleUnknown(store, id, {now: at = Date.now(), reason = null} = {}) {
   const item = itemOf(store, id);
   if (!item) fail('That draft was not found.', 404);
-  const next = {...item, status: 'unknown', unknownReason: 'the app stopped while this was being sent', updatedAt: new Date(at).toISOString()};
+  const why = reason ? String(reason).slice(0, 300) : 'the app stopped while this was being sent';
+  const next = {...item, status: 'unknown', unknownReason: why, error: why, updatedAt: new Date(at).toISOString()};
   write(store, next);
   return next;
 }
@@ -212,6 +215,70 @@ export async function rescheduleBatch(store, goalId, laneKey, {now: at = Date.no
  * a drawn window (spec §8.1, §9.4). */
 export async function pendingTimers(store, goalId) {
   return (store.read().tasks || []).filter(t => t.kind === 'timer' && t.payload?.goalId === goalId && ['queued', 'paused'].includes(t.status));
+}
+
+/** Send one approved item, now. Claimed `sending` before the call, so a crash is `unknown` rather than a second send;
+ * the payload hash is checked again, so what goes out is what the owner approved; `sent` needs the call's own result.
+ *
+ * A connector item runs through the same `useConnector` a chat call uses. A browser or skill item waits for Phase 8: it
+ * fails closed with one line rather than improvising a page. `use` is injected so a test never reaches a network. */
+export async function sendOne(store, id, {now: at = Date.now(), use = null, deviceId = null} = {}) {
+  needsStore(store);
+  const item = itemOf(store, id);
+  if (!item) fail('That draft was not found.', 404);
+  // The claim is the gate: a second caller gets the 409 that says it is under way or already settled.
+  const claimed = await claimSend(store, id, {now: at});
+  const send = use || ((connector, tool, args) => import('./connector-use.js').then(m => m.useConnector(store, connector, tool, args, {deviceId})));
+  const goal = (store.read().goals || []).find(g => g.id === claimed.goalId) || null;
+  const call = claimed.action?.connector || null;
+  const refuse = async (reason) => {
+    const failed = await settleFailed(store, id, reason, {now: at});
+    await store.update(s => { logActivity(s, {kind: 'goal', text: `Outbox: ${claimed.title || id} was not sent. ${String(reason).slice(0, 160)}`}); return true; });
+    return {ok: false, status: 'failed', item: failed, reason};
+  };
+  if (!call) return refuse('This item is a browser or skill action, and those need the app version that runs skills. Nothing was sent.');
+  const connector = (store.read().connectors || []).find(c => c.id === call.id) || null;
+  if (!connector) return refuse(`${call.id} was removed, so nothing was sent.`);
+  if ((connector.status || 'ready') !== 'ready') return refuse(`${connector.name} needs reconnecting, so nothing was sent.`);
+  let outcome;
+  try { outcome = await send(connector, call.tool, call.args || {}); }
+  catch (error) {
+    // The call may have reached the server. It is never resent, and the owner is told to check.
+    const unknown = await settleUnknown(store, id, {now: at, reason: `${String(error?.message || 'The call failed.')} It may have gone out.`});
+    await store.update(s => { logActivity(s, {kind: 'goal', text: `Outbox: ${claimed.title || id} may have gone out. ${String(error?.message || '').slice(0, 160)}`}); return true; });
+    return {ok: false, status: 'unknown', item: unknown, reason: error?.message || 'The call failed.'};
+  }
+  if (!outcome || outcome.ok !== true) return refuse(outcome?.text || 'The app said no.');
+  // `sent` needs evidence: the call's own success result, with an id or a link where the tool returns one.
+  const result = {url: outcome.url || null, externalId: outcome.externalId || outcome.id || null, text: String(outcome.text || '').slice(0, 500)};
+  const sent = await settleSent(store, id, result, {now: at});
+  await store.update(s => {
+    logActivity(s, {kind: 'outside', text: `A goal sent an email to ${(call.args?.to || []).join(', ') || 'a recipient'}: "${String(call.args?.subject || '').slice(0, 80)}".`});
+    // A sent item writes its link and id into a collection, so a report can find it (spec §8.2).
+    try {
+      recordsModuleImport.addRecord(s, claimed.goalId, 'sent', {site: call.args?.to?.[0] || '', lane: claimed.lane, itemId: claimed.id, externalId: result.externalId, url: result.url, sentAt: sent.sentAt}, {fromOutside: false});
+    } catch { /* the goal may keep no `sent` collection; the item itself still has the result */ }
+    return true;
+  });
+  return {ok: true, status: 'sent', item: itemOf(store, id), result, goal};
+}
+
+
+/** Every item whose slot has come, oldest slot first, each in its own send. A batch approved together goes one per gap,
+ * never in a burst; one failure does not stop the rest. Returns one summary per item attempted. */
+export async function sendDue(store, {now: at = Date.now(), use = null} = {}) {
+  needsStore(store);
+  if (at < Date.now() - 0) { /* the caller's clock is its own */ }
+  const due = store.all("SELECT id, fire_at FROM outbox_items WHERE status='scheduled' AND fire_at IS NOT NULL AND fire_at<=? ORDER BY fire_at, rowid", new Date(at).toISOString()).map(r => r.id);
+  const out = [];
+  for (const id of due) {
+    // A send that came due while the app was down still waits for its own slot; the pass only takes what is due now.
+    const item = itemOf(store, id);
+    if (!item || item.status !== 'scheduled') continue;
+    const result = await sendOne(store, id, {now: at, use});
+    out.push({id, status: result.status, ok: result.ok, reason: result.reason});
+  }
+  return out;
 }
 
 /** Why a lane cannot take another item now, or null. The order is the order the card explains. */
