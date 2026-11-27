@@ -62,9 +62,11 @@ export function findBrowser(env = process.env) {
  * proxy as a read: this adds interaction, not a way around the boundary. */
 export const ACTION_OPS = ['navigate', 'click', 'type', 'waitFor', 'read', 'scroll'];
 export const MAX_ACTIONS = 25;
-/** How many interactive elements a snapshot reports. A long page can have
- * hundreds of links; the first screenful is what a model can use, and the rest
- * would only pad the chat record. */
+/** How many interactive elements a snapshot reports. A long page can have hundreds of links; the first screenful is what
+ * a model can use, and the rest would only pad the chat record.
+ *
+ * One exception, because it is not padding: a password field past the cap is still reported, so a login form far down a
+ * long page is never invisible to the wall check (`signinPage`, `accountWall`). Handoff §6.2. */
 export const MAX_ELEMENTS = 60;
 const jsLiteral = value => JSON.stringify(String(value ?? ''));
 /** The elements a person could interact with, filtered the way a person sees
@@ -89,7 +91,7 @@ const LINKS = `(function(){${PAGE_SECRETS_JS};var secrets=${SECRET_FIELDS};var m
 const pageRead = ({links = false, ready = false} = {}) => `JSON.stringify((function(){${PAGE_SECRETS_JS};var s=${SECRET_FIELDS};var h=function(t){return hideSecrets(t,s)};return {url:location.href,shown:h(location.href),title:h(document.title),${ready ? 'ready:document.readyState,' : ''}text:${MAIN_TEXT},${links ? `links:${LINKS},` : ''}snapshot:${SNAPSHOT}};})())`;
 /** A control that submits its form: at least a Send, whatever it says. */
 const SUBMIT = 'button[type=submit],button:not([type]),input[type=submit],input[type=image]';
-const SNAPSHOT = `(function(){var els=${PICKABLE};${PAGE_SECRETS_JS};var secrets=${SECRET_FIELDS};els.forEach(function(e,i){e.setAttribute('data-agent-index',String(i+1));});return {count:els.length,elements:els.slice(0,${MAX_ELEMENTS}).map(function(e,i){var t=hideSecrets(labelOf(e),secrets);var f=e.form||e.closest('form');var r={index:i+1,tag:e.tagName.toLowerCase(),text:t.slice(0,80),submit:Boolean(f)&&e.matches(${jsLiteral(SUBMIT)})};if(r.tag==='input')r.type=String(e.type||'text').toLowerCase();return r;})};})()`;
+const SNAPSHOT = `(function(){var els=${PICKABLE};${PAGE_SECRETS_JS};var secrets=${SECRET_FIELDS};els.forEach(function(e,i){e.setAttribute('data-agent-index',String(i+1));});var first=els.slice(0,${MAX_ELEMENTS});var rest=els.slice(${MAX_ELEMENTS});var row=function(e,i){var t=hideSecrets(labelOf(e),secrets);var f=e.form||e.closest('form');var r={index:i+1,tag:e.tagName.toLowerCase(),text:t.slice(0,80),submit:Boolean(f)&&e.matches(${jsLiteral(SUBMIT)})};if(r.tag==='input')r.type=String(e.type||'text').toLowerCase();return r;};var shown=first.map(row);var over=rest.length;if(over>0){var pw=0;rest.forEach(function(e){if(e.tagName==='INPUT'&&String(e.type||'').toLowerCase()==='password'){shown.push(row(e,els.indexOf(e)));pw++;}});}return {count:els.length,elements:shown};})()`;
 /** A step targets an element by the index from the last snapshot, or by a CSS
  * selector when the model prefers one. */
 const targetOf = step => step.index ? jsLiteral(`[data-agent-index="${Math.round(step.index)}"]`) : jsLiteral(step.selector);

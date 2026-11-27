@@ -1154,8 +1154,12 @@ numbers are as that plan gave them.
   closed (`src/bot-browser.js:349-354`).
 
 **Device and pages**
-- `blockedRequests` counts other tabs' proxy refusals (`agent/browser.mjs:479`, `:570`, `:595`).
-- `MAX_ELEMENTS = 60` can hide a login form from `signinPage` (`agent/browser.mjs:68`).
+- ~~`blockedRequests` counts other tabs' proxy refusals~~ — **DONE** for the count that decides a task's failure:
+  `ownRefusal(refused, from, url)` matches the refusal's own host and only since this task started. Test:
+  `tests/page-read-guards.test.js`.
+- ~~`MAX_ELEMENTS = 60` can hide a login form from `signinPage`~~ — **DONE**: the snapshot still reports a password field
+  past the cap, so a login form far down a long page is never invisible to the wall check. Test:
+  `tests/page-read-guards.test.js`.
 - On the default profile, the `signinPage` host fallback accepts localhost, an IP or `.internal`
   (`shared/bot-browser.js:291`).
 - `KEEPER` is not a reserved bot id. A one-line refusal in `runBrowserTask` is optional
