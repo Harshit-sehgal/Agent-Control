@@ -647,6 +647,8 @@ export class SqliteStore {
       // Goals (shared/goals.js): one per group, with its brief, ceilings and blueprint. Their records and notes are
       // in the `records` table, and their outbox items in `outbox_items`; neither is part of this document.
       goals: (() => { try { const v = JSON.parse(this.kvGet('goals') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
+      // Service profiles and their skills (shared/services.js): what each service allows and the steps the team learned.
+      services: (() => { try { const v = JSON.parse(this.kvGet('services') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
       memory: readMemory(kind => this.db.prepare('SELECT key, doc FROM memory WHERE kind=? ORDER BY rowid').all(kind)),
     };
     const cfg = this.db.prepare('SELECT * FROM settings WHERE id=1').get();
@@ -757,6 +759,7 @@ export class SqliteStore {
       kv('browser_accounts', JSON.stringify(state.browserAccounts || []));
       kv('signin_pending', JSON.stringify(state.signinPending || {}));
       kv('goals', JSON.stringify(state.goals || []));
+      kv('services', JSON.stringify(state.services || []));
       const retention = state.settings?.retention ? JSON.stringify(state.settings.retention) : null;
       if (this.kvWritten.get('\0settings') !== String(retention)) {
         this.stmt('INSERT INTO settings (id,retention) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET retention=excluded.retention').run(retention);

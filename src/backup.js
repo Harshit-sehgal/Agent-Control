@@ -36,6 +36,7 @@ import {MAX_FILE_BYTES, sniffType, cleanFileName, validAttachmentId, base64Bytes
 import {addTemplate} from '../shared/templates.js';
 import {setLimits} from '../shared/limits.js';
 import {makeGoal, MAX_GOALS, MAX_VERSIONS} from '../shared/goals.js';
+import {cleanProfile, cleanSkill, MAX_SERVICES} from '../shared/services.js';
 import {sanitizeWatch, MAX_WATCHES} from '../shared/watches.js';
 import {recordDay} from '../shared/usage.js';
 import {sanitizeAccount, MAX_ACCOUNTS} from '../shared/browser-accounts.js';
@@ -66,7 +67,7 @@ export const ATTACHMENT_BACKUP_BYTES = 16 * 1024 * 1024;
 // The owner's settings kept in kv, as `tables.owner_settings` rows {key, value}.
 // A backup without that table (written before they travelled) leaves the live
 // values alone; one with it sets every key it names and resets the rest.
-const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'hands_off', 'limits', 'templates', 'usage', 'watches'];
+const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'hands_off', 'limits', 'services', 'templates', 'usage', 'watches'];
 // Not a device credential. agents.secret_hash cannot be SQL NULL (the column
 // is NOT NULL), and a backup must still restore the agent row.
 const REDACTED_AGENT_HASH = 'redacted';
@@ -253,6 +254,20 @@ function checkOwnerSettings(rows) {
         addTemplate(scratch, {title: t?.title, text: t?.text}, {makeId: () => id, now: at});
       }
       out.set(key, JSON.stringify(scratch.templates));
+    } else if (key === 'services') {
+      // A service profile and its skills go back through the live cleaner, so a hand-edited file cannot restore an
+      // `allowed` the app would not accept or a skill that never passed its own check.
+      const list = parse(key, value);
+      if (!Array.isArray(list)) fail('Backup services are not a list.');
+      const kept = [];
+      for (const raw of list) {
+        const checked = cleanProfile(raw);
+        if (!checked.ok || kept.some(s => s.service === checked.profile.service)) continue;
+        // A skill is restored a draft: trusting one is the owner's tap, and a restore is not that tap.
+        checked.profile.skills = (Array.isArray(raw.skills) ? raw.skills : []).map(s => cleanSkill(s, {profile: checked.profile})).filter(r => r.ok).map(r => ({...r.skill, status: 'draft'}));
+        kept.push(checked.profile);
+      }
+      out.set(key, JSON.stringify(kept.slice(0, MAX_SERVICES)));
     } else if (key === 'goals') {
       const list = parse(key, value);
       if (!Array.isArray(list)) fail('Backup goals are not a list.');

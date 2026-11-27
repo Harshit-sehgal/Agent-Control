@@ -53,6 +53,7 @@ import {browserAccountRoutes} from '../src/routes-browser-accounts.js';
 import {fileRoutes} from '../src/routes-files.js';
 import {eventRoutes} from '../src/routes-events.js';
 import {goalRoutes} from '../src/routes-goals.js';
+import {serviceRoutes} from '../src/routes-services.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -61,7 +62,7 @@ const MODULES = [
   ['publicRoutes', publicRoutes], ['workflowRoutes', workflowRoutes], ['groupRoutes', groupRoutes],
   ['accountRoutes', accountRoutes], ['workspaceRoutes', workspaceRoutes], ['pushRoutes', pushRoutes],
   ['aiRoutes', aiRoutes], ['memoryRoutes', memoryRoutes], ['connectorRoutes', connectorRoutes], ['liveRoutes', liveRoutes], ['browserAccountRoutes', browserAccountRoutes], ['fileRoutes', fileRoutes],
-  ['eventRoutes', eventRoutes], ['goalRoutes', goalRoutes],
+  ['eventRoutes', eventRoutes], ['goalRoutes', goalRoutes], ['serviceRoutes', serviceRoutes],
 ];
 
 /** Registration must not need a live server. Anything a module reads from the

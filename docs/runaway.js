@@ -11,10 +11,10 @@
  * window is a fixed five minutes from `since`; a quiet window starts the count
  * over. Pure and browser-safe: the server and the Pages demo share it.
  */
-import {activity} from './core.js?v=2b868be14d';
-import {logActivity} from './activity-log.js?v=2b868be14d';
-import {addChatMessages} from './chats.js?v=2b868be14d';
-import {primaryOf} from './company.js?v=2b868be14d';
+import {activity} from './core.js?v=c622524893';
+import {logActivity} from './activity-log.js?v=c622524893';
+import {addChatMessages} from './chats.js?v=c622524893';
+import {primaryOf} from './company.js?v=c622524893';
 
 export const GUARD = {windowMs: 300000, creations: 50, runs: 300};
 

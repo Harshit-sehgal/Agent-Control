@@ -48,6 +48,7 @@ import {liveRoutes} from './routes-live.js';
 import {browserAccountRoutes} from './routes-browser-accounts.js';
 import {fileRoutes} from './routes-files.js';
 import {goalRoutes} from './routes-goals.js';
+import {serviceRoutes} from './routes-services.js';
 import {startOutbox, settleRestoredItems} from './outbox.js';
 import {pruneAttachments} from './attachments.js';
 
@@ -144,6 +145,7 @@ export function createApp({store, auth, workspaces, push, version}) {
   browserAccountRoutes(router);
   fileRoutes(router);
   goalRoutes(router);
+  serviceRoutes(router);
 
   async function api(req, res, u) {
     const found = router.find(req.method, u.pathname), access = found?.route.access;

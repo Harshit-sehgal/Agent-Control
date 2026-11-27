@@ -5,21 +5,21 @@
  * They throw errors carrying an HTTP `status` so the same rules apply to the
  * Node HTTP routes and to any browser-local transport.
  */
-import {activity,cleanText,initialState} from './core.js?v=2b868be14d';
-import {fail} from './errors.js?v=2b868be14d';
-import {cancelTask} from './tasks.js?v=2b868be14d';
-import {normalizeRetention} from './retention.js?v=2b868be14d';
-import * as contracts from './contracts.js?v=2b868be14d';
-import {pruneChats, releaseChatWork} from './chats.js?v=2b868be14d';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=2b868be14d';
-import {BUSY_STATUSES} from './coordination.js?v=2b868be14d';
-import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=2b868be14d';
-import {memoryState} from './memory.js?v=2b868be14d';
-import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=2b868be14d';
-import {freshGuard} from './runaway.js?v=2b868be14d';
-import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=2b868be14d';
-import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=2b868be14d';
-import {logActivity} from './activity-log.js?v=2b868be14d';
+import {activity,cleanText,initialState} from './core.js?v=c622524893';
+import {fail} from './errors.js?v=c622524893';
+import {cancelTask} from './tasks.js?v=c622524893';
+import {normalizeRetention} from './retention.js?v=c622524893';
+import * as contracts from './contracts.js?v=c622524893';
+import {pruneChats, releaseChatWork} from './chats.js?v=c622524893';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=c622524893';
+import {BUSY_STATUSES} from './coordination.js?v=c622524893';
+import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=c622524893';
+import {memoryState} from './memory.js?v=c622524893';
+import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=c622524893';
+import {freshGuard} from './runaway.js?v=c622524893';
+import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=c622524893';
+import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=c622524893';
+import {logActivity} from './activity-log.js?v=c622524893';
 
 export const SCHEMA_VERSION = 3;
 
