@@ -78,3 +78,38 @@ test('the sorting and the gate agree: only a free change can pass, and only from
   assert.equal(freeChangeAllowed({goal: g, sort: sortChange({path: 'roles.scout.job'}), run: {standupGoal: 'g1'}}, {now: NOW}).ok, true);
   assert.equal(freeChangeAllowed({goal: g, sort: sortChange({path: 'playbooks.find.on'}), run: {standupGoal: 'g1'}}, {now: NOW}).ok, false);
 });
+
+test('the Undo route is the owner\'s, and it refuses to revert a change the owner made later', async t => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const {Readable} = await import('node:stream');
+  const {createApp} = await import('../src/app.js');
+  const {SqliteStore} = await import('../src/sqlite-store.js');
+  const {recordFreeChange} = await import('../shared/free-changes.js');
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'free-undo-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const store = await new SqliteStore(path.join(dir, 'state.db'), path.join(dir, 'state.json')).init();
+  await store.update(s => { s.groups = [{id: 'home', name: 'Home', description: '', bots: []}]; s.goals = [goal()]; });
+  await store.update(s => { recordFreeChange(s.goals[0], {path: 'roles.scout.job', before: {job: 'a'}, after: {job: 'b'}}, {now: NOW}); });
+  const id = Object.values(store.read().goals[0].freeChanges)[0].id;
+  const roles = {owner: 'owner', member: 'member'};
+  const app = createApp({store, auth: {session: cookie => (roles[cookie] ? {email: `${cookie}@x.test`, role: roles[cookie], workspaceId: 'default'} : null)}, workspaces: {get: () => store, holding: () => store}, push: {}, version: 't'});
+  const send = async (method, url, cookie = 'owner') => {
+    const req = Object.assign(Readable.from([]), {method, url, headers: {host: '127.0.0.1:4173', origin: 'http://127.0.0.1:4173', cookie: `agent_session=${cookie}`}, socket: {remoteAddress: '127.0.0.1'}});
+    const res = {status: null, body: null, writeHead(status) { this.status = status; return this; }, end(b) { this.body = b; }};
+    await app.handler(req, res);
+    return {status: res.status, body: res.body ? JSON.parse(res.body) : null};
+  };
+  // A member may not undo.
+  assert.equal((await send('POST', `/api/goals/g1/free-changes/${id}/undo`, 'member')).status, 403);
+  const listed = await send('GET', '/api/goals/g1/free-changes', 'member');
+  assert.equal(listed.body.changes.length, 1);
+  assert.equal(listed.body.changes[0].undo, true);
+  // The owner's Undo works once.
+  const undone = await send('POST', `/api/goals/g1/free-changes/${id}/undo`);
+  assert.equal(undone.status, 200);
+  assert.deepEqual(undone.body.change, {path: 'roles.scout.job', before: {job: 'b'}, after: {job: 'a'}});
+  assert.equal((await send('POST', `/api/goals/g1/free-changes/${id}/undo`)).status, 404, 'a change undoes once');
+});

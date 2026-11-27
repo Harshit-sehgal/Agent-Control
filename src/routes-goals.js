@@ -14,7 +14,8 @@ import {
 import {addRecord, upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats, recordsGroups} from './records.js';
 import {collectionShape} from '../shared/records-rules.js';
 import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';
-import {runStandup} from './standup.js';
+import {runStandup, undoFreeChangeFlow} from './standup.js';
+import {freeChangeLines, FREE_REFUSALS} from '../shared/free-changes.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, roleToBot, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate, installPlan, goalTemplate, MAX_GOAL_TEMPLATES} from '../shared/goal-templates.js';
 import {intake} from '../shared/intake.js';
@@ -320,6 +321,21 @@ export function goalRoutes(router) {
     const found = (goal.versions || []).find(v => v.version === version);
     if (!found) fail('That version is not kept any more.', 404);
     return {blueprint: found.blueprint};
+  });
+
+  // A free change's Undo, from the stand-up's own line: one tap. It refuses when the owner has applied a change to the same
+  // field since, because a change the owner applied is never undone by itself (spec §10.2 step 6).
+  router.add('POST', '/api/goals/:goal/free-changes/:id/undo', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const out = await undoFreeChangeFlow(c.store, goal.id, c.params.id);
+    if (!out.ok) fail(FREE_REFUSALS[out.reason] || 'That free change is no longer kept.', out.reason === 'owner-later' ? 409 : 404);
+    return {ok: true, change: out.change};
+  });
+
+  // The free changes the next stand-up shows, each with its Undo.
+  router.add('GET', '/api/goals/:goal/free-changes', 'member', c => {
+    const goal = goalOf(c, c.params.goal);
+    return {changes: freeChangeLines(goal)};
   });
 
   // The stand-up: its facts and its one status line, on demand. A schedule runs the same thing daily.
