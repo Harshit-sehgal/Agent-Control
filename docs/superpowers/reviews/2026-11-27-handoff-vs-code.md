@@ -120,7 +120,31 @@ Next most valuable, in order:
 4. **Re-pairing and delete atomicity** as one fail-closed cluster (`finishReplacement`, revoke, route writes).
 5. Test-quality items: `LOCAL_AGENT: '0'` in `serverIn`, the wall-clock sleeps, the vacuous `sent.length` assertion.
 
-## 8. What this branch added toward Phase 4
+## 8. What this branch built, with evidence
+
+| Piece | Where | Tests |
+|---|---|---|
+| Quiet-hours sign-in push, once when the window ends | `src/ask-cards.js`, `src/ask-runs.js` | `tests/signin-quiet-push.test.js` (3) |
+| A deleted bot's card taken over by another bot on the account | `shared/asks.js`, `src/signin-wait.js` | `tests/signin-card-owner.test.js` (3) + one e2e |
+| A failed resume write no longer parks a run for ever | `shared/asks.js` (`orphanedRuns`), `src/ask-runs.js` | `tests/ask-orphan-runs.test.js` (2) |
+| A password field on the account's own settings page is not a wall | `shared/bot-browser.js`, `shared/browser-accounts.js` | `tests/account-wall.test.js` (3) |
+| A clicked IdP landing leaves the account's state as it was | `agent/shared-browser.mjs` | device case in `tests/shared-browser-accounts.test.js` |
+| The snapshot keeps a password field past the element cap | `agent/browser.mjs` | `tests/page-read-guards.test.js` (2) |
+| `KEEPER` reserved; an account's site cannot be a LAN name | `agent/shared-browser.mjs`, `shared/browser-accounts.js` | `tests/device-guards.test.js` (2) |
+| Jar name survives a crash; no stray `.tmp`; no symlinked folder | `agent/account-jars.mjs` | `tests/jar-integrity.test.js` (4) |
+| A revoke drops the computer's account reports and features | `src/agent.js` | `tests/agent-revoke-rows.test.js` (2) |
+| Declining a sign-in is per account, proved in a unit test | `shared/asks.js` | `tests/signin-decline-scope.test.js` (3) |
+| The account e2e server keeps its own agent off; two sleeps are real waits | `tests/` | — |
+| Phase 4's pure rules: goals, records, outbox, playbooks | `shared/goals.js`, `records-rules.js`, `outbox.js`, `playbook-rules.js` | 41 |
+| Schema v16, the `records` table, notes, outside marks | `src/records.js` | `tests/records.test.js` (8) |
+| The goal routes, ceilings, moves, the `goal` activity kind | `src/routes-goals.js` | `tests/goal-routes.test.js` (6) |
+| `timer` and `playbook` kinds, held in all five places | `shared/tasks.js`, `src/timers.js` | `tests/timer-playbook-hold.test.js` (5), `tests/timer-firing.test.js` (5) |
+| Schema v17, the outbox table, claim, `unknown`, the pacer | `src/outbox.js` | `tests/outbox-store.test.js` (8) |
+| `goalId`/`startedBy` on runs, per-goal metering | `src/usage.js`, `src/coordination.js` | `tests/goal-metering.test.js` (3) |
+| The three goal health checks | `src/health-watch.js` | `tests/health-goal.test.js` (5) |
+| §15's Phase 4 done when, end to end | — | `tests/phase4-e2e.test.js` (2) |
+
+## 9. What this branch added toward Phase 4
 
 Built test-first, all pure and browser-safe, listed in `shared/assets.js`, with `docs/` rebuilt:
 
