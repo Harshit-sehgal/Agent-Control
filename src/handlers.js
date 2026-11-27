@@ -10,6 +10,7 @@ import * as tasks from '../shared/tasks.js';
 import * as notifications from './notifications.js';
 import * as agent from './agent.js';
 import {queueGroupRun, runBotTask} from './coordination.js';
+import {fireTimer, runPlaybookStep} from './timers.js';
 
 /** Notifications enqueue themselves as queue tasks and reach a device through
  * the push subscriptions of the people they are for. Returns the `notify(event)`
@@ -97,6 +98,10 @@ export function taskHandlers({ws, push}) {
       // only when there is a refusal to show.
       return refused.length ? {dispatchedTo, refused} : {dispatchedTo};
     },
+    // A timer fires with no model, and re-checks everything it relied on first (spec §8.1).
+    'timer': async task => fireTimer(ws, task),
+    // A playbook step runs in code; a role step hands its turn to a `bot-task` carrying the goal (spec §8.4).
+    'playbook': async task => runPlaybookStep(ws, task),
     'notification': async task => {
       // A push goes to a device, not to a stored webhook, and a failed one
       // raises no notification of its own: that would be pushed again.
