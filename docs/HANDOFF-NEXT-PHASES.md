@@ -1160,10 +1160,11 @@ numbers are as that plan gave them.
 - ~~`MAX_ELEMENTS = 60` can hide a login form from `signinPage`~~ — **DONE**: the snapshot still reports a password field
   past the cap, so a login form far down a long page is never invisible to the wall check. Test:
   `tests/page-read-guards.test.js`.
-- On the default profile, the `signinPage` host fallback accepts localhost, an IP or `.internal`
-  (`shared/bot-browser.js:291`).
-- `KEEPER` is not a reserved bot id. A one-line refusal in `runBrowserTask` is optional
-  (`agent/shared-browser.mjs:69`, `:639`).
+- ~~The `signinPage` host fallback accepts localhost, an IP or `.internal`~~ — **DONE**: an account's *site* may
+  not be a loopback, LAN, single-label or `.local`/`.internal` name (`localHost`), so a keeper is never asked to sign in
+  to one. A page read still reports its own host, which the device tests rely on. Test: `tests/device-guards.test.js`.
+- ~~`KEEPER` is not a reserved bot id~~ — **DONE**: `runBrowserTask` refuses a task whose bot id is `KEEPER`.
+  Test: `tests/device-guards.test.js`.
 - `savedAt` is stamped after a failed save, so the retry comes 10 minutes later instead of 1
   (`agent/shared-browser.mjs:569`, `:575`).
 - The `scrub` account argument is dead (`agent/shared-browser.mjs:616`). The unused `current` and `jars` on the host

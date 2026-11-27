@@ -654,6 +654,9 @@ export function taskAccount(payload, agentId = null) {
  * browser; `botId` in the payload picks the tab. */
 export async function runBrowserTask(task, {shared, allow, env = process.env, agentId = null}) {
   const payload = task.payload || {};
+  // `KEEPER` is the shared browser's own tab. A task naming it would drive the keeper, so the id is reserved.
+  if (payload.botId === KEEPER) throw new Error('That bot id is reserved by this app.');
+
   const account = taskAccount(payload, agentId);
   const target = String(payload.url || '');
   if (!hostAllowed(target, allow)) {

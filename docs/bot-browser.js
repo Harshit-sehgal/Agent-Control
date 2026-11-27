@@ -20,13 +20,13 @@
  * X and Twitter work like any other site: a bot may read, click and type there, and a click on Post asks
  * unless the owner set Always allow for posting on that site.
  */
-import {cleanText, validHttpUrl} from './core.js?v=75873cc3a0';
-import {fail} from './errors.js?v=75873cc3a0';
-import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=75873cc3a0';
-import {botSettings} from './bot-settings.js?v=75873cc3a0';
-import {controlFence} from './reply-blocks.js?v=75873cc3a0';
-import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=75873cc3a0';
-import {appForHost} from './app-catalog.js?v=75873cc3a0';
+import {cleanText, validHttpUrl} from './core.js?v=509cfb232f';
+import {fail} from './errors.js?v=509cfb232f';
+import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=509cfb232f';
+import {botSettings} from './bot-settings.js?v=509cfb232f';
+import {controlFence} from './reply-blocks.js?v=509cfb232f';
+import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=509cfb232f';
+import {appForHost} from './app-catalog.js?v=509cfb232f';
 
 /** The most page text one model turn carries (the pages of a round together). */
 export const MAX_PAGE_CHARS = 24000;
@@ -295,6 +295,24 @@ export function onSite(host, site) {
 /** The path words that mean a page is the account's own, not its wall: a signed-in bot that opens a change-password form
  * shows a password field too, and treating that as the wall would hold a healthy run (handoff §6.2). */
 const SIGNED_IN_PATH = /^\/(?:[\w-]+\/)*(?:settings?|account|profile|password|security|preferences|user|me)(?:\/|$)/i;
+
+/** A host a browser account's *site* may not be: a loopback, a LAN address, a single-label name (`router`, `nas`) or a
+ * `.local`/`.internal` name. Used where the app decides whether a keeper's reading is about an account's real site, not in
+ * `signinPage` itself: a page read still reports its own host, which is what the device tests against a local server. */
+export function localHost(host) {
+  const name = String(host ?? '').toLowerCase();
+  if (!name) return true;
+  if (name === 'localhost' || name.endsWith('.localhost')) return true;
+  if (name.endsWith('.local') || name.endsWith('.internal') || name.endsWith('.lan') || name.endsWith('.home')) return true;
+  if (!name.includes('.')) return true;
+  // An IPv4 or IPv6 literal, or a private range.
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(name)) {
+    const [a, b] = name.split('.').map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  if (name.includes(':')) return true;
+  return false;
+}
 
 /** The site to sign in to for a page result: `signinSite` of where the page ended, else, when the page shows a visible
  * password field (the snapshot lists only visible elements) and nothing says the account is signed in, the page's own

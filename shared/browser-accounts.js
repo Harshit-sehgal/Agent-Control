@@ -9,7 +9,7 @@
  * computer of the workspace; the rules here check only its shape. */
 import {cleanText} from './core.js';
 import {fail} from './errors.js';
-import {hostOf, onSite, isSigninHost, signinPage} from './bot-browser.js';
+import {hostOf, onSite, isSigninHost, signinPage, localHost} from './bot-browser.js';
 import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js';
 
 export const MAX_ACCOUNTS = 20;
@@ -31,7 +31,10 @@ function siteOf(value) {
   const text = value.trim();
   const host = hostOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
   const labels = host.split('.');
-  return labels.length >= 2 && labels.every(label => LABEL.test(label)) && !/^\d+$/.test(labels.at(-1)) ? host : '';
+  if (!(labels.length >= 2 && labels.every(label => LABEL.test(label)) && !/^\d+$/.test(labels.at(-1)))) return '';
+  // A name that only resolves on one network is not a site: a `.local`/`.internal`/`.lan`/`.home` name, or a single
+  // label. The owner signs in from a phone, so the account's site must be reachable as a real site.
+  return localHost(host) ? '' : host;
 }
 
 /** A request body read as an account's fields, or a refusal. With `current`, a field the body leaves out keeps its

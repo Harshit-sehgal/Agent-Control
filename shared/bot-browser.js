@@ -296,6 +296,24 @@ export function onSite(host, site) {
  * shows a password field too, and treating that as the wall would hold a healthy run (handoff §6.2). */
 const SIGNED_IN_PATH = /^\/(?:[\w-]+\/)*(?:settings?|account|profile|password|security|preferences|user|me)(?:\/|$)/i;
 
+/** A host a browser account's *site* may not be: a loopback, a LAN address, a single-label name (`router`, `nas`) or a
+ * `.local`/`.internal` name. Used where the app decides whether a keeper's reading is about an account's real site, not in
+ * `signinPage` itself: a page read still reports its own host, which is what the device tests against a local server. */
+export function localHost(host) {
+  const name = String(host ?? '').toLowerCase();
+  if (!name) return true;
+  if (name === 'localhost' || name.endsWith('.localhost')) return true;
+  if (name.endsWith('.local') || name.endsWith('.internal') || name.endsWith('.lan') || name.endsWith('.home')) return true;
+  if (!name.includes('.')) return true;
+  // An IPv4 or IPv6 literal, or a private range.
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(name)) {
+    const [a, b] = name.split('.').map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  if (name.includes(':')) return true;
+  return false;
+}
+
 /** The site to sign in to for a page result: `signinSite` of where the page ended, else, when the page shows a visible
  * password field (the snapshot lists only visible elements) and nothing says the account is signed in, the page's own
  * host, else null. `signedIn` lets a caller that knows the page is a signed-in one say so. */
