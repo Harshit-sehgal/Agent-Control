@@ -144,7 +144,26 @@ Next most valuable, in order:
 | The three goal health checks | `src/health-watch.js` | `tests/health-goal.test.js` (5) |
 | §15's Phase 4 done when, end to end | — | `tests/phase4-e2e.test.js` (2) |
 
-## 9. What this branch added toward Phase 4
+## 9. All ten phases, after this branch
+
+| Phase | What landed | Tests |
+|---|---|---|
+| 4 Goal v0 | goals, records (v16), outbox (v17), `timer`/`playbook` kinds, `goalId`/`startedBy`, metering, health checks, the goal page, the batch card, the timer line, the stand-up, the capability card, the outbox sender, restore rules | `goals`, `records`, `outbox*`, `goal-*`, `timer-*`, `playbook-runner`, `phase4-e2e` |
+| 5 Connector accounts | several connections per app (the old `google` id kept), a per-bot owner-only pin, per-bot envelope filtering, a block naming an unpinned connection refused | `connector-accounts` |
+| 6 Reading | content-type dispatch (JSON/CSV/MD/PDF/image), checked redirects to 5 hops, `look`/`images`/`render`, images on handoffs | `page-content-types`, `page-redirects`, `page-seeing`, `page-read-guards` |
+| 7 Blueprints | the versioned schema, validation, diff, sorting, hash-bound owner Apply in one update, versions, the change card | `blueprints` |
+| 8 Services and skills | profiles whose `allowed` only narrows, the action vocabulary, `go` templates that cannot be steered, skills trusted only by the owner, intake | `services`, `intake` |
+| 9 Free changes | only from the stand-up's own run, marked runs carded, 5 a day, Undo that refuses to revert an owner's change | `free-changes` |
+| 10 Goal templates | four built-ins with blanks, one Apply card, no account id or connection carried | `goal-templates` |
+
+**Gate at the close:** `check` 187 files · **2811 tests, 0 fail** · no `docs/` drift ·
+polish smoke 10/10 · usability smoke **79/79** · live smoke PASS · tree clean.
+
+**Still the owner's, not an agent's:** the Phase 2 real-site two-account check, the
+Phase 3 phone check, and the four §16 decisions. Every phase used the documented
+default for those and recorded it as a Call in its plan.
+
+## 10. What this branch added toward Phase 4
 
 Built test-first, all pure and browser-safe, listed in `shared/assets.js`, with `docs/` rebuilt:
 
