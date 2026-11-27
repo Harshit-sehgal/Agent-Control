@@ -17,6 +17,7 @@ import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefu
 import {runStandup} from './standup.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, roleToBot, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate, installPlan, goalTemplate, MAX_GOAL_TEMPLATES} from '../shared/goal-templates.js';
+import {intake} from '../shared/intake.js';
 import {batchCard, laneSettings, laneKeys} from '../shared/outbox.js';
 import {cleanText} from '../shared/core.js';
 
@@ -183,6 +184,17 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const item = await addItem(c.store, {goalId: goal.id, ...body});
     return {item};
+  });
+
+  // Intake: one sentence becomes one Apply card (spec §4.1). It reads the workspace's services so a named site is checked,
+  // and it never applies anything: the card's Apply is the only way any of it takes effect.
+  router.add('POST', '/api/goals/intake', 'owner', async c => {
+    const body = (await c.body()) || {};
+    const out = intake(body.sentence, {services: c.store.read().services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});
+    if (!out.ok) fail(out.problems[0] || 'Say what the goal should do.', 400);
+    // The drafted blueprint is checked before the owner sees it, so the card cannot offer something that would be refused.
+    const checked = validateBlueprint(out.blueprint, {ceilings: out.ceilings, accounts: c.store.read().browserAccounts || [], connectors: c.store.read().connectors || []});
+    return {...out, ok: checked.ok, problems: checked.problems, card: {kind: 'intake', title: out.restated, pattern: out.pattern, assumed: out.assumed, questions: out.questions, services: out.services, unknownSites: out.unknownSites, note: out.note}};
   });
 
   // Goal templates: the four built-ins, and the owner's own. Installing one fills its blanks and hands back the
