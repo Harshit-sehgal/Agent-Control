@@ -11,7 +11,7 @@
  */
 import {startSweep} from './interval.js';
 import {parseQuietHours, inQuietHours} from '../shared/quiet-hours.js';
-import {answerAsk, expireAsks, isSigninAsk, openSigninAsk} from '../shared/asks.js';
+import {answerAsk, expireAsks, isSigninAsk, openSigninAsk, orphanedRuns} from '../shared/asks.js';
 import {denyBrowserRequest} from '../shared/bot-browser.js';
 import {dispatchBrowserRequest, finishBrowserRequest} from './bot-browser.js';
 import {resumeAfterAsks} from './coordination.js';
@@ -132,8 +132,11 @@ export async function expirePendingAsks(store, {now = new Date().toISOString(), 
     const botNameOf = id => (s.groups || []).flatMap(g => g.bots || []).find(b => b.id === id)?.name || 'A bot';
     // A push made in quiet hours was dropped: the first pass after the window ends is the one that sends it.
     const late = !window || stillQuiet ? [] : lateSigninPushes(s, {now, botNameOf, window, zone});
+    // A run whose resume write failed is still parked with every ask it waited on answered. Retry it here, so it is a
+    // delay rather than a run waiting for ever.
+    const retryRunIds = orphanedRuns(s).map(r => r.id);
     // A sign-in card is shared by every run that met the wall, not only the run that made it.
-    return {...result, late, resumeRunIds: [...new Set([...result.resumeRunIds, ...lapsed.flatMap(l => l.runIds)])]};
+    return {...result, late, retryRunIds, resumeRunIds: [...new Set([...result.resumeRunIds, ...lapsed.flatMap(l => l.runIds), ...retryRunIds])]};
   });
   for (const {ask, botName} of out.late) notifySignin(store, ask, botName);
   for (const runId of out.resumeRunIds) await resumeAfterAsks(store, runId, {executor, runtime});

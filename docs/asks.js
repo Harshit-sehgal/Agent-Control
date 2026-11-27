@@ -26,11 +26,11 @@
  * Pure and browser-safe, like the other shared modules: the server and the
  * Pages demo share every rule here.
  */
-import {fail} from './errors.js?v=f10d7d1428';
-import {cleanText} from './core.js?v=f10d7d1428';
-import {logActivity} from './activity-log.js?v=f10d7d1428';
-import {MAX_CONTEXT_MESSAGES} from './bot-settings.js?v=f10d7d1428';
-import {botKey} from './memory.js?v=f10d7d1428';
+import {fail} from './errors.js?v=b743dc6fca';
+import {cleanText} from './core.js?v=b743dc6fca';
+import {logActivity} from './activity-log.js?v=b743dc6fca';
+import {MAX_CONTEXT_MESSAGES} from './bot-settings.js?v=b743dc6fca';
+import {botKey} from './memory.js?v=b743dc6fca';
 
 /** What every bot may do without a grant. */
 export const BASIC_KIT = ['bot.ask', 'bot.create', 'schedule.set'];
@@ -511,6 +511,17 @@ export function orphanAsks(state, match, now = iso()) {
 export function lapseOrphans(state, now = iso()) {
   const parkedIds = new Set((state.groupRuns || []).filter(r => r.status === 'awaiting_ask').map(r => r.id));
   orphanAsks(state, ask => ask.runId && !parkedIds.has(ask.runId), now);
+}
+
+/** Runs parked on questions that are all answered, or that no longer exist. A run reaches `awaiting_ask` with its asks
+ * in the same store write; if the write that should carry it on afterwards fails, the status stays and nothing else
+ * looks at it: `markInterrupted` skips `awaiting_ask` and `orphanAsks` only walks the asks. The ask sweep retries these,
+ * so a failed resume is a delay, not a run parked for ever (handoff §6.2). */
+export function orphanedRuns(state) {
+  return (state.groupRuns || []).filter(run => {
+    if (run.status !== 'awaiting_ask') return false;
+    return !(run.askIds || []).some(id => (state.asks || []).some(ask => ask.id === id && ask.status === 'pending'));
+  });
 }
 
 /** Every ask still waiting on the owner, newest first: the "Needs you" list. */

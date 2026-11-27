@@ -513,6 +513,17 @@ export function lapseOrphans(state, now = iso()) {
   orphanAsks(state, ask => ask.runId && !parkedIds.has(ask.runId), now);
 }
 
+/** Runs parked on questions that are all answered, or that no longer exist. A run reaches `awaiting_ask` with its asks
+ * in the same store write; if the write that should carry it on afterwards fails, the status stays and nothing else
+ * looks at it: `markInterrupted` skips `awaiting_ask` and `orphanAsks` only walks the asks. The ask sweep retries these,
+ * so a failed resume is a delay, not a run parked for ever (handoff §6.2). */
+export function orphanedRuns(state) {
+  return (state.groupRuns || []).filter(run => {
+    if (run.status !== 'awaiting_ask') return false;
+    return !(run.askIds || []).some(id => (state.asks || []).some(ask => ask.id === id && ask.status === 'pending'));
+  });
+}
+
 /** Every ask still waiting on the owner, newest first: the "Needs you" list. */
 export const pendingAsks = state => (state.asks || []).filter(a => a.status === 'pending').reverse();
 
