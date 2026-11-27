@@ -5,7 +5,7 @@
  * The event body is outside data. It is fenced and labelled as data, and it never changes what the bot may do:
  * a send or a post still goes through an ask card.
  */
-import {cleanText} from './core.js?v=b743dc6fca';
+import {cleanText} from './core.js?v=21fa26bd54';
 
 /** A request body larger than this is refused before it is read. */
 export const MAX_EVENT_BYTES = 64 * 1024;
