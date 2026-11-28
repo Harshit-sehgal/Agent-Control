@@ -5,15 +5,15 @@
  * Home is the Chats layout only. On a phone it is two sections, Bots and Threads,
  * switched by swiping; on a laptop the sidebar holds both and the chat opens on the
  * right. The lists come from ui-company.js (pure); this file is markup and events. */
-import {botRows, threadRows} from './ui-company.js?v=640bb7ea73';
-import {face} from './ui-face.js?v=640bb7ea73';
-import {esc, icon, stamp} from './ui-kit.js?v=640bb7ea73';
-import {pauseBanner} from './ui-asks.js?v=640bb7ea73';
-import {searchMessages, snippetHtml} from './message-search.js?v=640bb7ea73';
-import {store, go, back, groups, findBot, canWrite, isAdmin, loadLocal, saveLocal, isStaticDemo, seenChats, api} from './ui-store.js?v=640bb7ea73';
-import {setupChecklist} from './ui-profile-model.js?v=640bb7ea73';
-import {shortcutRows} from './ui-model.js?v=640bb7ea73';
-import {openSheet, sheetOpen} from './ui-dialogs.js?v=640bb7ea73';
+import {botRows, threadRows} from './ui-company.js?v=f2699c407b';
+import {face} from './ui-face.js?v=f2699c407b';
+import {esc, icon, stamp} from './ui-kit.js?v=f2699c407b';
+import {pauseBanner} from './ui-asks.js?v=f2699c407b';
+import {searchMessages, snippetHtml} from './message-search.js?v=f2699c407b';
+import {store, go, back, groups, findBot, canWrite, isAdmin, loadLocal, saveLocal, isStaticDemo, seenChats, api} from './ui-store.js?v=f2699c407b';
+import {setupChecklist} from './ui-profile-model.js?v=f2699c407b';
+import {shortcutRows} from './ui-model.js?v=f2699c407b';
+import {openSheet, sheetOpen} from './ui-dialogs.js?v=f2699c407b';
 
 const el = id => document.getElementById(id);
 const DESK = '(min-width:1024px)';

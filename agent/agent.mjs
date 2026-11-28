@@ -190,7 +190,9 @@ async function pair(argv) {
   // pairing with empty credentials and then crash on `permissions.join`.
   if (!value || typeof value.agentId !== 'string' || typeof value.secret !== 'string') fail('the server did not return an agent credential; nothing was saved.');
   const granted = Array.isArray(value.permissions) ? value.permissions : [];
-  const next = {server: server.replace(/\/+$/, ''), agentId: value.agentId, secret: value.secret, workspaceId: value.workspaceId, permissions: granted, pollIntervalMs: value.pollIntervalMs, name};
+  // `mcpServers` is this machine's own operator config (commands run here, never sent by the server), so a
+  // re-pair carries it across: without it every stdio MCP connector silently died on the next `pair`.
+  const next = {...(old && Array.isArray(old.mcpServers) && old.mcpServers.length ? {mcpServers: old.mcpServers} : {}), server: server.replace(/\/+$/, ''), agentId: value.agentId, secret: value.secret, workspaceId: value.workspaceId, permissions: granted, pollIntervalMs: value.pollIntervalMs, name};
   // `replaced: false` is the server saying it did not take the proof (the old computer was removed, or the code is of
   // another workspace): no account is coming to this pairing, so the jars go. A server that does not say (an older
   // one) is taken at its word as before.

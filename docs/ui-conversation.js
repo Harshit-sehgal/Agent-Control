@@ -7,34 +7,34 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=640bb7ea73';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=640bb7ea73';
-import {requestOfMessage} from './bot-browser.js?v=640bb7ea73';
-import {validHttpUrl} from './core.js?v=640bb7ea73';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=640bb7ea73';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=640bb7ea73';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=640bb7ea73';
-import {isPrimary} from './company.js?v=640bb7ea73';
-import {hasJob, modelChip} from './ui-profile-model.js?v=640bb7ea73';
-import {scheduleTaskBody} from './schedules.js?v=640bb7ea73';
-import {briefingTaskBody} from './briefing.js?v=640bb7ea73';
-import {feed, fileStrip} from './ui-feed.js?v=640bb7ea73';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=640bb7ea73';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=640bb7ea73';
-import {askCard} from './ui-asks.js?v=640bb7ea73';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=640bb7ea73';
-import {undoToast} from './ui-settings.js?v=640bb7ea73';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=640bb7ea73';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=640bb7ea73';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=640bb7ea73';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=640bb7ea73';
-import {toast, confirmSheet} from './ui-dialogs.js?v=640bb7ea73';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=640bb7ea73';
-import {cliChoice} from './ui-connect-model.js?v=640bb7ea73';
-import {connectAppNow} from './ui-connect.js?v=640bb7ea73';
-import {appById} from './app-catalog.js?v=640bb7ea73';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=640bb7ea73';
-import {usageWords} from './usage.js?v=640bb7ea73';
+import {OFFJOB_CHOICES} from './off-job.js?v=f2699c407b';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=f2699c407b';
+import {requestOfMessage} from './bot-browser.js?v=f2699c407b';
+import {validHttpUrl} from './core.js?v=f2699c407b';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=f2699c407b';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=f2699c407b';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=f2699c407b';
+import {isPrimary} from './company.js?v=f2699c407b';
+import {hasJob, modelChip} from './ui-profile-model.js?v=f2699c407b';
+import {scheduleTaskBody} from './schedules.js?v=f2699c407b';
+import {briefingTaskBody} from './briefing.js?v=f2699c407b';
+import {feed, fileStrip} from './ui-feed.js?v=f2699c407b';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=f2699c407b';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=f2699c407b';
+import {askCard} from './ui-asks.js?v=f2699c407b';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=f2699c407b';
+import {undoToast} from './ui-settings.js?v=f2699c407b';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=f2699c407b';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=f2699c407b';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=f2699c407b';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=f2699c407b';
+import {toast, confirmSheet} from './ui-dialogs.js?v=f2699c407b';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=f2699c407b';
+import {cliChoice} from './ui-connect-model.js?v=f2699c407b';
+import {connectAppNow} from './ui-connect.js?v=f2699c407b';
+import {appById} from './app-catalog.js?v=f2699c407b';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=f2699c407b';
+import {usageWords} from './usage.js?v=f2699c407b';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -90,7 +90,7 @@ export function conversationShell(conv) {
  * (spec §9.2: the goal's page sits on its group's profile). A group with no goal has no link. */
 function teamGoalLink(conv) {
   if (!conv?.isTeam || !store.state) return '';
-  const groupId = String(conv.key || '').startsWith('team-') ? String(conv.key).slice(5) : '';
+  const groupId = String(conv.id || '').startsWith('team-') ? String(conv.id).slice(5) : '';
   const goal = (store.state.goals || []).find(g => g.groupId === groupId && g.status !== 'archived') || null;
   if (!goal) return '';
   return `<button type="button" class="cv-goal" data-action="open-goal" data-id="${esc(goal.id)}" title="The goal's page">${icon('target', 16)}<span>${esc(goal.title)}</span></button>`;
@@ -561,7 +561,7 @@ function timerEntry(entry) {
 async function answerOutbox(id, answer) {
   const item = (store.state?.outboxItems || []).find(i => i.id === id);
   if (!item) throw new Error('That draft is no longer waiting.');
-  await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, {method: 'POST', body: {answer}});
+  await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, 'POST', {answer});
   await sync();
   changed();
 }
@@ -572,17 +572,17 @@ export const conversationActions = {
   'open-goal': b => go({goal: b.dataset.id}),
   // A goal page's lane control: Pause lane, or start it again (spec §8.3).
   'lane-toggle': async b => {
-    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/lanes/${encodeURIComponent(b.dataset.id)}/pause`, {method: 'POST', body: {paused: b.dataset.verb === 'pause'}});
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/lanes/${encodeURIComponent(b.dataset.id)}/pause`, 'POST', {paused: b.dataset.verb === 'pause'});
     await sync();
     changed();
   },
   // Restoring a kept blueprint version: it comes back as a blueprint, and the same owner-only Apply takes it.
   'blueprint-restore': async b => {
     const goalId = b.dataset.goal;
-    const found = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/restore/${encodeURIComponent(b.dataset.id)}`, {method: 'POST', body: {}});
-    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, {method: 'POST', body: {blueprint: found.blueprint}});
+    const found = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/restore/${encodeURIComponent(b.dataset.id)}`, 'POST', {});
+    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: found.blueprint});
     if (!check.ok) throw new Error(check.problems?.[0] || 'That version is not valid any more.');
-    await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, {method: 'POST', body: {blueprint: found.blueprint, hash: check.hash}});
+    await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: found.blueprint, hash: check.hash});
     await sync();
     changed();
   },
@@ -591,7 +591,7 @@ export const conversationActions = {
     const line = (store.state?.chats?.[store.route?.thread ? `team-${store.route.thread}` : ''] || []).find(m => m.id === b.dataset.id) || null;
     const card = line?.card || null;
     if (!card) throw new Error('That card is no longer here.');
-    await api(`/api/goals/${encodeURIComponent(card.goalId)}/apply`, {method: 'POST', body: {blueprint: card.blueprint || null, hash: card.hash}});
+    await api(`/api/goals/${encodeURIComponent(card.goalId)}/apply`, 'POST', {blueprint: card.blueprint || null, hash: card.hash});
     await sync();
     changed();
   },
@@ -626,13 +626,13 @@ export const conversationActions = {
     if (!itemId) throw new Error('That timer has nothing to send.');
     const item = (store.state?.outboxItems || []).find(i => i.id === itemId);
     if (!item) throw new Error('That timer\'s item is gone.');
-    await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(itemId)}/send`, {method: 'POST'});
+    await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(itemId)}/send`, 'POST', {});
     await sync();
     changed();
   },
   'timer-cancel': async b => {
     // The task route is `DELETE /api/tasks/:id` (cancelTask); there is no `/cancel`.
-    await api(`/api/tasks/${encodeURIComponent(b.dataset.id)}`, {method: 'DELETE'});
+    await api(`/api/tasks/${encodeURIComponent(b.dataset.id)}`, 'DELETE', {});
     await sync();
     changed();
   },

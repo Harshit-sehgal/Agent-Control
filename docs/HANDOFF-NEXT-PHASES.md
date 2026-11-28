@@ -1242,7 +1242,7 @@ These come from Phase 3's final whole-branch review and its per-task reviews. Th
 - two weak tests;
 - the doc wording.
 
-Every item that was open here at handoff is now closed, bar the two test notes kept below. Line numbers are from
+Every item that was open here at handoff is now closed. Line numbers are from
 Phase 3's tree, so grep before you trust them.
 
 **Do first (a real gap in Phase 3's promise) — DONE**
@@ -1307,7 +1307,11 @@ Phase 3's tree, so grep before you trust them.
   - ~~no test that forget or close clears the device's typed-secret memory~~ — **DONE**: forget keeps nothing typed, and the server letting an account go (and close) clears its typed memory (`tests/shared-browser-accounts.test.js`);
   - ~~there is no failed re-dispatch test for a released sign-in hold~~ — **DONE**: `#42` pins that a failed re-dispatch is logged and the other waiters still go on (`tests/signin-release.test.js`).
 - `BROWSER_STATUS.signin` is unreachable in chat (a harmless label). — **CLOSED**: a held page now says "Waiting for you to sign in" where it waits (the held-page line of `6ec36123`).
-- The `AGENT_API` patch in the usability smoke is fragile. (test note, left)
+- ~~The `AGENT_API` patch in the usability smoke is fragile~~ — **CLOSED**: the patch is one stable wrapper whose
+  `forget` forwards to the transport the app installs (a sign-out inside the smoke now really drops the tagged
+  answers), and a call before the transport installs itself names the path instead of failing as a bare
+  `TypeError`; the `/api/state` overlay in the sign-in scenario forwards members too (`VIA_FETCH`,
+  `tests/usability_smoke.py`).
 - ~~The account delete route makes two non-atomic writes~~ — **DONE**: one atomic delete (`6ec36123`).
 
 **Owner check:** Phase 3's manual phone check (§7 item 2) is still to do.

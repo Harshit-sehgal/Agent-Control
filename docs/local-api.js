@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=640bb7ea73';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=640bb7ea73';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=640bb7ea73';
-import {ceilingsOf} from './goals.js?v=640bb7ea73';
-import {intake} from './intake.js?v=640bb7ea73';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=640bb7ea73';
-import {publicProfile} from './services.js?v=640bb7ea73';
-import {addTemplate, removeTemplate} from './templates.js?v=640bb7ea73';
-import {initialState, cleanText} from './core.js?v=640bb7ea73';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=640bb7ea73';
-import {RETENTION_DEFAULTS} from './retention.js?v=640bb7ea73';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=640bb7ea73';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=640bb7ea73';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=640bb7ea73';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=640bb7ea73';
-import {createThread, titleFrom} from './threads.js?v=640bb7ea73';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=640bb7ea73';
-import {simulateGroup} from './group-simulator.js?v=640bb7ea73';
-import {BUSY_STATUSES} from './run-state.js?v=640bb7ea73';
-import {botSettings} from './bot-settings.js?v=640bb7ea73';
-import {denyBrowserRequest} from './bot-browser.js?v=640bb7ea73';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=640bb7ea73';
-import {applyPreset} from './presets.js?v=640bb7ea73';
-import {setLimits} from './limits.js?v=640bb7ea73';
-import {activityPage} from './activity-log.js?v=640bb7ea73';
-import {withLocalLock} from './locks.js?v=640bb7ea73';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=640bb7ea73';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=640bb7ea73';
+import {briefingMessage} from './briefing.js?v=f2699c407b';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=f2699c407b';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=f2699c407b';
+import {ceilingsOf} from './goals.js?v=f2699c407b';
+import {intake} from './intake.js?v=f2699c407b';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=f2699c407b';
+import {publicProfile} from './services.js?v=f2699c407b';
+import {addTemplate, removeTemplate} from './templates.js?v=f2699c407b';
+import {initialState, cleanText} from './core.js?v=f2699c407b';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=f2699c407b';
+import {RETENTION_DEFAULTS} from './retention.js?v=f2699c407b';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=f2699c407b';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=f2699c407b';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=f2699c407b';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=f2699c407b';
+import {createThread, titleFrom} from './threads.js?v=f2699c407b';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=f2699c407b';
+import {simulateGroup} from './group-simulator.js?v=f2699c407b';
+import {BUSY_STATUSES} from './run-state.js?v=f2699c407b';
+import {botSettings} from './bot-settings.js?v=f2699c407b';
+import {denyBrowserRequest} from './bot-browser.js?v=f2699c407b';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=f2699c407b';
+import {applyPreset} from './presets.js?v=f2699c407b';
+import {setLimits} from './limits.js?v=f2699c407b';
+import {activityPage} from './activity-log.js?v=f2699c407b';
+import {withLocalLock} from './locks.js?v=f2699c407b';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=f2699c407b';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=f2699c407b';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -489,10 +489,13 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     const next = body.blueprint || null;
     const checked = validateBlueprint(next, {goal, ceilings: ceilingsOf(goal), accounts: state.browserAccounts || [], connectors: state.connectors || []});
     if (!checked.ok) throw Object.assign(new Error(checked.problems[0] || 'That blueprint is not valid.'), {status: 400});
+    // The diff the card and the line show is what the apply changed — computed before the record moves, or it
+    // would compare the new blueprint with itself and always say "nothing".
+    const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
     goal.blueprint = next;
     goal.blueprintVersion = (goal.blueprintVersion || 0) + 1;
     save(state);
-    return {applied: [], version: goal.blueprintVersion, changes: sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next))};
+    return {applied: [], version: goal.blueprintVersion, changes};
   }
   // Intake and the templates run here too: both are pure, so one sentence becomes the same card.
   if (path === '/api/goals/intake' && method === 'POST') return intake(body.sentence, {services: state.services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});

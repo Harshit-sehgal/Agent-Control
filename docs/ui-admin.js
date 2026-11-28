@@ -5,19 +5,19 @@
  *
  * The look is Settings and Connectors: a titled card (`.st-g`, `.cd`), rows with a switch or a small
  * button on the right, a segmented pill for a choice of few, and one primary action per card. */
-import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=640bb7ea73';
-import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=640bb7ea73';
-import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=640bb7ea73';
-import {templateRows} from './ui-goal.js?v=640bb7ea73';
-import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=640bb7ea73';
-import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=640bb7ea73';
-import {pushStatus, enablePush, disablePush} from './ui-push.js?v=640bb7ea73';
-import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=640bb7ea73';
-import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=640bb7ea73';
-import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=640bb7ea73';
-import {updateNeeded} from './device-features.js?v=640bb7ea73';
-import {accountRows, accountComputers} from './ui-profile-model.js?v=640bb7ea73';
-import {parsePrices, pricesText} from './usage.js?v=640bb7ea73';
+import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=f2699c407b';
+import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=f2699c407b';
+import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=f2699c407b';
+import {templateRows} from './ui-goal.js?v=f2699c407b';
+import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=f2699c407b';
+import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=f2699c407b';
+import {pushStatus, enablePush, disablePush} from './ui-push.js?v=f2699c407b';
+import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=f2699c407b';
+import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=f2699c407b';
+import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=f2699c407b';
+import {updateNeeded} from './device-features.js?v=f2699c407b';
+import {accountRows, accountComputers} from './ui-profile-model.js?v=f2699c407b';
+import {parsePrices, pricesText} from './usage.js?v=f2699c407b';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
 export const ADMIN_PAGES = {notifications: true, workspaces: true, team: true, agents: true, data: true, connectors: true, ai: true};
@@ -686,7 +686,7 @@ export const adminActions = {
     const one = rows.find(t => t.name === button.dataset.id);
     if (!one) throw new Error('That template is not one this app has.');
     openSheet(`<form id="template-install-form" data-template="${esc(one.name)}">
-      ${one.blanks.map(b => `<label class="fld"><span class="fld-l">${esc(b.label)}</span><input name="values.${esc(b.key)}" placeholder="${esc(b.placeholder || '')}" required></label>`).join('')}
+      ${one.blanks.map(b => `<label class="fld"><span class="fld-l">${esc(b.label)}</span><input name="${esc(b.key)}" placeholder="${esc(b.placeholder || '')}" required></label>`).join('')}
       <p class="fld-hint">${esc((one.powers || []).join(' · '))}</p>
       <button type="submit" class="btn primary">Install</button></form>`, {title: `Install "${one.title}"`, label: 'Install a template'});
   },
@@ -701,7 +701,7 @@ export const adminActions = {
     if (out?.secret) toast(`New secret. Update the sender now; it is not shown again.`);
   },
   'trigger-delete': async (button, ctx) => {
-    const ok = await confirmSheet({title: 'Delete this trigger?', body: `"${esc(button.dataset.name || '')}" stops accepting events. The sender's posts will be refused.`, confirm: 'Delete'});
+    const ok = await confirmSheet('Delete this trigger?', {confirm: 'Delete', danger: true, detail: `"${button.dataset.name || ''}" stops accepting events. The sender's posts will be refused.`});
     if (!ok) return;
     await api(`/api/triggers/${encodeURIComponent(button.dataset.id)}`, 'DELETE');
     await ctx.reload();
