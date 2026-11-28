@@ -9,10 +9,10 @@
  *
  * Pure and browser-safe.
  */
-import {cleanText} from './core.js?v=0635472b3a';
-import {mentionedBots} from './coordination.js?v=0635472b3a';
-import {MIN_BOT_JOB} from './bot-create.js?v=0635472b3a';
-import {basicKind} from './off-job.js?v=0635472b3a';
+import {cleanText} from './core.js?v=ae9ad3f0e0';
+import {mentionedBots} from './coordination.js?v=ae9ad3f0e0';
+import {MIN_BOT_JOB} from './bot-create.js?v=ae9ad3f0e0';
+import {basicKind} from './off-job.js?v=ae9ad3f0e0';
 
 const FILLER = new Set('about after also and are can could does from have here into just like make more need please should some than that their them then there these they this those want what when where which will with would your you for the'.split(' '));
 /** Content words of a text, lower-case, with a trailing plural `s` dropped, so

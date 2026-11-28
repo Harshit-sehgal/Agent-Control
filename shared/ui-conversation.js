@@ -535,7 +535,7 @@ function outboxEntry(entry, conv) {
 function blueprintEntry(entry) {
   const card = entry.card;
   if (!card) return '';
-  return `<div class="cv-card bp-card" data-blueprint="${esc(card.hash || '')}">
+  return `<div class="cv-card bp-card" data-blueprint="${esc(card.hash || '')}" data-blueprint-goal="${esc(card.goalId || '')}">
     <div class="cv-card-top">${esc(card.title)}</div>
     <ul class="bp-list">${card.items.map(i => `<li class="bp-item bp-${esc(i.sort)}"><span class="bp-label">${esc(i.label)}</span><span class="bp-sort">${esc(i.sort)}</span></li>`).join('')}</ul>
     ${card.warning ? `<p class="bp-warn">${esc(card.warning)}</p>` : ''}
@@ -593,10 +593,20 @@ export const conversationActions = {
     await sync();
     changed();
   },
-  'blueprint-decline': async b => {
-    const line = (store.state?.chats?.[store.route?.thread ? `team-${store.route.thread}` : ''] || []).find(m => m.id === b.dataset.id) || null;
-    if (line) await api(`/api/chats/${encodeURIComponent(`team-${store.route.thread}`)}/messages/${encodeURIComponent(line.id)}`, {method: 'DELETE'}).catch(() => null);
-    await sync();
+  // Editing a proposed change: the goal page is where a team is edited, so Edit opens it. Nothing the card showed is applied
+  // until the owner's own Apply.
+  'blueprint-edit': b => {
+    const goalId = b.closest('.bp-card')?.dataset?.blueprintGoal || null;
+    if (goalId) return go({goal: goalId});
+    toast('Open the goal\'s page to edit the team.');
+  },
+  // Declining a proposed change: nothing was applied, so nothing is undone. The card is remembered as declined on this
+  // device, so it stops asking, and the reply it came with stays in the chat.
+  'blueprint-decline': b => {
+    const declined = new Set(loadLocal('ac-blueprint-declined', []));
+    if (b.dataset.id) declined.add(b.dataset.id);
+    saveLocal('ac-blueprint-declined', [...declined].slice(-200));
+    toast('Declined. Nothing changed.');
     changed();
   },
   'outbox-approve': b => answerOutbox(b.dataset.id, 'approve'),
@@ -619,7 +629,8 @@ export const conversationActions = {
     changed();
   },
   'timer-cancel': async b => {
-    await api(`/api/tasks/${encodeURIComponent(b.dataset.id)}/cancel`, {method: 'POST'}).catch(() => null);
+    // The task route is `DELETE /api/tasks/:id` (cancelTask); there is no `/cancel`.
+    await api(`/api/tasks/${encodeURIComponent(b.dataset.id)}`, {method: 'DELETE'});
     await sync();
     changed();
   },
