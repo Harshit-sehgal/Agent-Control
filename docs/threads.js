@@ -7,7 +7,7 @@
  *
  * Pure and browser-safe: the server and the Pages engine share these rules.
  */
-import {primaryOf} from './company.js?v=9c729268da';
+import {primaryOf} from './company.js?v=81308bfbc5';
 
 export const isThread = group => group?.settings?.kind === 'thread';
 
