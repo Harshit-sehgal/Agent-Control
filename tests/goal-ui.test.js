@@ -132,3 +132,28 @@ test('the goal page renders its blueprint versions, the lane Pause control and t
   assert.match(html, /You can move it or turn it off\./);
   assert.equal(GOAL_CONTROLS.standup, 'You can move it or turn it off.');
 });
+
+test('every goal control has a real control on the page: a ceiling, the stand-up, a free change undo', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  const {store} = await import('../shared/ui-store.js');
+  const s = state();
+  s.goals[0].freeChanges = {
+    f1: {id: 'f1', path: 'roles.scout.job', reason: 'Tightened the writer brief', at: '2026-11-27T09:00:00.000Z'},
+    f2: {id: 'f2', path: 'roles.lead.job', reason: 'Already put back', at: '2026-11-26T09:00:00.000Z', undoneAt: '2026-11-26T10:00:00.000Z'},
+  };
+  store.state = s;
+  store.route = {goal: 'g1'};
+  const html = goalPage({goal: 'g1'});
+  // Ceilings: a number row offers Change and carries its backstop; a switch row offers a toggle.
+  assert.match(html, /data-action="ceiling-change"[^>]*data-name="modelRunsPerDay"/);
+  assert.match(html, /data-action="ceiling-change"[^>]*data-max="/, 'the backstop rides on the row so the form can refuse past it');
+  assert.match(html, /data-action="ceiling-toggle"[^>]*data-name="sendWithoutAsking"/);
+  // The stand-up can be run now, beside the sentence that says where it lives.
+  assert.match(html, /data-action="goal-standup"/);
+  assert.match(html, /You can move it or turn it off\./);
+  // A free change offers Undo only while it is still the owner's to take.
+  assert.match(html, /data-free-change="f1"/);
+  assert.match(html, /data-action="free-change-undo"[^>]*data-id="f1"/);
+  assert.match(html, /data-free-change="f2"/);
+  assert.doesNotMatch(html, /data-action="free-change-undo"[^>]*data-id="f2"/, 'a change already put back offers nothing');
+});
