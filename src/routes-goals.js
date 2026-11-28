@@ -45,6 +45,9 @@ const publicGoal = (c, goal) => {
     ceilings: ceilingsOf(goal),
     bots: (group?.bots || []).map(b => ({id: b.id, name: b.name})),
     standupKey: standupKey(goal.id),
+    // The notebook itself, newest first, so the goal's page can show it without a second request. A marked line keeps its
+    // mark, so the page can say where it came from (spec §9.1).
+    notes: notesOf(c.store, goal.id).slice(-40).reverse(),
     counts: {
       records: recordCount(c.store, goal.id),
       notes: goalRecords(c.store, goal.id, '_notes').length,

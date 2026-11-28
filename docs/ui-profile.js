@@ -5,24 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=437df8f7e0';
-import {botStatus, botIsManager} from './ui-company.js?v=437df8f7e0';
-import {primaryOf} from './company.js?v=437df8f7e0';
-import {resetModelSearch} from './ui-admin.js?v=437df8f7e0';
-import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=437df8f7e0';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=437df8f7e0';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=437df8f7e0';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=437df8f7e0';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=437df8f7e0';
-import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=437df8f7e0';
-import {sendChat} from './ui-chat.js?v=437df8f7e0';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=437df8f7e0';
+import {SHAPES, COLORS, face} from './ui-face.js?v=3b5b052330';
+import {botStatus, botIsManager} from './ui-company.js?v=3b5b052330';
+import {primaryOf} from './company.js?v=3b5b052330';
+import {resetModelSearch} from './ui-admin.js?v=3b5b052330';
+import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=3b5b052330';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=3b5b052330';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=3b5b052330';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=3b5b052330';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=3b5b052330';
+import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=3b5b052330';
+import {sendChat} from './ui-chat.js?v=3b5b052330';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=3b5b052330';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
-} from './ui-profile-model.js?v=437df8f7e0';
-import {WATCH_EVERY} from './watches.js?v=437df8f7e0';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=437df8f7e0';
+} from './ui-profile-model.js?v=3b5b052330';
+import {WATCH_EVERY} from './watches.js?v=3b5b052330';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=3b5b052330';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -495,6 +495,15 @@ export const profileActions = {
 const saveListAdd = (key, id) => { const list = savedList(key); if (!list.includes(id)) saveLocal(key, [...list, id]); };
 
 export const profileForms = {
+  // A line in a goal's notebook: the owner's own words, marked inside. A bot's line (written by the `note` block) is the
+  // one that can carry the outside mark.
+  'goal-note-form': async (form, values) => {
+    const text = String(values.text || '').trim();
+    if (!text) throw new Error('Write a line first.');
+    await api(`/api/goals/${encodeURIComponent(form.dataset.goal)}/notes`, 'POST', {text});
+    await sync();
+    changed();
+  },
   'instructions-form': async (form, f) => {
     if (!canWrite()) throw new Error('Only a member can edit a bot.');
     const id = form.dataset.bot, text = String(f.instructions ?? '').trim();
@@ -639,6 +648,13 @@ export function goalPage(route) {
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
     <h3 class="gl-h3">Records</h3>${recordBlock}
     <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
+    <h3 class="gl-h3">Notebook</h3>
+    <form id="goal-note-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a line</span><input name="text" maxlength="500" placeholder="What the team should remember"></label><button class="mini" type="submit">Add</button></form>
+    <ul class="gl-list">${(goal.notes || []).map(n => `<li class="gl-row" data-note="${esc(n.id || '')}">
+      <span class="gl-name">${esc(String(n.text || '').slice(0, 300))}</span>
+      <span class="gl-value">${esc(String(n.createdAt || n.at || '').slice(0, 10))}</span>
+      ${n.outside ? '<span class="gl-outside">from outside</span>' : ''}
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">Nothing yet.</span></li>'}</ul>
     <h3 class="gl-h3">Free changes</h3><ul class="gl-list">${(view.freeChanges || []).map(c => `<li class="gl-row" data-free-change="${esc(c.id)}">
       <span class="gl-name">${esc(c.what)}</span><span class="gl-value">${esc(c.when)}</span>
       <span class="gl-acts">${c.undo ? `<button class="mini" data-action="free-change-undo" data-id="${esc(c.id)}" data-goal="${esc(goal.id)}">Undo</button>` : ''}</span>

@@ -509,6 +509,20 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
     return {service: publicProfile(found)};
   }
+  // A goal's notebook: the demo keeps its lines in the snapshot, so the page and the stand-up read the same thing here.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/notes$/)) && (method === 'GET' || method === 'POST')) {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    goal.notes = Array.isArray(goal.notes) ? goal.notes : [];
+    if (method === 'GET') return {collection: '_notes', rows: goal.notes};
+    const text = cleanText(body.text, 500);
+    if (!text) throw Object.assign(new Error('Write a line first.'), {status: 400});
+    const line = {id: crypto.randomUUID(), text, at: new Date().toISOString(), createdAt: new Date().toISOString()};
+    // The oldest are dropped past the cap, the same rule `addNote` applies.
+    goal.notes = [...goal.notes, line].slice(-2000);
+    save(state);
+    return {line};
+  }
   // A goal's ceilings, the stand-up and a free change's Undo: the same pure rules, the demo's own state.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/ceilings$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
