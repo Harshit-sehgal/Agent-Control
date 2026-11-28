@@ -72,6 +72,7 @@ export function conversationShell(conv) {
       ${who}
       <div class="cv-title"><h1>${esc(conv.name)}</h1><span id="cv-line"></span></div>
       ${bot ? `${thumbSlot(bot.id)}<span id="cv-model">${modelChipHtml(bot)}</span>` : ''}
+      ${teamGoalLink(conv)}
     </header>
     <div id="cv-pins"></div>
     <div class="cv-scroll" id="cv-scroll"><div class="cv-col" id="cv-log" role="log" aria-live="off" aria-label="Conversation"></div></div>
@@ -83,6 +84,16 @@ export function conversationShell(conv) {
   </section>`;
   lastHtml = null; born.conv = null; pillSeen.clear();
   wireAttach(el('chat-form'));
+}
+
+/** A group chat whose group has a goal is that goal's home, so its header carries the one link to the goal's page
+ * (spec §9.2: the goal's page sits on its group's profile). A group with no goal has no link. */
+function teamGoalLink(conv) {
+  if (!conv?.isTeam || !store.state) return '';
+  const groupId = String(conv.id || '').startsWith('team-') ? String(conv.id).slice(5) : '';
+  const goal = (store.state.goals || []).find(g => g.groupId === groupId && g.status !== 'archived') || null;
+  if (!goal) return '';
+  return `<button type="button" class="cv-goal" data-action="open-goal" data-id="${esc(goal.id)}" title="The goal's page">${icon('target', 16)}<span>${esc(goal.title)}</span></button>`;
 }
 
 /** Which model a bot chat runs on, one tap from its Model page. Nothing in the static demo or with no model. */
@@ -116,12 +127,14 @@ function browserEntry(m, conv) {
   const request = requestOfMessage(store.state, m.id);
   if (!request) return `<div class="cv-note"><span>${esc(m.text)}</span></div>`;
   const [label, tone] = BROWSER_STATUS[request.status] || [request.status, ''];
-  const where = request.status === 'pending' ? '' : ` · ${request.via === 'server' ? 'this server' : 'your device'}`;
+  const where = ['pending', 'signin'].includes(request.status) ? '' : ` · ${request.via === 'server' ? 'this server' : 'your device'}`;
   const steps = request.steps?.length ? `<ol class="cv-steps">${request.steps.map(s => `<li>${esc(s.op)} ${esc(s.url || (s.index ? `#${s.index}` : s.selector) || '')}${s.text ? ` · "${esc(String(s.text).slice(0, 60))}"` : ''}</li>`).join('')}</ol>` : '';
   const decline = btn("Don't allow", 'deny-browser', {id: request.id, small: true});
   // A page behind a sign-in: an admin can drive it (the routes are admin's). Only the Node build has a server browser.
   const takeover = isAdmin() && !isStaticDemo() && request.status === 'pending' ? btn('Take over', 'takeover-browser', {id: request.id, small: true}) : '';
-  const acts = !canWrite() ? '' : request.status === 'pending' ? `<div class="acts">${btn('Allow once', 'approve-browser', {id: request.id, small: true, kind: 'primary'})}${takeover}${decline}</div>`
+  // A held page waits for the account's sign-in card, not for an Allow: its own card carries the Take control button, so this
+  // one offers nothing (handoff §6.2 #43).
+  const acts = !canWrite() || request.status === 'signin' ? '' : request.status === 'pending' ? `<div class="acts">${btn('Allow once', 'approve-browser', {id: request.id, small: true, kind: 'primary'})}${takeover}${decline}</div>`
     : request.status === 'dispatched' ? `<div class="acts">${decline}</div>` : '';
   const bot = findBot(request.botId) || askerOf(conv);
   const waiting = request.status === 'pending' ? `<div class="cv-wait">${botFace(bot, request.botName || 'A bot', 30, {state: 'waiting'})}<span>${esc(request.botName || bot?.name || 'A bot')} is waiting on you<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></span></div>` : '';
@@ -305,6 +318,9 @@ function entryHtml(entry, conv) {
     case 'no-model': return noModelEntry(entry);
     case 'offline': return offlineEntry(entry);
     case 'learned': return learnedEntry(entry);
+    case 'outbox': return outboxEntry(entry, conv);
+    case 'timer': return timerEntry(entry, conv);
+    case 'blueprint': return blueprintEntry(entry);
     default: return '';
   }
 }
@@ -504,8 +520,122 @@ export const conversationChanges = {
   'ask-for': control => { lastsPicked.set(control.dataset.for, control.value); },
 };
 
+/** The outbox card in the goal's chat: each draft with its own Approve, Edit or Drop, and Approve all (spec §8.2). */
+function outboxEntry(entry, conv) {
+  const items = entry.items || [];
+  if (!items.length) return '';
+  return `<div class="cv-card ob-card" data-outbox="${esc(entry.goalId || '')}">
+    <div class="cv-card-top">${esc(entry.title)}</div>
+    <ul class="ob-list">${items.map(i => `<li class="ob-item" data-item="${esc(i.id)}"><span class="ob-title">${esc(i.title || 'An action')}</span>
+      <span class="ob-acts"><button class="mini" data-action="outbox-approve" data-id="${esc(i.id)}">Approve</button><button class="mini" data-action="outbox-edit" data-id="${esc(i.id)}">Edit</button><button class="mini" data-action="outbox-drop" data-id="${esc(i.id)}">Drop</button></span></li>`).join('')}</ul>
+    <button class="prim" data-action="outbox-approve-all">Approve all</button>
+  </div>`;
+}
+
+/** A blueprint change card: only the diff, with Apply, Edit and Decline (spec §10.2). Every change is shown with its sort,
+ * so the owner sees which of them change what the team may do. */
+function blueprintEntry(entry) {
+  const card = entry.card;
+  if (!card) return '';
+  return `<div class="cv-card bp-card" data-blueprint="${esc(card.hash || '')}" data-blueprint-goal="${esc(card.goalId || '')}">
+    <div class="cv-card-top">${esc(card.title)}</div>
+    <ul class="bp-list">${card.items.map(i => `<li class="bp-item bp-${esc(i.sort)}"><span class="bp-label">${esc(i.label)}</span><span class="bp-sort">${esc(i.sort)}</span></li>`).join('')}</ul>
+    ${card.warning ? `<p class="bp-warn">${esc(card.warning)}</p>` : ''}
+    <p class="bp-note">${esc(card.note)}</p>
+    <span class="cv-card-acts"><button class="prim" data-action="blueprint-apply" data-id="${esc(entry.message?.id || '')}">Apply</button><button class="mini" data-action="blueprint-edit">Edit</button><button class="mini" data-action="blueprint-decline" data-id="${esc(entry.message?.id || '')}">Decline</button></span>
+  </div>`;
+}
+
+/** A timer's line in the chat: a countdown, the account it will act in, and Do it now, Cancel and Edit (spec §8.1). */
+function timerEntry(entry) {
+  const t = entry.timer || {};
+  return `<div class="cv-line cv-timer" data-timer="${esc(t.id || '')}">
+    <span class="cv-timer-label">${esc(t.label || 'A timer')}</span>
+    <span class="cv-timer-when">${esc(t.countdown || '')}</span>
+    ${t.account ? `<span class="cv-timer-account">${esc(t.account)}</span>` : ''}
+    <span class="cv-timer-acts"><button class="mini" data-action="timer-now" data-id="${esc(t.id || '')}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(t.id || '')}">Cancel</button></span>
+  </div>`;
+}
+
+/** Answer one outbox item; every repaint reads the new status from the snapshot. */
+async function answerOutbox(id, answer) {
+  const item = (store.state?.outboxItems || []).find(i => i.id === id);
+  if (!item) throw new Error('That draft is no longer waiting.');
+  await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, 'POST', {answer});
+  await sync();
+  changed();
+}
+
 export const conversationActions = {
   'ask-answer': b => answerAsk(b.dataset.id, b.dataset.choice),
+  // A group chat's goal link opens the goal's own page.
+  'open-goal': b => go({goal: b.dataset.id}),
+  // A goal page's lane control: Pause lane, or start it again (spec §8.3).
+  'lane-toggle': async b => {
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/lanes/${encodeURIComponent(b.dataset.id)}/pause`, 'POST', {paused: b.dataset.verb === 'pause'});
+    await sync();
+    changed();
+  },
+  // Restoring a kept blueprint version: it comes back as a blueprint, and the same owner-only Apply takes it.
+  'blueprint-restore': async b => {
+    const goalId = b.dataset.goal;
+    const found = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/restore/${encodeURIComponent(b.dataset.id)}`, 'POST', {});
+    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: found.blueprint});
+    if (!check.ok) throw new Error(check.problems?.[0] || 'That version is not valid any more.');
+    await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: found.blueprint, hash: check.hash});
+    await sync();
+    changed();
+  },
+  // A blueprint card's Apply: the diff it showed, bound to its hash, through the owner-only route.
+  'blueprint-apply': async b => {
+    const line = (store.state?.chats?.[store.route?.thread ? `team-${store.route.thread}` : ''] || []).find(m => m.id === b.dataset.id) || null;
+    const card = line?.card || null;
+    if (!card) throw new Error('That card is no longer here.');
+    await api(`/api/goals/${encodeURIComponent(card.goalId)}/apply`, 'POST', {blueprint: card.blueprint || null, hash: card.hash});
+    await sync();
+    changed();
+  },
+  // Editing a proposed change: the goal page is where a team is edited, so Edit opens it. Nothing the card showed is applied
+  // until the owner's own Apply.
+  'blueprint-edit': b => {
+    const goalId = b.closest('.bp-card')?.dataset?.blueprintGoal || null;
+    if (goalId) return go({goal: goalId});
+    toast('Open the goal\'s page to edit the team.');
+  },
+  // Declining a proposed change: nothing was applied, so nothing is undone. The card is remembered as declined on this
+  // device, so it stops asking, and the reply it came with stays in the chat.
+  'blueprint-decline': b => {
+    const declined = new Set(loadLocal('ac-blueprint-declined', []));
+    if (b.dataset.id) declined.add(b.dataset.id);
+    saveLocal('ac-blueprint-declined', [...declined].slice(-200));
+    toast('Declined. Nothing changed.');
+    changed();
+  },
+  'outbox-approve': b => answerOutbox(b.dataset.id, 'approve'),
+  'outbox-edit': b => answerOutbox(b.dataset.id, 'edit'),
+  'outbox-drop': b => answerOutbox(b.dataset.id, 'drop'),
+  'outbox-approve-all': b => {
+    const card = b.closest('.ob-card');
+    const ids = [...(card?.querySelectorAll('.ob-item') || [])].map(li => li.dataset.item);
+    return Promise.all(ids.map(id => answerOutbox(id, 'approve')));
+  },
+  // A timer's own controls: send its item now, or cancel it.
+  'timer-now': async b => {
+    const timer = (store.state?.tasks || []).find(t => t.id === b.dataset.id);
+    const itemId = timer?.payload?.timer?.then?.outbox;
+    if (!itemId) throw new Error('That timer has nothing to send.');
+    const item = (store.state?.outboxItems || []).find(i => i.id === itemId);
+    if (!item) throw new Error('That timer\'s item is gone.');
+    await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(itemId)}/send`, 'POST', {});
+    await sync();
+    changed();
+  },
+  'timer-cancel': async b => {
+    // The task route is `DELETE /api/tasks/:id` (cancelTask); there is no `/cancel`.
+    await api(`/api/tasks/${encodeURIComponent(b.dataset.id)}`, 'DELETE', {});
+    await sync();
+    changed();
+  },
   // The sign-in card's Take control: a bot that signs in as the card's account (its own bot while it still does) and
   // the card's address, read from the state, not from the page. Hand back on that bot then answers this card.
   'signin-take-control': b => {

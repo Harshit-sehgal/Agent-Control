@@ -411,7 +411,7 @@ async def activity_page_and_counts(page, base):
     await page.locator('#main .st-nav [data-action="go-activity"]').click()
     assert await hash_(page) == '#activity', await hash_(page)
     chips = page.locator('#main .ay-chips button')
-    await expect(chips).to_have_text(['All', 'Sent outside', 'Permissions', 'Bots'])
+    await expect(chips).to_have_text(['All', 'Sent outside', 'Permissions', 'Bots', 'Goals'])
     await expect(chips.first).to_have_attribute('aria-selected', 'true')
     await chips.nth(1).click()
     await expect(page.locator('#ay-list')).to_contain_text('Nothing has been sent outside yet.')
@@ -1145,7 +1145,7 @@ async def permissions_edit_in_place_and_deny(page, base):
     await page.goto(f'{base}/index.html#activity')
     await page.reload()
     chips = page.locator('#main .ay-chips button')
-    await expect(chips).to_have_text(['All', 'Sent outside', 'Permissions', 'Bots'])
+    await expect(chips).to_have_text(['All', 'Sent outside', 'Permissions', 'Bots', 'Goals'])
     await chips.nth(2).click()
     await expect(page.locator('#ay-list .ay-row', has_text='not allowed to open example.com')).to_have_count(1)
     await chips.nth(1).click()
@@ -1356,8 +1356,15 @@ VIA_FETCH = """(() => {
             return data;
         });
     };
+    // One stable wrapper for the whole run: the live paths go to fetch (which page.route answers), everything
+    // else to the transport the app installs. The wrapper keeps the transport's own members — `forget` is called
+    // on sign-out — and a call before the transport installed itself fails with the path, not as a bare TypeError.
+    const wrapper = (path, method, body) => String(path).startsWith('/api/browser-live')
+        ? viaFetch(path, method, body)
+        : (real ? real(path, method, body) : Promise.reject(new Error('the app has not installed window.AGENT_API yet: ' + path)));
+    wrapper.forget = () => real && real.forget && real.forget();
     Object.defineProperty(window, 'AGENT_API', {configurable: true,
-        get: () => (path, method, body) => String(path).startsWith('/api/browser-live') ? viaFetch(path, method, body) : real(path, method, body),
+        get: () => wrapper,
         set: v => { real = v; }});
 })()"""
 
@@ -1642,10 +1649,9 @@ async def signin_take_control_opens_the_computer_view_and_hand_back_says_it_carr
         const me = {email: 'owner@localhost', role: 'owner'};
         store.state.me = {...(store.state.me || {}), ...me};
         const real = Object.getOwnPropertyDescriptor(window, 'AGENT_API');
-        Object.defineProperty(window, 'AGENT_API', {configurable: true, set: real.set, get: () => {
-            const f = real.get();
-            return (path, method, body) => Promise.resolve(f(path, method, body)).then(r => String(path).startsWith('/api/state') && r ? {...r, me} : r);
-        }});
+        const withMe = (path, method, body) => Promise.resolve(real.get()(path, method, body)).then(r => String(path).startsWith('/api/state') && r ? {...r, me} : r);
+        withMe.forget = () => real.get().forget && real.get().forget();
+        Object.defineProperty(window, 'AGENT_API', {configurable: true, set: real.set, get: () => withMe});
         document.querySelector('meta[name="agent-backend"]').setAttribute('content', 'server');
         document.querySelector('#cv-log .cv-card[data-ask="s1"] [data-action="signin-take-control"]').click();
     }""")
@@ -1673,7 +1679,10 @@ async def signin_hand_back_without_a_sign_in_keeps_the_old_toast(page, base):
     await page.locator('#main [data-action="computer-takeover"]').click()
     await expect(page.locator('#toast')).to_contain_text('You are in control')
     await page.locator('#main [data-action="computer-handback"]').click()
-    await expect(page.locator('#toast')).to_contain_text('Writer has the browser back')
+    # `to_contain_text` cannot prove nothing extra was said, so the toast is checked for its whole sentence: a hand back
+    # that answered no card says only that the bot has the browser back, and never "carries on" (handoff #34).
+    await expect(page.locator('#toast')).to_have_text("Writer has the browser back.")
+    assert 'carries on' not in await page.locator('#toast').inner_text()
 
 
 async def signin_not_now_collapses_the_card(page, base):
@@ -2130,7 +2139,7 @@ class Server:
         self.fallbacks = []
         self.agents = [
             {'id': 'a1', 'name': 'Laptop', 'status': 'online', 'permissions': ['model.run'], 'lastSeenAt': '2026-11-11T10:00:00Z', 'tasks': {'queued': 0, 'running': 0, 'failed': 0},
-             'features': ['secret-input-v1', 'browser-accounts-v1'], 'cli': {'claude': 'signed-in', 'codex': 'signed-out', 'checkedAt': '2026-11-11T10:00:00Z'}},
+             'features': ['secret-input-v1', 'browser-accounts-v1', 'skill-run-v1'], 'cli': {'claude': 'signed-in', 'codex': 'signed-out', 'checkedAt': '2026-11-11T10:00:00Z'}},
             {'id': 'a2', 'name': 'Desk PC', 'status': 'stale', 'permissions': ['model.run'], 'lastSeenAt': '2026-11-10T10:00:00Z', 'tasks': {'queued': 0, 'running': 0, 'failed': 0},
              'features': [], 'cli': {'claude': 'missing', 'codex': 'signed-in', 'checkedAt': '2026-11-10T10:00:00Z'}},
         ]
@@ -3312,7 +3321,7 @@ async def main():
             await h.scenario('permissions: edit a rule in place, Deny shows, an every-site payment rule has no Always allow, the activity chips', permissions_edit_in_place_and_deny)
             await h.scenario('pause: the banner says so on every screen and Resume lifts it', pause_banner_and_resume)
             await h.scenario('settings: opens from the avatar, Bots running pauses, Esc closes', settings_from_avatar_and_esc)
-            await h.scenario('activity: four chips, bots made are logged, a profile counts its own', activity_page_and_counts)
+            await h.scenario('activity: five chips, bots made are logged, a profile counts its own', activity_page_and_counts)
             await h.scenario('out-of-job reply: three buttons, each does its thing', out_of_job_card)
             await h.scenario('checkpoint card and page ask: the waiting face sits above', checkpoint_and_ask_cards)
             await h.scenario('faces: hello hop, one hop per first reply, awake and asleep', faces_come_alive)

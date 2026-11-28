@@ -128,13 +128,27 @@ test('agent retention prunes consumed pairing codes and finished tasks only', as
     task('queued-old', {status: 'queued'});
     task('running-old', {status: 'running'});
 
+    // A re-pair record waits for its computer's first beat. One whose pairing is older than the week, or whose
+    // computer row is gone, can never be finished: the sweep drops it, and the old pairing keeps working.
+    const computer = (id, pairedAgo) => store.run(
+      'INSERT INTO agents (id,workspace_id,name,secret_hash,secret_enc,status,paired_at) VALUES (?,?,?,?,?,?,?)',
+      id, 'default', 'PC', 'x', '{}', 'paired', iso(pairedAgo));
+    computer('beat-long-ago', 30 * day);
+    computer('beat-recently', 3600000);
+    store.kvSet('agent_replaces:beat-long-ago', '["old-pc"]');
+    store.kvSet('agent_replaces:beat-recently', '["other-pc"]');
+    store.kvSet('agent_replaces:gone-pc', '["older-pc"]');
+    store.kvSet('agent_features:keep', '[]');
+
     const report = store.pruneAgentRows();
-    assert.deepEqual(report, {pairingCodes: 2, agentTasks: 2});
+    assert.deepEqual(report, {pairingCodes: 2, agentTasks: 2, replacements: 2});
     assert.deepEqual(store.all('SELECT code_hash FROM pairing_codes ORDER BY code_hash').map(r => r.code_hash), ['consumed-recent', 'still-open']);
     // Work that has not finished is never pruned, however old it is.
     assert.deepEqual(store.all('SELECT id FROM agent_tasks ORDER BY id').map(r => r.id), ['done-recent', 'queued-old', 'running-old']);
+    assert.deepEqual(store.all("SELECT key FROM kv WHERE key LIKE 'agent\\_replaces:%' ESCAPE '\\'").map(r => r.key), ['agent_replaces:beat-recently'], 'a fresh re-pair waits, an abandoned one is dropped');
+    assert.notEqual(store.kvGet('agent_features:keep'), null, 'other kv keys stay');
     // A second sweep has nothing left to do.
-    assert.deepEqual(store.pruneAgentRows(), {pairingCodes: 0, agentTasks: 0});
+    assert.deepEqual(store.pruneAgentRows(), {pairingCodes: 0, agentTasks: 0, replacements: 0});
     await store.close();
   } finally { await fs.rm(dir, {recursive: true, force: true}); }
 });

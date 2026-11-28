@@ -29,10 +29,10 @@ const at = n => new Date(Date.parse(NOW) + n * 60000).toISOString();
 const texts = (s, kind) => s.activity.filter(a => !kind || a.kind === kind).map(a => a.text);
 
 test('one entry: a plain sentence, the bot, the chat to open, and a kind from a short list', () => {
-  assert.deepEqual(ACTIVITY_KINDS, ['outside', 'perm', 'bots']);
-  assert.deepEqual(ACTIVITY_FILTERS, ['outside', 'perm', 'bots', 'all']);
-  assert.deepEqual(ACTIVITY_CHIPS.map(c => c.label), ['All', 'Sent outside', 'Permissions', 'Bots']);
-  assert.deepEqual(ACTIVITY_CHIPS.map(c => c.filter), ['all', 'outside', 'perm', 'bots'], 'the default chip (All) is first');
+  assert.deepEqual(ACTIVITY_KINDS, ['outside', 'perm', 'bots', 'goal']);
+  assert.deepEqual(ACTIVITY_FILTERS, ['outside', 'perm', 'bots', 'goal', 'all']);
+  assert.deepEqual(ACTIVITY_CHIPS.map(c => c.label), ['All', 'Sent outside', 'Permissions', 'Bots', 'Goals']);
+  assert.deepEqual(ACTIVITY_CHIPS.map(c => c.filter), ['all', 'outside', 'perm', 'bots', 'goal'], 'the default chip (All) is first');
   const s = state();
   const entry = logActivity(s, {botId: 'atlas', kind: 'outside', text: '  Atlas opened example.com.  ', threadId: 'atlas', undoUntil: at(1), now: NOW, makeId: () => 'a1'});
   assert.deepEqual(entry, {id: 'a1', at: NOW, botId: 'atlas', kind: 'outside', text: 'Atlas opened example.com.', threadId: 'atlas', undoUntil: at(1)});

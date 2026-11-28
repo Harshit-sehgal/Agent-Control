@@ -47,6 +47,9 @@ import {connectorRoutes} from './routes-connectors.js';
 import {liveRoutes} from './routes-live.js';
 import {browserAccountRoutes} from './routes-browser-accounts.js';
 import {fileRoutes} from './routes-files.js';
+import {goalRoutes} from './routes-goals.js';
+import {serviceRoutes} from './routes-services.js';
+import {startOutbox, settleRestoredItems} from './outbox.js';
 import {pruneAttachments} from './attachments.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'shared');
@@ -58,7 +61,7 @@ const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 function startAgentRetention(ws, intervalMs = 86400000) {
   return startSweep('Agent retention', async () => {
     const report = {...ws.pruneAgentRows(), files: pruneAttachments(ws)};
-    if (report.pairingCodes || report.agentTasks || report.files) console.log(`Retention pruned ${report.pairingCodes} pairing code(s), ${report.agentTasks} agent task record(s), ${report.files} unused attachment(s).`);
+    if (report.pairingCodes || report.agentTasks || report.replacements || report.files) console.log(`Retention pruned ${report.pairingCodes} pairing code(s), ${report.agentTasks} agent task record(s), ${report.replacements} abandoned re-pair record(s), ${report.files} unused attachment(s).`);
   }, {intervalMs, ws});
 }
 
@@ -72,6 +75,8 @@ export function createWorkspaceStarter({auth, push}) {
     const ready = (async () => {
       await ws.update(s => { wf.migrate(s); });
       await markInterrupted(ws);
+      // An item still `sending` when the server comes back is `unknown`: it may have gone out, so it is never resent.
+      for (const item of await startOutbox(ws)) console.log(`Outbox: ${item.title || item.id} may have been sent, so it was not tried again.`);
       await migrateModelBooks(ws);
       await recoverQueue(ws);
     })();
@@ -139,6 +144,8 @@ export function createApp({store, auth, workspaces, push, version}) {
   liveRoutes(router, app);
   browserAccountRoutes(router);
   fileRoutes(router);
+  goalRoutes(router);
+  serviceRoutes(router);
 
   async function api(req, res, u) {
     const found = router.find(req.method, u.pathname), access = found?.route.access;

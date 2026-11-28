@@ -1,0 +1,63 @@
+// Spec §13.1: a goal's batch card and its timer lines appear in the group chat, in time order, and only there. The goal
+// page renders its six sections. Both are pure views over the snapshot, so they are tested here rather than in a browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {feed, goalEntries} from '../shared/ui-feed.js';
+import {goalView, outboxRows, timerRows} from '../shared/ui-goal.js';
+
+const NOW = Date.parse('2026-11-27T10:00:00.000Z');
+const at = ms => new Date(ms).toISOString();
+
+function state() {
+  return {
+    groups: [{id: 'home', name: 'Home', description: '', bots: [{id: 'atlas', name: 'Atlas', instructions: 'x', settings: {lead: true}}]}, {id: 'plain', name: 'Plain', description: '', bots: []}],
+    goals: [{id: 'g1', groupId: 'home', title: 'Leads', status: 'active', ceilings: {}, metrics: [{name: 'leads', target: 50, unit: 'rows'}], lanes: {mail: {account: 'sales@studio.test', channel: 'email', gap: {minMs: 300000, maxMs: 900000}, cap: 10}}}],
+    outboxItems: [
+      {id: 'ob1', goalId: 'g1', lane: 'mail', title: 'Intro to Acme', status: 'draft', createdAt: at(NOW - 60000)},
+      {id: 'ob2', goalId: 'g1', lane: 'mail', title: 'Intro to Globex', status: 'draft', createdAt: at(NOW - 55000)},
+    ],
+    tasks: [{id: 't1', kind: 'timer', status: 'queued', runAt: at(NOW + 60000), createdAt: at(NOW - 30000), payload: {goalId: 'g1', timer: {at: NOW + 300000, label: 'Send 2 of 5', then: {outbox: 'ob2'}}}}],
+    chats: {'team-home': [{id: 'm1', role: 'user', text: 'Find leads', at: at(NOW - 120000)}, {id: 'm2', role: 'bot', from: 'Atlas', text: 'On it.', at: at(NOW - 100000)}], 'team-plain': []},
+    groupRuns: [],
+    asks: [],
+  };
+}
+
+test('the group chat gets one batch card and a line per timer; a group with no goal gets neither', () => {
+  const s = state();
+  const entries = goalEntries(s, 'team-home', NOW);
+  assert.deepEqual(entries.map(e => e.kind), ['outbox', 'timer']);
+  assert.equal(entries[0].title, '2 drafts for mail');
+  assert.deepEqual(entries[0].items.map(i => i.id), ['ob1', 'ob2']);
+  assert.equal(entries[1].timer.countdown, 'in 5 minutes');
+  assert.deepEqual(goalEntries(s, 'team-plain', NOW), []);
+  assert.deepEqual(goalEntries(s, 'atlas', NOW), [], 'a bot chat is not the goal\'s group chat');
+});
+
+test('the card sits in time order among the chat, not appended after it', () => {
+  const s = state();
+  const lines = feed({items: (s.chats['team-home'] || []).map(m => ({kind: 'message', message: m})), state: s, key: 'team-home', now: NOW});
+  const kinds = lines.map(l => l.kind);
+  assert.ok(kinds.includes('outbox'), 'the card is in the feed');
+  assert.ok(kinds.includes('timer'), 'so is the timer line');
+  // Both goal entries were made after the bot's reply, so they come after it and before nothing else.
+  assert.ok(kinds.indexOf('outbox') > kinds.indexOf('bot'), 'the card comes after the messages that predate it');
+});
+
+test('the goal page shows all six sections and each ceiling row', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  // `goalPage` reads the live store, so drive it the way the app does.
+  const {store} = await import('../shared/ui-store.js');
+  store.state = state();
+  store.route = {goal: 'g1'};
+  const html = goalPage({goal: 'g1'});
+  for (const heading of ['Brief', 'Metrics', 'The team', 'Ceilings', 'Outbox', 'Timers', 'Records']) {
+    assert.match(html, new RegExp(`>${heading}<`), `${heading} has a section`);
+  }
+  assert.match(html, /Intro to Acme/);
+  assert.match(html, /Send 2 of 5/);
+  assert.match(html, /data-ceiling="sendWithoutAsking"/);
+  assert.match(html, /sales@studio\.test/, 'a lane names its account');
+  // A goal that is gone says so rather than rendering an empty page.
+  assert.match(goalPage({goal: 'nope'}), /no longer here/);
+});

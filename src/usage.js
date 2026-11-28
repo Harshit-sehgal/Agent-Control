@@ -41,9 +41,22 @@ function priceOf(state, call) {
   return priceFor(provider?.prices, call.model);
 }
 
+/** Today's usage of one goal, `{modelRuns, tokens}`, from the counts every call of its bots made. The day is the UTC day
+ * of `now`, the same day `recordDay` uses, so a goal's budget and the Usage screen never disagree. */
+export function usageOfGoal(goal, now = new Date().toISOString()) {
+  const days = goal?.byDay && typeof goal.byDay === 'object' ? goal.byDay : {};
+  const day = days[String(now).slice(0, 10)] || {};
+  const runs = Number(day.modelRuns ?? 0);
+  const tokens = Number(day.tokens ?? 0);
+  return {modelRuns: Number.isFinite(runs) ? runs : 0, tokens: Number.isFinite(tokens) ? tokens : 0};
+}
+
 /** Run `fn` (one bot turn) and count every model call inside it. Returns `{value, calls, total}`: `calls` are the
- * records as made (each with its cost, or none), so the caller can note on the trace which model answered. */
-export async function meterTurn(store, {runId = null} = {}, fn) {
+ * records as made (each with its cost, or none), so the caller can note on the trace which model answered.
+ *
+ * With a `goalId`, every call of the turn is also counted under that goal for the day, which is how a goal's budget is
+ * exact (spec §9.3): the count is code-computed from the same calls the bot's own total comes from. */
+export async function meterTurn(store, {runId = null, goalId = null} = {}, fn) {
   const calls = [];
   const sink = async call => {
     const at = new Date().toISOString();
@@ -54,6 +67,21 @@ export async function meterTurn(store, {runId = null} = {}, fn) {
       recordDay(s, row, at);
       const run = runId ? (s.groupRuns || []).find(r => r.id === runId) : null;
       if (run) run.usage = addUsage(run.usage, row);
+      // A goal's day: the same call, counted under the goal its bot works (spec §9.3). Only the owner's own goal record
+      // is touched, and only by numbers, so a budget can never be widened by anything a model wrote.
+      const goal = goalId ? (s.goals || []).find(g => g.id === goalId) : null;
+      if (goal) {
+        const day = String(at).slice(0, 10);
+        goal.byDay ??= {};
+        // The day's totals must be stored back on the record: a fresh object here would be counted and then dropped.
+        const totals = (goal.byDay[day] ??= {modelRuns: 0, tokens: 0});
+        totals.modelRuns += 1;
+        // The wire's own field names: `input`/`output` (shared/usage.js FIELDS), not the model API's names.
+        totals.tokens += (Number(row.input) || 0) + (Number(row.output) || 0);
+        // The month is bounded like the workspace's own usage: a goal's record does not grow for ever.
+        const days = Object.keys(goal.byDay).sort();
+        for (const old of days.slice(0, Math.max(0, days.length - 62))) delete goal.byDay[old];
+      }
     });
   };
   const value = await scope.run({sink, bots: new Map()}, fn);

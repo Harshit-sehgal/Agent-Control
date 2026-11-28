@@ -35,3 +35,6 @@ ui-*.png
 
 # Nested git worktrees made by agents
 .claude/worktrees/
+
+# Local agent-tool artifacts
+.commandcode/

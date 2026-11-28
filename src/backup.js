@@ -29,11 +29,16 @@ import {initialState} from '../shared/core.js';
 import {DEFAULT_WORKSPACE, ROLES} from './auth.js';
 import {readDocuments, readMemory, readAsks} from './sqlite-store.js';
 import {GRANT_CHOICES, isAskAction} from '../shared/asks.js';
+import {ITEM_STATUSES as OUTBOX_STATUSES} from '../shared/outbox.js';
+import {ACTIVITY_KINDS} from '../shared/activity-log.js';
 import {INTERRUPT_STATUSES} from '../shared/coordination.js';
 import {validWorkspaceId} from './workspaces.js';
 import {MAX_FILE_BYTES, sniffType, cleanFileName, validAttachmentId, base64Bytes} from '../shared/attachments.js';
 import {addTemplate} from '../shared/templates.js';
 import {setLimits} from '../shared/limits.js';
+import {makeGoal, MAX_GOALS, MAX_VERSIONS} from '../shared/goals.js';
+import {cleanProfile, cleanSkill, MAX_SERVICES} from '../shared/services.js';
+import {goalTemplate, MAX_GOAL_TEMPLATES} from '../shared/goal-templates.js';
 import {sanitizeWatch, MAX_WATCHES} from '../shared/watches.js';
 import {recordDay} from '../shared/usage.js';
 import {sanitizeAccount, MAX_ACCOUNTS} from '../shared/browser-accounts.js';
@@ -45,7 +50,7 @@ export {fail};
 const EXPORT_TABLES = ['users', 'password_resets', 'workspaces', 'workspace_members', 'agents', 'agent_tasks', 'jobs', 'notifications', 'notification_prefs', 'settings', 'tasks', 'groups', 'bots', 'runs', 'events', 'group_runs', 'group_messages'];
 // Added after the first backups were written: exported when present, and an
 // older file that lacks them still restores.
-const OPTIONAL_TABLES = ['chat_messages', 'memory', 'asks', 'grants', 'activity'];
+const OPTIONAL_TABLES = ['chat_messages', 'memory', 'asks', 'grants', 'activity', 'records', 'outbox_items'];
 // X-engage's tables, dropped at schema v11. A backup written before then lists
 // them; it still restores, and their rows are ignored.
 const RETIRED_TABLES = ['candidates', 'drafts', 'evidence'];
@@ -64,7 +69,7 @@ export const ATTACHMENT_BACKUP_BYTES = 16 * 1024 * 1024;
 // The owner's settings kept in kv, as `tables.owner_settings` rows {key, value}.
 // A backup without that table (written before they travelled) leaves the live
 // values alone; one with it sets every key it names and resets the rest.
-const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'hands_off', 'limits', 'templates', 'usage', 'watches'];
+const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'goal_templates', 'hands_off', 'limits', 'services', 'templates', 'usage', 'watches'];
 // Not a device credential. agents.secret_hash cannot be SQL NULL (the column
 // is NOT NULL), and a backup must still restore the agent row.
 const REDACTED_AGENT_HASH = 'redacted';
@@ -82,6 +87,31 @@ const REDACTED_PASSWORD_HASH = 'redacted';
 
 /** Browser-request cards live in kv, which backups exclude. A restored
  * awaiting_browser run would 409 the group with no card to finish it. */
+/** One restored outbox row under the spec's restore table (§9.4). A row that cannot be read is dropped rather than
+ * restored half-formed: it would be an item with no goal or no payload. */
+function settleRestoredItem(row) {
+  if (!row || typeof row.id !== 'string' || !row.id || typeof row.goal_id !== 'string' || !row.goal_id) return null;
+  if (!OUTBOX_STATUSES.includes(row.status)) return null;
+  const next = {...row};
+  if (next.status === 'sending') { next.status = 'unknown'; next.timer_id = null; next.error = next.error || 'the app stopped while this was being sent'; }
+  else if (next.status === 'scheduled') { next.status = 'approved'; next.fire_at = null; next.timer_id = null; }
+  return next;
+}
+
+/** One restored record row, or null. It must name a real goal, a collection name the app would accept, and JSON data. */
+function checkRestoredRecord(row) {
+  if (!row || typeof row.id !== 'string' || !row.id) return null;
+  if (typeof row.goal_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(row.goal_id)) return null;
+  if (typeof row.collection !== 'string' || !/^[A-Za-z_][A-Za-z0-9_-]{0,60}$/.test(row.collection)) return null;
+  try { const data = JSON.parse(row.data); if (!data || typeof data !== 'object' || Array.isArray(data)) return null; }
+  catch { return null; }
+  return {
+    ...row,
+    created_at: typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at)) ? row.created_at : new Date().toISOString(),
+    updated_at: typeof row.updated_at === 'string' && Number.isFinite(Date.parse(row.updated_at)) ? row.updated_at : new Date().toISOString(),
+  };
+}
+
 function interruptRestoredRun(row) {
   if (!row || typeof row !== 'object') return row;
   let doc = null;
@@ -108,12 +138,25 @@ function interruptRestoredRun(row) {
 
 /** A sign-in card points at a held request and the account's open-card entry, neither of which a restore brings
  * back, so a pending one would sit in Needs you with nothing behind it: it comes back declined. */
+/** A restored sign-in card comes back declined, and never pending: a restore never carries a sign-in. The `doc` is parsed
+ * defensively here as well as upstream, so a row reachable from any other path (a hand-edited file, an older export with no
+ * `jsonShape` check) cannot throw inside the restore: a `doc` that is not a readable object is replaced by one this function
+ * can write. */
+export const declineRestoredSigninForTest = declineRestoredSignin;
+
 function declineRestoredSignin(row, at) {
   if (!row || typeof row !== 'object' || row.action !== 'signin' || row.status !== 'pending') return row;
   const next = {...row, status: 'declined', scope: null, answered_at: at};
+  let doc = null;
   if (typeof row.doc === 'string' && row.doc) {
-    const {expiresAt, ...doc} = JSON.parse(row.doc);
-    next.doc = JSON.stringify({...doc, status: 'declined', scope: null, answeredAt: at});
+    try { const parsed = JSON.parse(row.doc); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) doc = parsed; } catch { /* a doc nobody can read is replaced below */ }
+  }
+  if (doc) {
+    const {expiresAt, ...rest} = doc;
+    next.doc = JSON.stringify({...rest, status: 'declined', scope: null, answeredAt: at});
+  } else {
+    // The smallest card this function can write: the sign-in, declined. Nothing else is invented.
+    next.doc = JSON.stringify({action: 'signin', status: 'declined', scope: null, answeredAt: at});
   }
   return next;
 }
@@ -226,6 +269,47 @@ function checkOwnerSettings(rows) {
         addTemplate(scratch, {title: t?.title, text: t?.text}, {makeId: () => id, now: at});
       }
       out.set(key, JSON.stringify(scratch.templates));
+    } else if (key === 'goal_templates') {
+      // A saved template: a `goal` kind, with no account id or connection in it. Anything else is dropped.
+      const list = parse(key, value);
+      if (!Array.isArray(list)) fail('Backup goal templates are not a list.');
+      out.set(key, JSON.stringify(list.filter(t => t && t.kind === 'goal' && typeof t.name === 'string' && t.blueprint).map(t => goalTemplate(t)).slice(-MAX_GOAL_TEMPLATES)));
+    } else if (key === 'services') {
+      // A service profile and its skills go back through the live cleaner, so a hand-edited file cannot restore an
+      // `allowed` the app would not accept or a skill that never passed its own check.
+      const list = parse(key, value);
+      if (!Array.isArray(list)) fail('Backup services are not a list.');
+      const kept = [];
+      for (const raw of list) {
+        const checked = cleanProfile(raw);
+        if (!checked.ok || kept.some(s => s.service === checked.profile.service)) continue;
+        // A skill is restored a draft: trusting one is the owner's tap, and a restore is not that tap.
+        checked.profile.skills = (Array.isArray(raw.skills) ? raw.skills : []).map(s => cleanSkill(s, {profile: checked.profile})).filter(r => r.ok).map(r => ({...r.skill, status: 'draft'}));
+        kept.push(checked.profile);
+      }
+      out.set(key, JSON.stringify(kept.slice(0, MAX_SERVICES)));
+    } else if (key === 'goals') {
+      const list = parse(key, value);
+      if (!Array.isArray(list)) fail('Backup goals are not a list.');
+      // Each goal goes back through the live shape, so a hand-edited backup cannot set a status or a ceiling the app
+      // would not: every goal comes back paused (spec §9.4), and its ceilings are bounded by their backstops.
+      const kept = [];
+      for (const raw of list) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const id = typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : null;
+        const groupId = typeof raw.groupId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.groupId) ? raw.groupId : null;
+        if (!id || !groupId || kept.some(g => g.id === id)) continue;
+        const goal = makeGoal({id, groupId, title: raw.title, brief: raw.brief, leadBotId: raw.leadBotId, metrics: raw.metrics, deadline: raw.deadline, ceilings: raw.ceilings, now: typeof raw.createdAt === 'string' && Number.isFinite(Date.parse(raw.createdAt)) ? raw.createdAt : undefined});
+        // A restore's own rule: nothing acts until the owner resumes it.
+        goal.status = 'paused';
+        goal.blueprintVersion = Number.isInteger(raw.blueprintVersion) ? raw.blueprintVersion : 0;
+        if (raw.blueprint && typeof raw.blueprint === 'object') goal.blueprint = raw.blueprint;
+        if (Array.isArray(raw.versions)) goal.versions = raw.versions.slice(-MAX_VERSIONS);
+        else if (Array.isArray(raw.playbooks)) goal.playbooks = raw.playbooks;
+        if (raw.lanes && typeof raw.lanes === 'object') goal.lanes = raw.lanes;
+        kept.push(goal);
+      }
+      out.set(key, JSON.stringify(kept.slice(0, MAX_GOALS)));
     } else {
       const days = parse(key, value)?.days;
       if (!days || typeof days !== 'object' || Array.isArray(days)) fail('Backup usage has no days.');
@@ -329,7 +413,9 @@ export function validateBackup(document, {primaryWorkspace = false} = {}) {
     if (row.action === 'spend' && row.choice === 'always' && !row.scope) fail('Backup holds Always allow for a payment (spend) with no site. A payment Always allow is for one site, so it is refused.');
   }
   for (const row of document.tables.activity || []) {
-    if (!row || !['outside', 'perm', 'bots'].includes(row.kind) || typeof row.text !== 'string') fail(`Backup row ${row?.id ?? '?'} in activity is not valid.`);
+    // The kinds are the one list (`ACTIVITY_KINDS`), `goal` included: the goals features write it constantly, and
+    // a validator frozen at the pre-goal list would refuse every backup from a goal-using workspace.
+    if (!row || !ACTIVITY_KINDS.includes(row.kind) || typeof row.text !== 'string') fail(`Backup row ${row?.id ?? '?'} in activity is not valid.`);
   }
   jsonShape('group_runs', 'recipients', Array.isArray, 'a list');
   jsonShape('group_runs', 'trace', () => true, 'JSON');
@@ -415,6 +501,12 @@ export function importBackup(store, document, {force = false, primaryWorkspace =
       } : row);
       if (name === 'group_runs') rows = rows.map(interruptRestoredRun);
       if (name === 'asks') rows = rows.map(row => declineRestoredSignin(row, restoredAt));
+      // A goal's outbox follows the spec's restore table (§9.4): `sending` becomes `unknown`, `scheduled` goes back to
+      // `approved` with its timer cancelled, and a draft stays a draft. The row is otherwise checked like any other.
+      if (name === 'outbox_items') rows = rows.map(settleRestoredItem).filter(Boolean);
+      // A goal's records: each row is checked, so a hand-edited file cannot restore a row under a goal that is gone, a
+      // collection name that is not one, or a `data` blob that is not JSON (spec §9.4).
+      if (name === 'records') rows = rows.map(checkRestoredRecord).filter(Boolean);
       if (!rows.length) continue;
       // Column names go into the statement, so only the table's own are used.
       const known = new Set(store.all(`PRAGMA table_info(${name})`).map(c => c.name));

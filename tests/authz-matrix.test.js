@@ -102,3 +102,30 @@ test('the authorization matrix gates every write by role and origin', {timeout: 
     await t.stop();
   }
 });
+
+test('revoke-all ends every other session of that user and keeps the one asking', {timeout: 40000}, async () => {
+  const t = await launch();
+  try {
+    const call = async (method, url, {body, cookie} = {}) => {
+      const r = await fetch(t.base + url, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: cookie} : {})}, body: body ? JSON.stringify(body) : undefined});
+      return {status: r.status, body: await r.json().catch(() => null), cookie: r.headers.get('set-cookie')};
+    };
+    const login = async (email, password) => (await call('POST', '/api/login', {body: {email, password}})).cookie?.split(';')[0];
+    const owner = await login(undefined, 'test-password-1234');
+    // Two more sessions of the same owner, as a second browser and a phone would be.
+    const phone = await login(undefined, 'test-password-1234');
+    const tablet = await login(undefined, 'test-password-1234');
+    assert.ok(phone && tablet && phone !== owner);
+    assert.equal((await call('GET', '/api/state', {cookie: phone})).status, 200, 'the phone works first');
+    // The one asking keeps working; every other session is ended, so a session someone else holds stops at once.
+    assert.equal((await call('POST', '/api/sessions/revoke-all', {cookie: owner, body: {}})).status, 200);
+    assert.equal((await call('GET', '/api/state', {cookie: owner})).status, 200, 'the session that asked is kept');
+    assert.equal((await call('GET', '/api/state', {cookie: phone})).status, 401, 'the phone is signed out');
+    assert.equal((await call('GET', '/api/state', {cookie: tablet})).status, 401, 'the tablet is signed out');
+    // Signing in again works: revoking sessions is not disabling the account.
+    const again = await login(undefined, 'test-password-1234');
+    assert.equal((await call('GET', '/api/state', {cookie: again})).status, 200);
+  } finally {
+    await t.stop();
+  }
+});

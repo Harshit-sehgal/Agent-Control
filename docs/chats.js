@@ -7,12 +7,12 @@
  *
  * Messages are display records only. Nothing here runs a bot or publishes.
  */
-import {cleanText} from './core.js?v=c985d30feb';
-import {fail} from './errors.js?v=c985d30feb';
-import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=c985d30feb';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=c985d30feb';
-import {orphanAsks} from './asks.js?v=c985d30feb';
-import {attachmentRefs} from './attachments.js?v=c985d30feb';
+import {cleanText} from './core.js?v=321da3853a';
+import {fail} from './errors.js?v=321da3853a';
+import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=321da3853a';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=321da3853a';
+import {orphanAsks} from './asks.js?v=321da3853a';
+import {attachmentRefs} from './attachments.js?v=321da3853a';
 
 export const MAX_CHAT_MESSAGES = 300;
 const MAX_TEXT = 8000;
@@ -20,7 +20,18 @@ const ROLES = ['user', 'bot', 'system'];
 /** Optional short fields a message may carry; anything else is dropped. */
 const LABELS = ['senderId', 'senderName', 'toBotId', 'runId', 'mode', 'kind', 'botId', 'askId', 'switchTo', 'connectorId', 'activityId', 'undoUntil', 'ruleId'];
 
-const chatKeys = state => new Set((state.groups || []).flatMap(g => [`team-${g.id}`, ...(g.bots || []).map(b => b.id)]));
+const chatKeys = state => new Set([
+  ...(state.groups || []).flatMap(g => [`team-${g.id}`, ...(g.bots || []).map(b => b.id)]),
+  // A goal's stand-up has its own key, never the group chat, so it does not inherit the scouts' marks (spec §9.2).
+  ...(state.goals || []).filter(g => g && typeof g.id === 'string').map(g => `goal:${g.id}:standup`),
+]);
+/** The goal a stand-up key belongs to, or null. A stand-up has its own key rather than the group's, so anything that has to
+ * know whether a chat is a stand-up (a push route, a retention rule, the UI's title) asks here instead of parsing the string
+ * itself. */
+export const goalOfStandup = key => {
+  const m = /^goal:([A-Za-z0-9_-]{1,64}):standup$/.exec(String(key ?? ''));
+  return m ? m[1] : null;
+};
 const groupOf = (state, key) => (state.groups || []).find(g => `team-${g.id}` === key || (g.bots || []).some(b => b.id === key));
 
 /** What a browser may claim about a message it writes. It can never mark a

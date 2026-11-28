@@ -1,0 +1,55 @@
+// Every route the server registers is named by a test. The inventory over files proves each *file* is reached; this proves
+// each *route* is. It found three nothing named: `/api/automation/resume-all`, `/api/limits` and
+// `/api/sessions/revoke-all` — a security control with no test at all.
+//
+// The check is deliberately weak: a test that names the route's path (or its literal prefix, for a route with parameters)
+// counts. That is the point — it catches a route nobody thought about, not whether the test is thorough, which the
+// per-route tests themselves answer.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+/** Every route as `{method, path, file}`, read from the `router.add(...)` calls. */
+function routes() {
+  const out = [];
+  for (const file of fs.readdirSync(path.join(root, 'src')).filter(f => f.startsWith('routes-') && f.endsWith('.js'))) {
+    const text = fs.readFileSync(path.join(root, 'src', file), 'utf8');
+    for (const m of text.matchAll(/router\.add\(\s*'(GET|POST|PATCH|DELETE|PUT)',\s*'([^']+)'/g)) out.push({method: m[1], path: m[2], file});
+  }
+  return out;
+}
+
+const tests = () => fs.readdirSync(path.join(root, 'tests'))
+  .filter(f => /\.(test\.js|py)$/.test(f))
+  .map(f => [f, fs.readFileSync(path.join(root, 'tests', f), 'utf8')]);
+
+test('every route the server registers is named by at least one test', () => {
+  const all = routes();
+  assert.ok(all.length > 150, `expected the whole route table, saw ${all.length}`);
+  const bodies = tests();
+  const missing = [];
+  for (const route of all) {
+    // A route with a parameter is named by its literal prefix (`/api/goals/:goal/outbox` -> `/api/goals/`); a route
+    // without one by its whole path.
+    const needle = route.path.includes('/:') ? route.path.split('/:')[0] : route.path;
+    const tail = route.path.replace(/\/:[^/]+/g, '').replace(/^\//, '');
+    const named = bodies.some(([, text]) => text.includes(needle) || (tail && text.includes(tail)));
+    if (!named) missing.push(`${route.method} ${route.path}  (${route.file})`);
+  }
+  assert.deepEqual(missing.sort(), [], 'a route nothing tests is a route nobody has thought about');
+});
+
+test('the route table is read from every routes file, so a new area is not skipped', () => {
+  const files = fs.readdirSync(path.join(root, 'src')).filter(f => f.startsWith('routes-') && f.endsWith('.js'));
+  const seen = new Set(routes().map(r => r.file));
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(root, 'src', file), 'utf8');
+    // A routes file with a `router.add` must have produced at least one route: a different quoting style would silently
+    // hide a whole area from the check above.
+    if (text.includes('router.add') && !seen.has(file)) assert.fail(`${file} registers routes in a form this check does not read`);
+  }
+});

@@ -119,7 +119,7 @@ test('the wrong account is never the fallback: an account that is gone', async t
   assert.equal(tasks(store).length, 0);
 });
 
-test('the wrong account is never the fallback: a computer without browser-accounts-v1', async t => {
+test('the wrong computer is never the fallback: a computer without browser-accounts-v1', async t => {
   const {store, pair, setup} = await rig(t);
   const pc1 = pair('Desk', ['browser.capture'], {features: []});
   pair('Fresh', ['browser.capture'], {features: [BROWSER_ACCOUNTS_V1]});
@@ -129,7 +129,7 @@ test('the wrong account is never the fallback: a computer without browser-accoun
   assert.equal(tasks(store).length, 0);
 });
 
-test('the wrong account is never the fallback: an install that opens pages only on the server, or has one beside the device', async t => {
+test('the wrong computer is never the fallback: an install that opens pages only on the server, or has one beside the device', async t => {
   const {store, pair, setup} = await rig(t, {requests: ['br1', 'br2']});
   const pc1 = pair('Desk', ['browser.capture']);
   await setup({account: ACCOUNT, deviceId: pc1});
@@ -142,16 +142,18 @@ test('the wrong account is never the fallback: an install that opens pages only 
   assert.deepEqual(tasks(store).map(r => r.agent_id), [pc1]);
 });
 
-test('the wrong account is never the fallback: a revoked or permissionless computer', async t => {
+test('the wrong computer is never the fallback: a revoked one says not available, one without the grant says what to grant', async t => {
   const {store, pair, setup} = await rig(t, {requests: ['br1', 'br2']});
   pair('Laptop', ['browser.capture']);
   const pc1 = pair('Desk', ['browser.capture']);
   await setup({account: ACCOUNT, deviceId: pc1});
   agent.revokeAgent(store, pc1);
   await assert.rejects(browser.dispatchBrowserRequest(store, 'br1', {runtime: agentOnly}), e => e.status === 409 && e.message === NOT_PINNED_LINE);
+  // Paired, alive, features in order: the only thing missing is the browser grant, so the sentence says that,
+  // not "pair it again" for a healthy computer.
   const other = pair('Reader', ['http.check']);
   await setup({account: ACCOUNT, deviceId: other});
-  await assert.rejects(browser.dispatchBrowserRequest(store, 'br2', {runtime: agentOnly}), e => e.status === 409 && e.message === NOT_PINNED_LINE);
+  await assert.rejects(browser.dispatchBrowserRequest(store, 'br2', {runtime: agentOnly}), e => e.status === 409 && e.message === 'This bot\'s browser account is on a computer that has not been granted browser access. Grant it in Settings → Local agents.');
   assert.equal(tasks(store).length, 0);
   assert.equal(store.read().browserRequests[0].status, 'pending');
 });
@@ -198,4 +200,61 @@ test('the queue never lets a payload name an account: only dispatch\'s argument 
   const laptop = pair('Laptop', ['browser.capture']);
   const {task} = agent.enqueueAgentTask(store, laptop, {kind: 'browser.capture', payload: {url: 'https://crm.example.com/', account: ACCOUNT, deviceId: 'x'}});
   assert.deepEqual(JSON.parse(task.payload), {url: 'https://crm.example.com/', steps: []});
+});
+
+/* A skill run (spec §8.2) needs a computer that can read the skill's `check`: the request row carries its own
+ * need, a device without it is refused by name, and the words-based steps and the check survive into the task. */
+test('a skill row is sent only to a computer that reports skill-run-v1, and its plan survives into the task', async t => {
+  const {store, pair, setup} = await rig(t, {requests: ['br1']});
+  const pc1 = pair('Desk', ['browser.capture', 'browser.action']);
+  await setup({account: ACCOUNT, deviceId: pc1});
+  // The row as an outbox item would write it: the plan already compiled, the need named at creation.
+  await store.update(s => {
+    const row = s.browserRequests[0];
+    row.kind = 'browser.action'; row.skill = true; row.needs = ['skill-run-v1'];
+    row.url = 'https://crm.example.com/thread/AB-12';
+    row.steps = [{op: 'click', by: 'Send reply'}];
+    row.check = 'the thread shows AB-12';
+    row.approved = ['send@https://crm.example.com'];
+  });
+  await assert.rejects(browser.dispatchBrowserRequest(store, 'br1', {runtime: agentOnly}), e => e.status === 409 && e.message === missingFeatureLine('skill-run-v1'),
+    'a computer that would ignore the check never gets the run');
+  // The same computer, now reporting the feature: the task goes, with the words-step and the check intact.
+  agent.recordAgentFeatures(store, pc1, [BROWSER_ACCOUNTS_V1, 'skill-run-v1']);
+  await browser.dispatchBrowserRequest(store, 'br1', {runtime: agentOnly});
+  const rows = tasks(store);
+  assert.deepEqual(rows.map(r => r.agent_id), [pc1]);
+  const payload = JSON.parse(rows[0].payload);
+  assert.equal(payload.skill, true);
+  assert.equal(payload.check, 'the thread shows AB-12');
+  assert.deepEqual(payload.steps, [{op: 'click', by: 'Send reply'}]);
+  assert.equal(payload.account, ACCOUNT, 'the account is stamped as ever');
+});
+
+test('a sign-in release re-sends a skill row still needing the skill computer', async t => {
+  const {store, pair, setup} = await rig(t, {requests: ['br1']});
+  const pc1 = pair('Desk', ['browser.capture', 'browser.action']);
+  await setup({account: ACCOUNT, deviceId: pc1});
+  // The row waits held on a sign-in card, as `holdForSignin` leaves it.
+  const {createSigninAsk} = await import('../shared/asks.js');
+  let askId = null;
+  await store.update(s => {
+    const row = s.browserRequests[0];
+    row.kind = 'browser.action'; row.skill = true; row.needs = ['skill-run-v1'];
+    row.steps = [{op: 'click', by: 'Send reply'}]; row.check = 'sent';
+    const ask = createSigninAsk(s, {botId: 'web', runId: null, chatKey: 'web', account: {id: ACCOUNT, name: 'Sales', site: 'crm.example.com'}, now: new Date().toISOString()});
+    askId = ask.id;
+    row.status = 'signin'; row.signinAskId = ask.id; row.signinHolds = 1; row.account = ACCOUNT;
+  });
+  // A computer that lost the feature between the hold and the release (a downgrade) is refused again, not trusted.
+  agent.recordAgentFeatures(store, pc1, [BROWSER_ACCOUNTS_V1]);
+  // The release marks the request pending again; the answer's re-dispatch reads needs from the row.
+  const {answerSigninFlow} = await import('../src/ask-runs.js');
+  // carryOn opens the released request; the device no longer has the feature, so it is refused and said, not run blind.
+  const out = await answerSigninFlow(store, askId, {signedIn: true, runtime: agentOnly});
+  assert.equal(out.ask.status, 'allowed', 'the card itself is answered as signed in');
+  const row = store.read().browserRequests[0];
+  assert.equal(row.status, 'failed', 'the re-dispatch was refused: a downgraded computer never runs the skill blind');
+  assert.match(row.error, /skill-run-v1/, 'and it says which feature was missing');
+  assert.equal(tasks(store).length, 0, 'no task went to the computer that cannot read the check');
 });

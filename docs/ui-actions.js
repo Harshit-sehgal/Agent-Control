@@ -1,23 +1,23 @@
 /** What the UI can do, as three lookup tables keyed by `data-action`, form id and
  * control id. app.js owns the DOM events and dispatches here; handlers throw on
  * failure and the dispatcher turns that into one toast. */
-import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf} from './ui-store.js?v=c985d30feb';
-import {groupSettings} from './bot-settings.js?v=c985d30feb';
-import {toast, closeSheet} from './ui-dialogs.js?v=c985d30feb';
-import {sendChat, streamGroupRun, rerun} from './ui-chat.js?v=c985d30feb';
-import {runWithTyping} from './run-follow.js?v=c985d30feb';
-import {whoosh, react} from './ui-fx.js?v=c985d30feb';
-import {shellActions} from './ui-shell.js?v=c985d30feb';
-import {conversationActions, conversationForms, conversationChanges} from './ui-conversation.js?v=c985d30feb';
-import {attachBusy, takeAttachments} from './ui-attach.js?v=c985d30feb';
-import {profileActions, profileForms, profileChanges, lookChanged, nameTyped, adoptFirstMessage} from './ui-profile.js?v=c985d30feb';
-import {settingsActions, settingsChanges, reloadAdminPage} from './ui-settings.js?v=c985d30feb';
-import {changePasswordSheet} from './ui-sheets.js?v=c985d30feb';
-import {adminActions, adminForms, adminChanges, modelSearchInput, modelSearchKey} from './ui-admin.js?v=c985d30feb';
-import {takeoverActions, takeoverForms} from './ui-takeover.js?v=c985d30feb';
-import {computerActions, computerForms} from './ui-computer-view.js?v=c985d30feb';
-import {catalogSearch} from './ui-connect.js?v=c985d30feb';
-import {templateActions, templateForms} from './ui-templates.js?v=c985d30feb';
+import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf, go} from './ui-store.js?v=321da3853a';
+import {groupSettings} from './bot-settings.js?v=321da3853a';
+import {toast, closeSheet} from './ui-dialogs.js?v=321da3853a';
+import {sendChat, streamGroupRun, rerun} from './ui-chat.js?v=321da3853a';
+import {runWithTyping} from './run-follow.js?v=321da3853a';
+import {whoosh, react} from './ui-fx.js?v=321da3853a';
+import {shellActions} from './ui-shell.js?v=321da3853a';
+import {conversationActions, conversationForms, conversationChanges} from './ui-conversation.js?v=321da3853a';
+import {attachBusy, takeAttachments} from './ui-attach.js?v=321da3853a';
+import {profileActions, profileForms, profileChanges, lookChanged, nameTyped, adoptFirstMessage} from './ui-profile.js?v=321da3853a';
+import {settingsActions, settingsChanges, reloadAdminPage} from './ui-settings.js?v=321da3853a';
+import {changePasswordSheet} from './ui-sheets.js?v=321da3853a';
+import {adminActions, adminForms, adminChanges, modelSearchInput, modelSearchKey} from './ui-admin.js?v=321da3853a';
+import {takeoverActions, takeoverForms} from './ui-takeover.js?v=321da3853a';
+import {computerActions, computerForms} from './ui-computer-view.js?v=321da3853a';
+import {catalogSearch} from './ui-connect.js?v=321da3853a';
+import {templateActions, templateForms} from './ui-templates.js?v=321da3853a';
 
 const adminCtx = {reload: reloadAdminPage};
 const chatId = () => chatKeyOf(store.route);
@@ -89,7 +89,48 @@ export const actions = {
 };
 
 /** Submit handlers by form id. */
+/** Intake: one sentence becomes a goal. The route drafts it and checks it against the real services and ceilings; this creates
+ * the goal from the draft and applies its blueprint through the ordinary owner routes, so the same rules decide as always. */
+async function intakeGoal(form, values) {
+  const out = await api('/api/goals/intake', 'POST', {sentence: values.sentence});
+  if (!out?.ok) throw new Error(out?.problems?.[0] || 'That sentence could not be drafted.');
+  // A goal needs a group. The first plain group is used when the workspace has one; otherwise the primary's.
+  const state = store.state;
+  const group = (state.groups || []).find(g => !(state.goals || []).some(x => x.groupId === g.id)) || (state.groups || [])[0];
+  if (!group) throw new Error('There is no group to hold the goal yet.');
+  const made = await api('/api/goals', 'POST', {groupId: group.id, title: out.restated.replace(/\.$/, ''), brief: out.restated, ceilings: out.ceilings});
+  const goalId = made?.goal?.id;
+  if (goalId) {
+    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: out.blueprint});
+    if (check?.ok) await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: out.blueprint, hash: check.hash});
+  }
+  await sync();
+  closeSheet();
+  if (goalId) go({goal: goalId});
+  toast(`Goal created. ${out.assumed.length} default${out.assumed.length === 1 ? '' : 's'} assumed; nothing sends without you.`);
+}
+
 export const forms = {
+  'intake-form': (form, values) => intakeGoal(form, values),
+  // Installing a goal template (spec §10.3): its blanks are filled, its blueprint is checked, and the same Apply takes it.
+  'template-install-form': async (form, values) => {
+    const name = form.dataset.template;
+    const filled = await api(`/api/goal-templates/${encodeURIComponent(name)}/fill`, 'POST', {values});
+    if (!filled?.blueprint) throw new Error(filled?.problems?.[0] || 'That template could not be filled.');
+    const state = store.state;
+    const group = (state.groups || []).find(g => !(state.goals || []).some(x => x.groupId === g.id)) || (state.groups || [])[0];
+    if (!group) throw new Error('There is no group to hold the goal yet.');
+    const made = await api('/api/goals', 'POST', {groupId: group.id, title: filled.title || name, brief: `Installed from the ${name} template.`});
+    const goalId = made?.goal?.id;
+    if (goalId) {
+      const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: filled.blueprint});
+      if (check?.ok) await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: filled.blueprint, hash: check.hash});
+    }
+    await sync();
+    closeSheet();
+    if (goalId) go({goal: goalId});
+    toast('Template installed. Nothing sends without you.');
+  },
   'chat-form': async form => {
     // A file still on its way would be left behind; Send waits for it instead.
     if (attachBusy()) { toast('Still attaching. Send again in a moment.'); return; }

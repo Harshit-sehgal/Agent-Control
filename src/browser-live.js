@@ -227,8 +227,24 @@ export function createLiveHub({now = Date.now, waitMs = LIVE_WAIT_MS} = {}) {
     wake(sp);
   }
 
+  /** A computer that was revoked, or retired by a re-pair, serves nobody from the moment it happens: its space goes
+   * now — commands, holds, frames and all — instead of living on for the rest of its last poll's freshness, and it is
+   * no longer the computer that polled last for any workspace. Its parked poll, if any, still answers on its own timer. */
+  function drop(agentId) {
+    if (!agentId) return;
+    for (const [key, sp] of [...spaces]) if (sp.agentId === agentId) spaces.delete(key);
+    for (const [ws, id] of [...lastPoller]) if (id === agentId) lastPoller.delete(ws);
+  }
+
+  /** A refusal answered in `view`'s shape: the same keys, no frame, and no viewer registered, so nobody is asked to
+   * cast the tab the refusal is about. The shape lives with `view`, so the two cannot drift apart. */
+  function refused(workspaceId, botId, {agentId = null, notice} = {}) {
+    if (typeof notice !== 'string' || !notice) fail('A refused view needs its notice.', 400);
+    return {botId, agent: alive(peek(workspaceId, agentId)), seq: 0, changed: false, notice};
+  }
+
   return Object.assign(hub, {
-    agentSync, putFrame, view, takeover, handback, input, taskQueued,
+    agentSync, putFrame, view, takeover, handback, input, taskQueued, drop, refused,
     /** Whether the owner holds this bot's tab, on any of the workspace's computers. */
     isDriving: (workspaceId, botId) => [...spaces.values()].some(sp => sp.workspaceId === workspaceId && alive(sp) && sp.driving.has(botId)),
     /** The computer that serves this bot now (`agentId` is its account's or its pin): the one resolver, for the routes too. */

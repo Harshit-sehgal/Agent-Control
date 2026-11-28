@@ -95,7 +95,7 @@ The server never dials the device. The device signs every request with HMAC (`do
   runs, `outsideMemory` (`src/coordination.js`) for runs handed memory written from outside text, `readOldChat` for
   a fallback's `search_chat` hit.
 - A later run whose chat holds a reply from a marked run is marked too.
-- Pruning keeps the marks (`keepOutsideMarks` in `shared/retention.js`).
+- Pruning keeps the marks (`keepOutsideMarks`, defined in `shared/asks.js` and called by `shared/retention.js`).
 - A marked run asks before every send or post, even with Hands-off on.
 - Spec §2.2 item 17: marks follow a run and its chat, not a bot.
 
@@ -127,7 +127,7 @@ The server never dials the device. The device signs every request with HMAC (`do
 
 **Schedules, watches and triggers.**
 - The durable task queue: `shared/tasks.js` (`PAYLOAD_KINDS`: `bot-task`, `group-run`, `agent-job`, `notification`;
-  `enqueueTask`, `claimDue`, `requeue`), the worker `src/queue.js`, the handlers `taskHandlers` in
+  `enqueueTask`, `claimTasks`, `requeue`), the worker `src/queue.js`, the handlers `taskHandlers` in
   `src/handlers.js`.
 - A schedule is a `bot-task`, and every run of one is a model turn. Bots propose schedules as setup cards; only the
   owner applies them.
@@ -238,7 +238,7 @@ These come from the code, not from AGENTS.md, and each has bitten before:
   `attachmentsLeftOut` list.
 - **A new task kind** needs a validator in `PAYLOAD_KINDS` (`shared/tasks.js`) and a handler in `taskHandlers`
   (`src/handlers.js`). The kill switch hard-codes `task.kind === 'bot-task'` in five functions in `shared/tasks.js`:
-  `enqueueTask`, `claimDue`, `requeue`, `pauseAllSchedules` and `resumeAllSchedules`. A new kind that acts on its
+  `enqueueTask`, `claimTasks`, `requeue`, `pauseAllSchedules` and `resumeAllSchedules`. A new kind that acts on its
   own must be held in all five.
 - **A new repeating per-workspace pass** goes through `startSweep` in `src/interval.js`, never a bare `setInterval`.
 - **The snapshot** sent to the UI is built from `SNAPSHOT_KEYS` in `src/routes-workflow.js`. The spec wants only counts
@@ -412,8 +412,8 @@ walk-through.
 
 | Need | What is there | Where |
 |---|---|---|
-| A durable queue | Kinds `bot-task`, `group-run`, `agent-job`, `notification`; leases, retries, idempotency keys | `PAYLOAD_KINDS`, `enqueueTask`, `claimDue`, `requeue` in `shared/tasks.js`; `createQueue`, `recoverQueue` in `src/queue.js`; `taskHandlers` in `src/handlers.js` |
-| The kill switch | Holds only `bot-task`, in five places | `enqueueTask`, `claimDue`, `requeue`, `pauseAllSchedules`, `resumeAllSchedules` in `shared/tasks.js` |
+| A durable queue | Kinds `bot-task`, `group-run`, `agent-job`, `notification`; leases, retries, idempotency keys | `PAYLOAD_KINDS`, `enqueueTask`, `claimTasks`, `requeue` in `shared/tasks.js`; `createQueue`, `recoverQueue` in `src/queue.js`; `taskHandlers` in `src/handlers.js` |
+| The kill switch | Holds only `bot-task`, in five places | `enqueueTask`, `claimTasks`, `requeue`, `pauseAllSchedules`, `resumeAllSchedules` in `shared/tasks.js` (`requeue` is private; also `shared/watches.js`, `src/triggers.js`) |
 | Claim before call | `running` in its own update; `running` at start-up becomes `unknown`, never repeated, with the `UNKNOWN` sentence | `runConnectorCalls` in `src/connector-runs.js` |
 | Exact-argument approval | `argsHash`, checked again when the call is made (`changed` in `src/connector-runs.js`) | `shared/connectors.js` |
 | A timed, undoable send | `holdSend`, `releaseSend`, `undoHeldSend`, `settleHeldOnStart` (a restart sends nothing) | `src/held-sends.js` |
@@ -940,9 +940,12 @@ skill cards).
    the profile's domains.
 8. **`actionPaths`**, set only through the owner's Apply. Any navigation to one of them goes through an ask or the
    outbox.
-9. **Browser outbox items** as `{skill: {id, version, params}}`. On release the device runs the skill's `check` first,
-   and the item fails on any mismatch. A dispatched browser item that times out becomes `unknown`, never resent
-   (`expireBrowserTasks` in `src/bot-browser.js` needs a branch for `outboxId`).
+9. **Browser outbox items** as `{skill: {id, version, params}}` — **BUILT**: `sendOne` compiles the plan
+   (`planSkillRun`), dispatches it as a `skill: true` request with `needs: ['skill-run-v1']`, the device reads
+   `check` before and after the steps, and `settleFromBrowser` settles `sent` only on the after-check, `failed` on
+   a before-check mismatch or an unlanded step, `unknown` on a lost page; `expireBrowserTasks` has the `outboxId`
+   branch. Tests: `tests/outbox-send.test.js`, `tests/skill-run-device.test.js`, `tests/services.test.js`,
+   `tests/page-scripts.test.js`.
 10. **Intake** (§4.1): restate the goal, fill gaps with listed defaults, ask at most three questions on one card, pick
     a pattern (§12), check each service, draft the blueprint and ceilings, then one Apply card.
 11. **Cards** for a rules summary and for a skill that acts (§13.1).
@@ -1137,72 +1140,77 @@ connector that hands a bot only an item id (§6.2, feature `vault-fill-v1`). Don
 
 Copied from the "Carried from Phase 2" section of `docs/superpowers/plans/2026-11-27-phase-3-signin-from-phone.md`.
 These are from the Phase 2 final review's LEAVE rows and the final re-review's Minors and Out-of-Scope notes. Line
-numbers are as that plan gave them.
+numbers are as that plan gave them. Every item here is now closed except the `current`/`jars` host test-seam note and
+the Phase 1b parked minors, which are left by ruling.
 
 **Re-pairing**
-- A second pair proof, so that removing either computer between the pair and the first heartbeat keeps the accounts.
-  `finishReplacement` skips an old row the owner revoked (`src/bot-browser.js:349`).
-- `agent_replaces:<id>` records never expire. Drop one whose old id beats again, or give it a TTL
-  (`src/agent.js:287`).
-- A persistent `finishReplacement` failure leaves the computer reading online while it gets no work, because
-  `touchAgent` runs first (`src/routes-public.js:209-211`).
-- A beat that retries after the move writes the "A local agent was replaced…" activity line twice
-  (`src/bot-browser.js:353`).
-- A crash between the revoke and the page finish of `finishReplacement` leaves the old row's requests `dispatched`
-  until browser expiry (`src/bot-browser.js:356-367`).
-- An owner PATCH that moves an account to the old id while the move runs lands on a row that is then revoked. It fails
-  closed (`src/bot-browser.js:349-354`).
+- ~~A second pair proof, so that removing either computer between the pair and the first heartbeat keeps the accounts~~ — **DONE**: the record is the proof, so an old row the owner removed in between still hands its accounts over (`finishReplacement`, `src/bot-browser.js`). Test: `tests/browser-account-heartbeat.test.js`.
+- ~~`agent_replaces:<id>` records never expire~~ — **DONE**: `pruneAgentRows` drops one whose computer never beats after a week, and a revoke drops it at once (`src/agent.js`). Tests: `tests/persistence-store.test.js`, `tests/agent-revoke-rows.test.js`.
+- ~~A persistent `finishReplacement` failure leaves the computer reading online while it gets no work~~ — **DONE**: the move runs before `touchAgent`, so a replacement that keeps failing reads as a computer gone quiet, which the health watch says (`src/routes-public.js`).
+- ~~A beat that retries after the move writes the "A local agent was replaced…" activity line twice~~ — **DONE**: the line is idempotent on the events list (`finishReplacement`). Test: "a beat that retries after the move says the replacement once, not twice".
+- ~~A crash between the revoke and the page finish of `finishReplacement` leaves the old row's requests `dispatched`~~ — **DONE**: the revoke and the record's removal are one transaction, and `expireBrowserTasks` settles a dispatched request from its tasks' own rows, so a result that already landed is never left waiting for a report that already happened.
+- ~~An owner PATCH that moves an account to the old id while the move runs lands on a row that is then revoked~~ — **DONE**: the move repoints device pins from the record before the rows retire, and a later beat re-points again; it failed closed either way.
 
 **Device and pages**
-- `blockedRequests` counts other tabs' proxy refusals (`agent/browser.mjs:479`, `:570`, `:595`).
-- `MAX_ELEMENTS = 60` can hide a login form from `signinPage` (`agent/browser.mjs:68`).
-- On the default profile, the `signinPage` host fallback accepts localhost, an IP or `.internal`
-  (`shared/bot-browser.js:291`).
-- `KEEPER` is not a reserved bot id. A one-line refusal in `runBrowserTask` is optional
-  (`agent/shared-browser.mjs:69`, `:639`).
+- ~~`blockedRequests` counts other tabs' proxy refusals~~ — **DONE** for the count that decides a task's failure:
+  `ownRefusal(refused, from, url)` matches the refusal's own host and only since this task started. Test:
+  `tests/page-read-guards.test.js`.
+- ~~`MAX_ELEMENTS = 60` can hide a login form from `signinPage`~~ — **DONE**: the snapshot still reports a password field
+  past the cap, so a login form far down a long page is never invisible to the wall check. Test:
+  `tests/page-read-guards.test.js`.
+- ~~The `signinPage` host fallback accepts localhost, an IP or `.internal`~~ — **DONE**: an account's *site* may
+  not be a loopback, LAN, single-label or `.local`/`.internal` name (`localHost`), so a keeper is never asked to sign in
+  to one. A page read still reports its own host, which the device tests rely on. Test: `tests/device-guards.test.js`.
+- ~~`KEEPER` is not a reserved bot id~~ — **DONE**: `runBrowserTask` refuses a task whose bot id is `KEEPER`.
+  Test: `tests/device-guards.test.js`.
 - `savedAt` is stamped after a failed save, so the retry comes 10 minutes later instead of 1
-  (`agent/shared-browser.mjs:569`, `:575`).
+  (`agent/shared-browser.mjs:569`, `:575`). — **CLOSED**: `saveJar` stamps on success only, so a failed save is retried by the next one-minute pass (`agent/shared-browser.mjs` sweep). Test: "a jar save that fails is retried a minute later, not ten" (`tests/shared-browser-keepers.test.js`).
 - The `scrub` account argument is dead (`agent/shared-browser.mjs:616`). The unused `current` and `jars` on the host
-  are test seams (`agent/browser-host.mjs`).
-- The conflict sentence says "another bot's tab" for one bot on two accounts (`agent/shared-browser.mjs:335`).
+  are test seams (`agent/browser-host.mjs`). — **CLOSED for scrub**: `browser-host.mjs` passes the task's account to it on the plain-read hand-back, so a result is scrubbed by the right tab's typed memory; the unused `current`/`jars` on the host stay as test seams.
+- The conflict sentence says "another bot's tab" for one bot on two accounts (`agent/shared-browser.mjs:335`). — **CLOSED**: it now names the same-bot/other-account case. Test: "the owner holds one of a bot's two account tabs at a time" (`tests/shared-browser-accounts.test.js`).
 
 **Jars and the lock**
 - Jars:
-  - there is no folder fsync after a jar or config rename (`agent/account-jars.mjs:61-75`, `agent/agent.mjs:79-100`);
-  - `retain` leaves a stray `<id>.jar.tmp` for kept ids;
-  - `chmodSync(dir)` follows a symlinked folder (`agent/account-jars.mjs:64`);
-  - the failed-rename path of `rekeyJars` is untested (`agent/account-jars.mjs:123-135`).
-- Lock staleness on pid reuse, a server-started `run` refused while the previous one drains (about 60 s), and the
-  judge-then-unlink window, all in `agent/agent-lock.mjs`.
+  - ~~there is no folder fsync after a jar rename~~ — **DONE**: `syncFolder` after every commit;
+  - ~~`retain` leaves a stray `<id>.jar.tmp` for kept ids~~ — **DONE**: every staging file goes, kept or not;
+  - ~~`chmodSync(dir)` follows a symlinked folder~~ — **DONE**: `privateFolder` refuses a symlink;
+  - the failed-rename path of `rekeyJars` is untested (`agent/account-jars.mjs`). — **CLOSED**: "a re-key whose rename fails halfway keeps what it finished and what it did not, and a retry completes it" (`tests/account-jars.test.js`).
+  - Tests: `tests/jar-integrity.test.js`.
+- ~~Lock staleness on pid reuse, and the judge-then-unlink window~~ — **DONE**: four cases in `tests/lock-race.test.js`,
+  including a replacement made between the judge and the unlink. — **CLOSED for the last case**: a server-started `run` refused while the previous one drains, and going once it has, is pinned (`tests/lock-race.test.js`), including that `run`'s `required: false` softens an unwritable folder but never a live holder.
 
 **Server and routes**
-- The stale `agent_accounts:` and `agent_features:<oldId>` rows survive a revoke (`src/agent.js:545`).
+- ~~The stale `agent_accounts:` and `agent_features:<oldId>` rows survive a revoke~~ — **DONE**: `revokeAgent` drops
+  both, so a later computer cannot read another one's sign-in state or inherit a stale feature list. Test:
+  `tests/agent-revoke-rows.test.js`.
 - The route's existence checks run before `c.store.update`. This fails closed (`src/routes-browser-accounts.js`).
-- The route has no tests of its own for a 404, the limit, a duplicate or `storage: 'profile'`. The pure tests cover
-  each (`tests/browser-accounts.test.js:14-60`).
+- ~~The route has no tests of its own for a 404, the limit or a duplicate~~ — **DONE** for the 404, the unpaired computer,
+  the duplicate, the cap and both member refusals (`tests/browser-account-routes.test.js`). `storage: 'profile'` is still
+  pure-tested only.
 - An account with no `deviceId` would fall back to the bot's pin. This cannot be reached
   (`shared/browser-accounts.js:106`).
-- The `ACCOUNT_NOT_PINNED` wording is used for a computer that lacks the permission (`src/bot-browser.js:50`).
-- "This bot's browser account changed. Approve again." is not in Phase 2's sentence list (`src/bot-browser.js:121`).
-- The live view's refusal hand-builds `hub.view`'s shape, and unadopted spaces are kept (`src/routes-live.js:90`).
-- The live hub is not told on a revoke, so it is at most about 45 s stale (`src/routes-account.js:145`).
+- ~~The `ACCOUNT_NOT_PINNED` wording is used for a computer that lacks the permission~~ — **DONE**: `accountNotPinned` says "has not been granted browser access. Grant it in Settings → Local agents." when the computer is paired, alive and reporting features, and keeps the re-pair sentence for one that is actually gone. Test: the renamed "a revoked one says not available, one without the grant says what to grant" (`tests/browser-account-dispatch.test.js`).
+- ~~"This bot's browser account changed. Approve again." is not in Phase 2's sentence list~~ — **DONE**: it is in the plan's sentence table, as is the new grant sentence (`docs/superpowers/plans/2026-11-27-phase-2-browser-accounts.md`).
+- ~~The live view's refusal hand-builds `hub.view`'s shape, and unadopted spaces are kept~~ — **DONE**: `hub.refused` answers in the view's own shape and registers no viewer (`src/browser-live.js`). Test: "a refusal is answered in the view's own shape, and registers no viewer".
+- ~~The live hub is not told on a revoke, so it is at most about 45 s stale~~ — **DONE**: `revokeAgentFinishingPages` (the admin route and a re-pair) drops the computer's spaces and last-poller marks at once, and the account clear drops them before the rows go (`src/bot-browser.js`, `src/routes-account.js`). Tests: "revoking tells the live hub at once".
 - An unheld, unpinned bot's view follows the last poller. This is Phase 2 Call 13, by design
   (`src/routes-live.js:62-67`).
 
 **UI**
-- `pairedChoices` offers computers that lack `browser-accounts-v1` (`shared/ui-admin.js:191`).
+- ~~`pairedChoices` offers computers that lack `browser-accounts-v1`~~ — **DONE**: `accountComputers`
+  (`shared/ui-profile-model.js`) filters by the feature. Test: `tests/goal-needs-you.test.js`.
 - Cosmetics on the accounts page (`shared/ui-admin.js:191-215`, `:731`, `:915`):
-  - run the two fetches with `Promise.all`;
-  - "No computer" repeats;
-  - a textarea name;
-  - "is removed".
+  - ~~run the two fetches with `Promise.all`~~ — **DONE** (`account-move` reads accounts and agents together);
+  - ~~"No computer" repeats~~ — **DONE**: the row shows the site, the computer when there is one, and the note alone when there is not;
+  - a textarea name (left as they are: the input is a `textInput`; not a defect);
+  - ~~"is removed"~~ — **DONE**: the delete confirm says "Its saved sign-in is removed from its computer."
 
 **Tests**
-- `serverIn` should pass `LOCAL_AGENT: '0'`. Without the npm preload the spawned server runs its own agent and can
-  wipe the test's jar (`tests/agent-accounts-e2e.test.js:49`).
-- Wall-clock sleeps (a 1500 ms race) in `tests/shared-browser-accounts.test.js`.
-- A misnamed test in `tests/browser-account-dispatch.test.js`.
-- The wrong-proof test passed before the feature existed (`tests/browser-account-heartbeat.test.js`).
+- ~~`serverIn` should pass `LOCAL_AGENT: '0'`~~ — **DONE.**
+- ~~Wall-clock sleeps (a 1500 ms race)~~ — **DONE**: both waits are real events (`until`), so the suite does not
+depend on how fast the machine is.
+- ~~A misnamed test in `tests/browser-account-dispatch.test.js`~~ — **DONE**: the two computer-level cases now say "the wrong computer is never the fallback".
+- ~~The wrong-proof test passed before the feature existed~~ — **DONE**: a proof against a revoked computer is refused (`replaced: false`, no move), and the heartbeat suite pins the taken-proof cases too.
 
 **Phase 1b**
 - The parked 1b minors, left as they are:
@@ -1234,22 +1242,26 @@ These come from Phase 3's final whole-branch review and its per-task reviews. Th
 - two weak tests;
 - the doc wording.
 
-The review of the Phase 3 PR then fixed:
+The review of the Phase 3 follow-up PR (#19) also fixed:
 - a card follows its account, not its bot (`signinBotFor` in `shared/asks.js`): Take control opens the tab of a bot
-  that still signs in as the account, and a card whose bot was moved or deleted stays open while another bot on the
-  account can answer it;
+  that still signs in as the account, so a card whose bot was moved to another account is answered too;
 - the wall is decided by the host showing the form, never by its `next` or `continue` address (`accountWall`);
-- a beat that reports a sign-out late makes no second card after the wall's card was answered (`since` from
+- a beat that reports a sign-out late makes no second card after a wall's card was answered (`since` from
   `recordAccountReports`, used by `signinFromKeeper`), while a sign-out after a card the owner signed in from still
   makes a new card (the newest card decides).
 
 One edge is left on purpose: when no bot signs in as the account any more, Take control says so and the owner taps
 Not now (or the card lapses after 24 hours).
 
-The items below are still open. Line numbers are from Phase 3's tree, so grep before you fix.
+Every item that was open here at handoff is now closed. Line numbers are from
+Phase 3's tree, so grep before you trust them.
 
-**Do first (a real gap in Phase 3's promise)**
-- **A sign-in card made in quiet hours never buzzes, and later walls reuse it silently.**
+**Do first (a real gap in Phase 3's promise) — DONE**
+- **A sign-in card made in quiet hours never buzzed, and later walls reuse it silently.** *Fixed:* `notifySignin` makes
+  no attempt inside the window, and the hourly ask sweep (`expirePendingAsks`) pushes each still-open card made in those
+  hours once, quietly, after the window ends, stamping `latePushAt` so it never repeats. Both read `QUIET_HOURS` from
+  the same place. Test: `tests/signin-quiet-push.test.js`. AGENTS.md and `docs/DEPLOYMENT.md` updated.
+  The original wording, kept for history:
   - Where: `src/push.js` (`deliver` returns `'quiet'`), `notifySignin` in `src/ask-cards.js`, and the reuse path in
     `holdForSignin` in `src/signin-wait.js`.
   - What happens: keepers look every 30 minutes, so an overnight sign-out is found during `QUIET_HOURS`. Its one push
@@ -1266,42 +1278,52 @@ The items below are still open. Line numbers are from Phase 3's tree, so grep be
     again (no second push).
 
 **Optional**
-- **A visible password field on the account's own site reads as the wall.** An example is a signed-in bot that clicks
-  into a change-password form (`accountWall` in `shared/browser-accounts.js`).
-  - It fails safe: two holds, then the bot gets the page.
-  - The `clicked` flag could also gate this branch, for an end page that is not a sign-in path.
+- **The card of a deleted bot strands another bot's run — DONE.** *Fixed:* a card belongs to its account. When the bot
+  that made it is gone, `openSigninAsk` hands it to another bot that signs in as the account (`signinBotFor`), and
+  `releaseSignin` records the bot that answered it, so the card keeps a name that exists. A card nobody can take over
+  is dropped and `signin_pending` cleaned up. Tests: `tests/signin-card-owner.test.js`, and the end-to-end case in
+  `tests/signin-release.test.js`.
+  The original wording, kept for history:
+  - What happens: bot A makes the card and bot B, on the same account, parks on it. Then A is deleted. `openSigninAsk`
+    (`shared/asks.js`) drops a pending card whose bot is gone, so B's hand back answers nothing, and B waits 24 hours.
+  - Fix: re-home the card to another bot that signs in as the account (`ask.botId = that bot`), and drop it only when
+    there is none. Add one test.
+- **A visible password field on the account's own site reads as the wall — DONE.** *Fixed:* `signinPage` no longer
+  treats any password field as a wall. A field on an account, settings or change-password path is the account's own
+  form, `accountWall` only falls back to a field on the page that was *asked for* (so a two-step login is still found),
+  and a caller that knows the page is signed in can say so. Test: `tests/account-wall.test.js`.
 
-- **An account whose site is the parent of the IdP host reads signed in after a clicked wall.**
-  - What happens: a signed-out account typed as `google.com` (or `live.com`, `apple.com`) runs a step task that lands
-    on `accounts.google.com`. The `clicked` gate in `accountWall` passes, then `noteResult` in
-    `agent/shared-browser.mjs` falls through to `onSite` and records `signed-in`. It heals at the keeper's next look
-    (30 minutes), and it contradicts `docs/AGENT-PROTOCOL.md` ("the account's state is left as it was").
-  - Fix: in `noteResult`, return with no finding when `clicked && isSigninHost(finalHost)`, before the `onSite` branch.
-    Add a keeper test with site `google.com`.
-- **A run whose resume write fails stays `awaiting_ask` forever.** `carryOn` in `src/ask-runs.js` now logs the
-  failure, but `lapseOrphans` and `expireAsks` only look at pending asks, and `markInterrupted` skips `awaiting_ask`.
-  Fix: give such a run the orphan treatment, or retry it on the next ask sweep.
-- **The decline path skips a round's bookkeeping.** A sibling page that returns while the run is `awaiting_ask` is
-  consumed by `resumeBrowserRun`. On Not now, `resumeAfterAsks` takes its `start` branch (`src/coordination.js`) and
-  skips the `browserDepth` increment and the `failStreak` count. The cost is bounded: one undercount per declined card,
-  and an account is declined at most once per run.
-- **Test gaps from the fix wave:**
-  - the smoke does not assert that closing the Computer view after a hand back with `resumed: 0` says nothing;
-  - the per-account decline scope (`|| a.accountId` in `src/coordination.js`) is pinned only by the end-to-end test
-    in `tests/signin-release.test.js`.
+- **An account whose site is the parent of the IdP host reads signed in after a clicked wall — DONE.** *Fixed:*
+  `noteResult` in `agent/shared-browser.mjs` returns with no finding when a click or a type led to an identity provider,
+  before the `onSite` branch, so the state is left as it was. Tests: `tests/account-wall.test.js`, and the device case
+  in `tests/shared-browser-accounts.test.js`.
+- ~~**A run whose resume write fails stays `awaiting_ask` forever.**~~ — **DONE**: `orphanedRuns` (`shared/asks.js`) finds runs parked with nothing left holding them, and the hourly ask sweep retries them (`expirePendingAsks`), so a failed resume is a delay. Tests: `tests/ask-orphan-runs.test.js`.
+- ~~**The decline path skips a round's bookkeeping**~~ — **DONE**: `resumeAfterAsks`'s `start` branch counts the round
+  (but not a failure: a decline is the owner's answer, not a page that went wrong). Test: the `#33` case in
+  `tests/signin-release.test.js`.
+- ~~**A keeper card can follow seconds after Not now.**~~ — **DONE**: answering Not now stamps the account's own report signed-out (`markAccountSignedOut`, `src/agent.js`, called from `answerSigninFlow`), so the beat that still carries the older finding is not a fresh fall and echoes no card. A real sign-in then a later fall is still said. Test: "a Not now stamps the account signed out, so the next beat is not a fresh fall" (`tests/browser-account-heartbeat.test.js`).
+- ~~**Test gaps from the fix wave:**~~ — **DONE**:
+  - the hand back with `resumed: 0` says nothing beyond the plain one (`signin_hand_back_without_a_sign_in_keeps_the_old_toast`, `tests/usability_smoke.py`);
+  - the per-account decline scope (`|| a.accountId` in `src/coordination.js`) has its own unit pin (`tests/signin-decline-scope.test.js`).
 
 **Left as they are (low value; fix only if you are in the file)**
-- A run-less 1:1 chat with two pages, one of them held, takes two turns and sees page 1 twice.
-- An unguarded `JSON.parse` in `declineRestoredSignin` (`src/backup.js`). It matches `interruptRestoredRun`.
-- A `team-` chat key with unusual characters loses its push route. Group ids are server-made.
+- ~~A run-less 1:1 chat with two pages sees page 1 twice~~ — **DONE**: `capturedAll` excludes the request whose result
+  has just arrived, so its page reaches the turn once. Test: `tests/leftover-page-twice.test.js`.
+- ~~An unguarded `JSON.parse` in `declineRestoredSignin`~~ — **DONE**: it parses defensively and replaces a doc it cannot
+  read. Test: `tests/leftover-backup-parse.test.js`.
+- ~~A `team-` chat key with unusual characters loses its push route. Group ids are server-made.~~ — **DONE**: `signinRoute` encodes the key (`tests/leftover-push-route.test.js`).
 - Weak spots in the tests:
-  - a vacuous `sent.length` assertion in the "cannot be posted" test (`tests/browser-account-heartbeat.test.js`);
-  - the keeper's restore case is simulated with `kvSet`, not `importBackup`;
-  - no test that forget or close clears the device's typed-secret memory;
-  - there is no failed re-dispatch test for a released sign-in hold.
-- `BROWSER_STATUS.signin` is unreachable in chat (a harmless label).
-- The `AGENT_API` patch in the usability smoke is fragile.
-- The account delete route makes two non-atomic writes (`src/routes-browser-accounts.js`). It fails closed.
+  - ~~a vacuous `sent.length` assertion in the "cannot be posted" test~~ — **DONE**: it now proves the notifier was called and threw (the logged line and the made card), not only that nothing arrived (`tests/browser-account-heartbeat.test.js`);
+  - ~~the keeper's restore case is simulated with `kvSet`, not `importBackup`~~ — **DONE**: the backup case goes through `importBackup` with a stale report in place (`tests/browser-account-heartbeat.test.js`), and the keeper-restore case is now a real export-and-restore too: `recordAccountReports` answers no fall for a first finding after a restore, and still answers one for a real fall;
+  - ~~no test that forget or close clears the device's typed-secret memory~~ — **DONE**: forget keeps nothing typed, and the server letting an account go (and close) clears its typed memory (`tests/shared-browser-accounts.test.js`);
+  - ~~there is no failed re-dispatch test for a released sign-in hold~~ — **DONE**: `#42` pins that a failed re-dispatch is logged and the other waiters still go on (`tests/signin-release.test.js`).
+- `BROWSER_STATUS.signin` is unreachable in chat (a harmless label). — **CLOSED**: a held page now says "Waiting for you to sign in" where it waits (the held-page line of `6ec36123`).
+- ~~The `AGENT_API` patch in the usability smoke is fragile~~ — **CLOSED**: the patch is one stable wrapper whose
+  `forget` forwards to the transport the app installs (a sign-out inside the smoke now really drops the tagged
+  answers), and a call before the transport installs itself names the path instead of failing as a bare
+  `TypeError`; the `/api/state` overlay in the sign-in scenario forwards members too (`VIA_FETCH`,
+  `tests/usability_smoke.py`).
+- ~~The account delete route makes two non-atomic writes~~ — **DONE**: one atomic delete (`6ec36123`).
 
 **Owner check:** Phase 3's manual phone check (§7 item 2) is still to do.
 

@@ -9,13 +9,14 @@
  * Atlas") and opens the hops, the cards that wait on the owner, and a failure that
  * ended a run. What a bot read, which connector it used, and the lines a page or
  * connector call left on the way are stored but not shown (tests/clean-feed.test.js). */
-import {handoffs, hopLine, progressPill} from './ui-company.js?v=c985d30feb';
-import {isRunNote, runBelongsToChat} from './ui-model.js?v=c985d30feb';
-import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=c985d30feb';
-import {setupCardOf, setupDone} from './setup.js?v=c985d30feb';
-import {requestOfMessage} from './bot-browser.js?v=c985d30feb';
-import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=c985d30feb';
-import {esc, icon} from './ui-kit.js?v=c985d30feb';
+import {handoffs, hopLine, progressPill} from './ui-company.js?v=321da3853a';
+import {isRunNote, runBelongsToChat} from './ui-model.js?v=321da3853a';
+import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=321da3853a';
+import {setupCardOf, setupDone} from './setup.js?v=321da3853a';
+import {requestOfMessage} from './bot-browser.js?v=321da3853a';
+import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=321da3853a';
+import {esc, icon} from './ui-kit.js?v=321da3853a';
+import {inWords} from './ui-goal.js?v=321da3853a';
 
 const isActive = status => status === 'queued' || status === 'running';
 const isAwaiting = status => String(status || '').startsWith('awaiting');
@@ -42,8 +43,9 @@ function quiet(m, run, state) {
   if (m.role !== 'system') return false;
   // An ask is a card only while it waits; once answered (or gone) it leaves the chat, and the work goes on.
   if (m.kind === 'ask') return (state?.asks || []).find(a => a.id === m.askId)?.status !== 'pending';
-  // A page request is only a card while it waits on a person; a bot-to-bot message lives behind the run's line.
-  if (m.kind === 'browser') return requestOfMessage(state, m.id)?.status !== 'pending';
+  // A page request is a card while it waits on a person: for their Allow, or for the account's sign-in (a held page shows
+  // its own `signin` label and says why it is waiting). A bot-to-bot message lives behind the run's line.
+  if (m.kind === 'browser') return !['pending', 'signin'].includes(requestOfMessage(state, m.id)?.status);
   if (m.kind === 'browser-result' || m.kind === 'peer') return true;
   // A send held for Undo, and what became of it, are the owner's to see; every other connector line is not.
   if (m.kind === 'connector' || m.kind === 'connector-error') return !(m.undoUntil || m.activityId || String(m.id).startsWith('send-'));
@@ -122,6 +124,8 @@ export function feed({items = [], state, key, now = Date.now()}) {
       if (m.kind === 'guard') return out.push({kind: 'guard', message: m, open: m.id === lastGuard && Boolean(state?.guard?.paused)});
       // What a memory pass learned from a correction, with its Undo (server-written only: shared/chats.js).
       if (m.kind === 'learned') return out.push({kind: 'learned', message: m});
+      // A lead's proposed change to the team: the diff card, with Apply, Edit and Decline (spec §10.2, §13.1).
+      if (m.kind === 'blueprint') return out.push({kind: 'blueprint', message: m, card: m.card || null});
       if (!isRunNote(m)) return out.push({kind: 'note', message: m, run: null});
       if (run?.status === 'completed' && m.id === `${run.id}-completed`) return;
       return out.push({kind: 'note', message: m, run: run && lastNote.get(run.id) === m.id ? run : null});
@@ -144,7 +148,48 @@ export function feed({items = [], state, key, now = Date.now()}) {
   }
   const paused = runs.filter(run => run.status === 'awaiting_limit').at(-1);
   if (paused) out.push({kind: 'limit', run: paused});
-  return out;
+  // A goal's outbox card and its timer lines sit in the group chat, in time order (spec §13.1). They are not messages, so
+  // they are merged by their own time rather than appended: a countdown that was made an hour ago belongs an hour ago.
+  return mergeGoalWork(out, state, key, now);
+}
+
+/** A goal's own feed lines for one chat: its batch card for the drafts waiting, and a line per waiting timer. Only the
+ * goal's group chat shows them, and only while the group has a goal. */
+export function goalEntries(state, key, now = Date.now()) {
+  const group = (state?.groups || []).find(g => `team-${g.id}` === key) || null;
+  const goal = group ? (state?.goals || []).find(g => g.groupId === group.id && g.status !== 'archived') || null : null;
+  if (!goal) return [];
+  const items = (state.outboxItems || []).filter(i => i.goalId === goal.id);
+  const drafts = items.filter(i => ['draft', 'approved', 'scheduled'].includes(i.status));
+  const entries = [];
+  if (drafts.length) {
+    const lanes = [...new Set(drafts.map(i => i.lane).filter(Boolean))];
+    entries.push({
+      kind: 'outbox', at: drafts[0].createdAt || new Date(now).toISOString(), goalId: goal.id,
+      title: `${drafts.length} draft${drafts.length === 1 ? '' : 's'} for ${lanes.join(', ') || 'this goal'}`,
+      items: drafts.map(i => ({id: i.id, title: i.title || 'An action'})),
+    });
+  }
+  for (const t of state.tasks || []) {
+    if (t.kind !== 'timer' || t.payload?.goalId !== goal.id || !['queued', 'paused'].includes(t.status)) continue;
+    entries.push({kind: 'timer', at: t.createdAt || t.runAt || new Date(now).toISOString(), timer: {id: t.id, label: t.payload?.timer?.label || 'A timer', countdown: inWords(Number(t.payload?.timer?.at), now), account: ''}});
+  }
+  return entries;
+}
+
+/** Merge a goal's own lines into a feed in time order, so a card does not jump to the bottom of a long chat. */
+function mergeGoalWork(entries, state, key, now) {
+  const extra = goalEntries(state, key, now);
+  if (!extra.length) return entries;
+  const at = entry => Date.parse(entry?.at || entry?.message?.at || '') || 0;
+  const merged = [];
+  let i = 0;
+  for (const entry of extra) {
+    while (i < entries.length && at(entries[i]) <= at(entry)) merged.push(entries[i++]);
+    merged.push(entry);
+  }
+  while (i < entries.length) merged.push(entries[i++]);
+  return merged;
 }
 
 /** The files on a message: a thumbnail for each image, a chip for each text

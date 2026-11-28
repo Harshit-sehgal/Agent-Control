@@ -15,6 +15,7 @@
  * Pure and browser-safe, like the other shared modules.
  */
 import {cleanText} from './core.js';
+import {botSettings} from './bot-settings.js';
 import {controlFence} from './reply-blocks.js';
 import {decide, createAsk, declinedNeed, outsideRead} from './asks.js';
 import {BACKSTOP, pagesCap, roundsCap} from './limits.js';
@@ -58,8 +59,15 @@ export function slugOf(name) {
 
 /** An id no other connector has. `google` belongs to Google alone. */
 export function newConnectorId(state, name, kind = 'mcp') {
-  if (kind === 'google') return GOOGLE_ID;
   const taken = new Set((state.connectors || []).map(c => c.id));
+  // Several connections per app (spec §5.4). The first Google connection keeps the old id `google`, so an older grant and
+  // its calls keep working; each later one gets `google-2`, `google-3` and so on.
+  if (kind === 'google') {
+    if (!taken.has(GOOGLE_ID)) return GOOGLE_ID;
+    let n = 2;
+    while (taken.has(`${GOOGLE_ID}-${n}`)) n += 1;
+    return `${GOOGLE_ID}-${n}`.slice(0, 40);
+  }
   const base = slugOf(name);
   let id = RESERVED_IDS.includes(base) ? `${base}-2` : base, n = 2;
   while (taken.has(id) || RESERVED_IDS.includes(id)) id = `${base}-${n++}`.slice(0, 40);
@@ -175,10 +183,23 @@ export function describeCall(connector, tool, args = {}) {
 /** The connectors a bot may be told about: ready ones first, with their tools by name, description and argument
  * names (`*` marks a required one); then any that are not ready, with their status and no tools, so the bot can
  * propose a reconnect card. No secret, no vault id, bounded in size so the envelope stays small. */
-export function envelopeConnectors(state) {
+/** The connectors one bot may use: those its owner-only `connections` pin names, or all of them when it has no pin. An
+ * empty pin means none (spec §5.4). The connection comes from the bot record, never from a model's block. */
+export function connectorsForBot(state, bot) {
+  const all = Array.isArray(state?.connectors) ? state.connectors : [];
+  const pin = botSettings(bot).connections;
+  if (pin === null || pin === undefined) return all;
+  return all.filter(c => pin.includes(c.id));
+}
+
+/** Whether this bot may use this connector. A block naming one it is not pinned to is refused, never run. */
+export const mayUseConnector = (state, bot, connector) => Boolean(connector) && connectorsForBot(state, bot).some(c => c.id === connector.id);
+
+export function envelopeConnectors(state, bot = null) {
   const out = [];
   let size = 0;
-  const all = Array.isArray(state?.connectors) ? state.connectors : [], ready = c => (c.status || 'ready') === 'ready';
+  // Only the connections this bot may use: a pin narrows the list, and the model is never told about one it cannot use.
+  const all = bot ? connectorsForBot(state, bot) : (Array.isArray(state?.connectors) ? state.connectors : []), ready = c => (c.status || 'ready') === 'ready';
   for (const c of [...all.filter(ready), ...all.filter(c => !ready(c))]) {
     const entry = !ready(c)
       ? {id: c.id, name: c.name, status: cleanText(c.status, 30), how: `Not usable now${c.statusMessage ? ` (${cleanText(c.statusMessage, 120)})` : ''}. Propose the setup block {"action":"reconnect","connector":"${cleanText(c.name || c.id, 60)}"} so the owner can fix it with one tap.`}
@@ -218,13 +239,16 @@ export function recordConnectorCalls(state, {bot, run, chatKey, output, unattend
     const {use, tool, args} = item.call;
     const connector = findConnector(state, use);
     if (!connector) { say(`${bot.name} asked for a connector called "${cleanText(use, 60)}", but there is no connector called "${cleanText(use, 60)}".`); continue; }
+    // A connection this bot is not pinned to is refused, never run: the connection comes from the bot's record, never
+    // from a block a model wrote (spec §3.1, §5.4).
+    if (!mayUseConnector(state, bot, connector)) { say(`${bot.name} is not set to use ${connector.name}. Set it on ${bot.name}'s profile → Edit, then ask again.`); continue; }
     if ((connector.status || 'ready') !== 'ready') { say(`${connector.name} is not ready${connector.statusMessage ? `: ${connector.statusMessage}` : ''} Fix it in Settings → Connectors, then ask again.`); continue; }
     const needs = connectorNeeds(connector, tool, args);
     if (!needs) { say(`${bot.name} asked ${connector.name} for "${tool}", but ${connector.name} has no tool called "${tool}".`); continue; }
     // A tool the owner declined in this task stays declined; the connector's other tools go on as usual.
     if (declinedNeed(declined, needs)) { say(`${bot.name} asked to ${needs[0].detail}, but you declined that in this task, so it was not asked again.`); continue; }
     const tainted = guarded || outsideRead(state, {runId: run.id, botId: bot.id, outsideInput: run.outsideInput === true});
-    const decision = decide(state, bot, needs, {readPrivate: guarded && !readFrom.has(connector.id), outside: run.outsideInput === true, tainted});
+    const decision = decide(state, bot, needs, {goalId: run.goalId || null, readPrivate: guarded && !readFrom.has(connector.id), outside: run.outsideInput === true, tainted});
     if (decision.verdict === 'deny') { say(`${bot.name} asked to ${needs[0].detail}. ${decision.message}`); continue; }
     const call = {id: makeId(), connectorId: connector.id, identity: connectorIdentity(connector), connectorName: connector.name, tool, args, write: actionOf(connector, tool).write, botId: bot.id, botName: bot.name, status: 'go', chatKey};
     if (decision.verdict === 'ask') {

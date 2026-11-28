@@ -63,3 +63,47 @@ test('the envelope each bot gets carries that budget', async t => {
   assert.ok(envelope.budget.steps.of >= 1);
   assert.equal(envelope.budget.pagesPerReply, BACKSTOP.pages);
 });
+
+test('the limits route is an admin\'s, refuses a value past its maximum or an unknown name', async t => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const {Readable} = await import('node:stream');
+  const {createApp} = await import('../src/app.js');
+  const {SqliteStore} = await import('../src/sqlite-store.js');
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'limits-route-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const store = await new SqliteStore(path.join(dir, 'state.db'), path.join(dir, 'state.json')).init();
+  await store.update(s => { s.groups = [{id: 'home', name: 'Home', description: '', bots: []}]; });
+  const roles = {owner: 'owner', admin: 'admin', member: 'member'};
+  const app = createApp({store, auth: {session: cookie => (roles[cookie] ? {email: `${cookie}@x.test`, role: roles[cookie], workspaceId: 'default'} : null)}, workspaces: {get: () => store, holding: () => store}, push: {}, version: 't'});
+  const send = async (body, cookie = 'admin') => {
+    const text = JSON.stringify(body);
+    const req = Object.assign(Readable.from([Buffer.from(text)]), {method: 'POST', url: '/api/limits', headers: {host: '127.0.0.1:4173', origin: 'http://127.0.0.1:4173', cookie: `agent_session=${cookie}`}, socket: {remoteAddress: '127.0.0.1'}});
+    const res = {status: null, body: null, writeHead(status) { this.status = status; return this; }, end(b) { this.body = b; }};
+    await app.handler(req, res);
+    return {status: res.status, body: res.body ? JSON.parse(res.body) : null};
+  };
+  // A member may not set the workspace's limits.
+  assert.equal((await send({pages: 3}, 'member')).status, 403);
+  // A value past its maximum is refused by name, not stored as given: the backstop is not a value to round down to.
+  const over = await send({pages: 10_000});
+  assert.equal(over.status, 400);
+  assert.match(over.body.error, new RegExp(`Choose a whole number from 1 to ${BACKSTOP.pages}`));
+  assert.equal(limitsOf(store.read()).pages, null, 'nothing was stored');
+  // A value inside the range is kept.
+  const ok = await send({pages: BACKSTOP.pages, rounds: BACKSTOP.rounds});
+  assert.equal(ok.status, 200, ok.body?.error);
+  assert.equal(ok.body.pages, BACKSTOP.pages);
+  assert.equal(ok.body.rounds, BACKSTOP.rounds);
+  // A name that is not a limit is refused by name.
+  const bogus = await send({nonsense: 4});
+  assert.equal(bogus.status, 400);
+  assert.match(bogus.body.error, /no limit called "nonsense"/);
+  // Null clears a limit, and the store keeps it.
+  assert.equal((await send({pages: null})).body.pages, null);
+  assert.equal(limitsOf(store.read()).pages, null);
+  // The change is in the activity log, in words.
+  assert.ok(store.read().activity.some(e => /Bot limits changed/.test(e.text)));
+});

@@ -54,7 +54,7 @@ export function agentOnline(row, nowMs = Date.now()) {
 export const missingFeatureLine = name =>
   `This needs a newer app on your computer: it does not report ${name}. Update the app on your computer, then try again.`;
 
-const agentMay = (row, kind) => { try { const list = JSON.parse(row.permissions || '[]'); return Array.isArray(list) && list.includes(kind); } catch { return false; } };
+export const agentMay = (row, kind) => { try { const list = JSON.parse(row.permissions || '[]'); return Array.isArray(list) && list.includes(kind); } catch { return false; } };
 
 /** The list of device features a piece of work needs, read once and failing closed: nothing is none, a string is one
  * name, a list of names is itself, and anything else is a name no device reports, so the chooser refuses instead of ignoring it. */
@@ -299,7 +299,10 @@ export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotenc
   // the bot's own request — so the browser rules are enforced once, at the choke
   // point, instead of at whichever route happened to remember them.
   if (kind.startsWith('browser.')) {
-    const request = validateBrowserRequest(payload);
+    // `skill: true` is the server's own mark (an outbox skill run): it admits meaning-named steps (`by`), the read
+    // steps (`find`, `save`) and the `check`. A model's block is validated without it, so none of that is sayable
+    // from model text (spec §8.2, §11.4).
+    const request = validateBrowserRequest(payload, {trusted: payload?.skill === true});
     if (request.kind !== kind) fail(`A ${kind} task does not match the payload: it describes a ${request.kind}.`, 400);
     // `botId` picks the bot's own tab in the device's shared browser. It is only a label for
     // that tab, so it is bounded text or nothing.
@@ -309,6 +312,7 @@ export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotenc
     // means none: the device refuses every risky control.
     const cleared = (Array.isArray(approved) ? approved : []).filter(a => typeof a === 'string').slice(0, 8);
     payload = {url: request.url, steps: request.steps, ...(botId ? {botId} : {}), ...(cleared.length ? {approved: cleared} : {}),
+      ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {}),
       // Like `approved`, the account is an argument: only the bot-browser dispatch passes it, from the bot's record. The
       // computer is the one the task is queued for, so a task can never name a computer it is not on.
       ...(typeof account === 'string' && ACCOUNT_ID.test(account) ? {account, deviceId: agentId} : {})};
@@ -318,7 +322,7 @@ export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotenc
   const agent = store.get('SELECT * FROM agents WHERE id=?', agentId);
   if (!agent) fail('Agent not found.', 404);
   if (agent.revoked_at) fail('This agent has been revoked.', 409);
-  const granted = JSON.parse(agent.permissions || '[]');
+  const granted = (() => { try { return JSON.parse(agent.permissions || '[]'); } catch { return []; } })();
   // Always require the task kind's own permission, not only an explicitly
   // passed one: a caller that forgets `permission` must not be able to enqueue
   // work the agent was never granted.
@@ -506,6 +510,22 @@ export function recordAccountReports(store, agentId, reported) {
   store.kvSet(`agent_accounts:${agentId}`, JSON.stringify(next));
   return fell;
 }
+/** The owner chose Not now on a sign-in card: stamp the account's own report signed-out, because the wall the card
+ * was made about is now a fact the server knows. Without it a beat still carrying the older `signed-in` finding reads,
+ * a moment later, as a fresh fall — and the keeper posts a second card, with a second push, seconds after the owner
+ * answered the first. A real finding later replaces the stamp: a beat or a keeper that sees the account signed in
+ * writes that, and a fall after it makes its card as always. Does nothing when this computer never reported the
+ * account (no entry to stamp, and an unreported account is no fall anyway). */
+export function markAccountSignedOut(store, accountId) {
+  const account = (peek(store).browserAccounts || []).find(a => a.id === accountId);
+  if (!account?.deviceId || typeof store.kvSet !== 'function') return;
+  const list = readAccountReports(store, account.deviceId);
+  if (!list.some(r => r.id === accountId && r.state !== 'signed-out')) return;
+  store.kvSet(`agent_accounts:${account.deviceId}`, JSON.stringify(
+    list.map(r => r.id === accountId ? {...r, state: 'signed-out', checkedAt: now()} : r),
+  ));
+}
+
 export function readAccountReports(store, agentId) {
   try {
     const raw = typeof store.kvGet === 'function' ? store.kvGet(`agent_accounts:${agentId}`) : null;
@@ -526,7 +546,7 @@ export function listAgents(store, workspaceId) {
   const agents = store.all('SELECT * FROM agents WHERE workspace_id=? ORDER BY paired_at DESC', workspaceId);
   return agents.map(a => ({
     id: a.id, name: a.name, status: a.revoked_at ? 'revoked' : (a.last_seen_at && Date.parse(a.last_seen_at) > Date.now() - AGENT_ONLINE_MS ? 'online' : (a.last_seen_at ? 'stale' : 'paired')),
-    permissions: JSON.parse(a.permissions || '[]'), pairedAt: a.paired_at, lastSeenAt: a.last_seen_at,
+    permissions: (() => { try { return JSON.parse(a.permissions || '[]'); } catch { return []; } })(), pairedAt: a.paired_at, lastSeenAt: a.last_seen_at,
     // Whether `claude` and `codex` are signed in on that machine, as the device last said.
     cli: a.revoked_at ? null : readAgentCli(store, a.id),
     // The abilities its app reported on its last heartbeat (none for an older app).
@@ -552,6 +572,10 @@ export function revokeAgent(store, agentId) {
   const agent = store.get('SELECT * FROM agents WHERE id=?', agentId);
   if (!agent) fail('Agent not found.', 404);
   store.run('UPDATE agents SET revoked_at=?, status=? WHERE id=?', now(), 'revoked', agentId);
+  // What the revoked computer reported about its accounts, which features it said it has, and the re-pair it was
+  // waiting to finish all belong to a live pairing. Leaving them would let a later computer read another one's
+  // sign-in state, inherit a stale feature list, or take over accounts after the owner removed it.
+  store.run('DELETE FROM kv WHERE key IN (?,?,?)', `agent_accounts:${agentId}`, `agent_features:${agentId}`, replacesKey(agentId));
   // In-flight work must not complete for a revoked device.
   store.run("UPDATE agent_tasks SET status='failed', error='Agent was revoked before completion.', lease_until=NULL, updated_at=? WHERE agent_id=? AND status IN ('queued','running')", now(), agentId);
   // Drop its replay cache so a revoked agent's entry is not retained for the

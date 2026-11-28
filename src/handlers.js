@@ -10,6 +10,8 @@ import * as tasks from '../shared/tasks.js';
 import * as notifications from './notifications.js';
 import * as agent from './agent.js';
 import {queueGroupRun, runBotTask} from './coordination.js';
+import {fireTimer, runPlaybookStep} from './timers.js';
+import {runStandup, standupGoalOf} from './standup.js';
 
 /** Notifications enqueue themselves as queue tasks and reach a device through
  * the push subscriptions of the people they are for. Returns the `notify(event)`
@@ -60,7 +62,9 @@ export function taskHandlers({ws, push}) {
       // recording the completion used to queue a second run on recovery.
       await queueGroupRun(ws, {groupId: task.payload.groupId, message: task.payload.message, directBotId: task.payload.directBotId, taskId: task.id, unattended: true});
     },
-    'bot-task': async task => runBotTask(ws, task),
+    // A goal's stand-up is a schedule whose body is the stand-up: it writes its own facts and one status line, with no
+    // model turn when it is the stand-up itself (spec §9.2).
+    'bot-task': async task => (standupGoalOf(task) ? runStandup(ws, standupGoalOf(task)).then(() => ({standup: true})) : runBotTask(ws, task)),
     'agent-job': async task => {
       // Dispatch to a paired local agent: enqueue an agent task for each agent
       // that holds the required permission. The queue's idempotency and the
@@ -97,6 +101,10 @@ export function taskHandlers({ws, push}) {
       // only when there is a refusal to show.
       return refused.length ? {dispatchedTo, refused} : {dispatchedTo};
     },
+    // A timer fires with no model, and re-checks everything it relied on first (spec §8.1).
+    'timer': async task => fireTimer(ws, task),
+    // A playbook step runs in code; a role step hands its turn to a `bot-task` carrying the goal (spec §8.4).
+    'playbook': async task => runPlaybookStep(ws, task),
     'notification': async task => {
       // A push goes to a device, not to a stored webhook, and a failed one
       // raises no notification of its own: that would be pushed again.

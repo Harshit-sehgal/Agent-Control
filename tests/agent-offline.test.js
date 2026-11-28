@@ -35,15 +35,16 @@ async function harness(t, permissions) {
   return {store, agentId};
 }
 
-/** A run whose bot asked for a page, cleared to go without asking, parked on `awaiting_browser`. */
-async function parkedOnPage(store) {
+/** A run whose bot asked for a page, cleared to go without asking, parked on `awaiting_browser`. The run id is
+ * per test: the in-process run lock is keyed by id alone, so two tests sharing one id race each other. */
+async function parkedOnPage(store, runId = 'run-1') {
   await store.update(s => {
     wf.migrate(s); coordinationState(s);
     s.groups = [{id: 'lab', name: 'Lab', bots: [browserBot]}];
     s.grants = [{botId: 'web', action: 'browser.use', scope: 'https://example.com', choice: 'always', at: new Date().toISOString()}];
-    s.groupRuns.push(createRun({group: s.groups[0], message: 'Read it', makeId: () => 'run-1', chatKey: 'web'}));
+    s.groupRuns.push(createRun({group: s.groups[0], message: 'Read it', makeId: () => runId, chatKey: 'web'}));
   });
-  await runGroup(store, 'run-1', async () => block({url: 'https://example.com'}));
+  await runGroup(store, runId, async () => block({url: 'https://example.com'}));
 }
 
 test('a page is refused at dispatch when the only capable computer has been offline for days', async t => {
@@ -83,6 +84,71 @@ test('a page past its deadline is failed even when the computer is still beating
   await store.update(s => { s.browserRequests[0].notAfter = Date.now() - 1000; });
   assert.equal(await browser.expireBrowserTasks(store, {resumeBrowser: (s, req, opts) => resumeBrowserRun(s, req, {...opts, executor: async () => 'Done.'})}), 1);
   assert.match(store.read().chats.web.find(m => m.kind === 'browser-result').text, /did not open the page in time/);
+});
+
+test('a page whose task already ended — the crash between a revoke and its page finish — is settled from the task\'s own row', async t => {
+  const {store} = await harness(t, ['browser.capture']);
+  await parkedOnPage(store, 'run-ended');
+  const request = store.read().browserRequests[0];
+  // What a replacement leaves behind when the server dies between the revoke and the page finish: the task
+  // row is already terminal, the request still says dispatched, and no beat is coming to report it.
+  store.run("UPDATE agent_tasks SET status='failed', error='Agent was revoked before completion.', lease_until=NULL WHERE id=?", request.agentTaskIds[0]);
+  store.run('UPDATE agents SET last_seen_at=? WHERE id=?', ago(10 * 60000), store.get('SELECT agent_id FROM agent_tasks WHERE id=?', request.agentTaskIds[0]).agent_id);
+  assert.equal(await browser.expireBrowserTasks(store, {resumeBrowser: (s, req, opts) => resumeBrowserRun(s, req, {...opts, executor: async () => 'Carried on.'})}), 1);
+  const s = store.read();
+  assert.equal(s.browserRequests[0].status, 'failed', 'the request is settled, not left dispatched forever');
+  assert.match(s.chats.web.find(m => m.kind === 'browser-result').text, /revoked before completion/, 'the page is told the outcome its task row already held');
+  for (let i = 0; i < 40 && store.read().groupRuns[0].status !== 'completed'; i++) await sleep(20);
+  assert.equal(store.read().groupRuns[0].status, 'completed');
+});
+
+test('a page whose result was written but never handed over is settled with the result, not a failure', async t => {
+  const {store} = await harness(t, ['browser.capture']);
+  await parkedOnPage(store, 'run-written');
+  const request = store.read().browserRequests[0];
+  const result = {url: 'https://example.com/', finalUrl: 'https://example.com/', title: 'Example', text: 'Example Domain', excerpt: 'Example Domain', elementCount: 0, blockedRequests: 0, engine: 'browser'};
+  // The device reported, the row was written, and the process died before the request was told.
+  store.run('UPDATE agent_tasks SET status=\'done\', result=?, lease_until=NULL WHERE id=?', JSON.stringify(result), request.agentTaskIds[0]);
+  assert.equal(await browser.expireBrowserTasks(store, {resumeBrowser: (s, req, opts) => resumeBrowserRun(s, req, {...opts, executor: async () => 'Carried on with the page.'})}), 1);
+  const s = store.read();
+  assert.equal(s.browserRequests[0].status, 'done', 'the page that did finish is marked done');
+  assert.ok(s.browserRequests[0].result?.page, 'its result reaches the request');
+});
+
+test('a page with one task still live is never settled from another that already ended', async t => {
+  const {store} = await harness(t, ['browser.capture']);
+  await parkedOnPage(store, 'run-mixed');
+  const request = store.read().browserRequests[0];
+  const live = JSON.parse(JSON.stringify(request));
+  live.id = 'br-live';
+  await store.update(s => { s.browserRequests.push(live); });
+  // The first request's task ended; the second's is still running.
+  store.run("UPDATE agent_tasks SET status='failed', error='Agent was revoked before completion.', lease_until=NULL WHERE id=?", request.agentTaskIds[0]);
+  const settled = await browser.expireBrowserTasks(store, {resumeBrowser: (s, req, opts) => resumeBrowserRun(s, req, {...opts, executor: async () => 'Carried on.'})});
+  assert.equal(settled, 1);
+  const after = store.read();
+  assert.equal(after.browserRequests.find(r => r.id === request.id).status, 'failed');
+  assert.equal(after.browserRequests.find(r => r.id === 'br-live').status, 'dispatched', 'a page a device may still run waits for it');
+});
+
+test('a dispatched page with no task behind it is failed past the same deadline', async t => {
+  const {store} = await harness(t, ['browser.capture']);
+  await parkedOnPage(store, 'run-orphan');
+  // What a crash between the claim and the enqueue leaves: dispatched, no task ids, no report ever coming.
+  await store.update(s => {
+    const r = s.browserRequests[0];
+    r.agentTaskIds = [];
+    r.updatedAt = ago(15 * 60000);
+    r.notAfter = Date.now() - 1000;
+  });
+  assert.equal(await browser.expireBrowserTasks(store, {resumeBrowser: (s, req, opts) => resumeBrowserRun(s, req, {...opts, executor: async () => 'Carried on.'})}), 1);
+  assert.match(store.read().chats.web.find(m => m.kind === 'browser-result').text, /did not open the page in time/);
+  // Within its deadline the same shape is left alone: the enqueue may still land.
+  const fresh = JSON.parse(JSON.stringify(store.read().browserRequests.find(r => r.status === 'failed')));
+  fresh.id = 'br-fresh'; fresh.status = 'dispatched'; fresh.updatedAt = new Date().toISOString(); fresh.notAfter = Date.now() + 60000; fresh.agentTaskIds = [];
+  await store.update(s => { s.browserRequests.push(fresh); });
+  assert.equal(await browser.expireBrowserTasks(store), 0);
+  assert.equal(store.read().browserRequests.find(r => r.id === 'br-fresh').status, 'dispatched');
 });
 
 test('a model run fails early when the computer stops being seen mid-wait, not after the whole timeout', async t => {

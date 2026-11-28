@@ -41,8 +41,8 @@ const tagHash = value => crypto.createHash('sha1').update(value).digest('base64u
 
 /** Keys the browser snapshot may carry. An allowlist: a key added to the document later stays server-side until
  * someone decides the browser needs it. Triggers, held sends and the activity log are deliberately absent. */
-export const SNAPSHOT_KEYS = ['createdAt', 'ai', 'askBasics', 'asks', 'browserRequests', 'chats', 'connectors', 'events', 'grants',
-  'groupMessages', 'groupRuns', 'groups', 'guard', 'handsOff', 'limits', 'memory', 'runs', 'schedulesPaused', 'settings',
+export const SNAPSHOT_KEYS = ['createdAt', 'ai', 'askBasics', 'asks', 'browserRequests', 'chats', 'connectors', 'events', 'goals', 'grants',
+  'groupMessages', 'groupRuns', 'groups', 'guard', 'handsOff', 'limits', 'memory', 'outboxItems', 'runs', 'schedulesPaused', 'settings',
   'tasks', 'templates', 'usage', 'version', 'watches'];
 export function snapshotOf(doc) {
   const s = {};
@@ -66,6 +66,19 @@ export function workflowRoutes(router, {auth}) {
     s.groupRuns = Array.isArray(doc.groupRuns) ? doc.groupRuns.map(slimRun) : doc.groupRuns;
     // A watch without what it last saw: those page lines are the server's, for comparing, and could be long.
     if (Array.isArray(doc.watches)) s.watches = doc.watches.map(publicWatch);
+    // A goal's outbox is its own table, so it is read here rather than from the document: the newest few items per goal,
+    // never its records (spec §9.4: counts and the newest few only). An older database without the table reads none.
+    try {
+      const rows = c.store.all?.("SELECT * FROM outbox_items ORDER BY created_at DESC, rowid DESC LIMIT 200") || [];
+      s.outboxItems = rows.map(r => ({
+        id: r.id, goalId: r.goal_id, lane: r.lane, account: r.account, status: r.status,
+        fireAt: r.fire_at, updatedAt: r.updated_at, createdAt: r.created_at, sentAt: r.sent_at,
+        title: (() => { try { return JSON.parse(r.payload || '{}')?.title || ''; } catch { return ''; } })(),
+        ...(r.status === 'unknown' && r.error ? {unknownReason: r.error} : {}),
+        ...(r.status === 'failed' && r.error ? {error: r.error} : {}),
+        ...(r.result ? {result: (() => { try { return JSON.parse(r.result); } catch { return null; } })()} : {}),
+      }));
+    } catch { s.outboxItems = []; }
     const hasSavedDefault = s.ai?.providers?.some(provider => provider.id === s.ai.defaultProviderId);
     const model = live ? (s.ai?.defaultModel || (hasSavedDefault ? 'auto' : aiModel())) : null;
     const extra = {aiEnabled: live, aiModel: model, me: {email: me.email, role: me.role, hasPassword: auth.hasPassword?.(me.userId) ?? true}, workspaces: auth.listWorkspaces(me.userId).map(w => ({...w, current: w.id === me.workspaceId})), canCreateWorkspace: auth.roleOf(me.userId) === 'owner', retention: retentionSettings(s),

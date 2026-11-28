@@ -7,9 +7,33 @@
 import {briefingMessage} from '../shared/briefing.js';
 import {scheduleRunEnded} from '../shared/schedules.js';
 import {randomUUID} from 'node:crypto';
+import {blueprintLine} from '../shared/blueprints.js';
 import {createRun,createEnvelope,declinedOf,runNote,planHandoffs,handoffTargets,instructLead,wakeBots,assessTask,summonableGuests,mayHandoff,chatKeyFor,chatIsBusy,rosterFor,previousFor,enlist,promisesAction,PROMISE_NOTE,MAX_HANDOFFS,INTERRUPT_STATUSES as INTERRUPT} from '../shared/coordination.js';
 import {isThread,noteMember} from '../shared/threads.js';
 import {isLead,companyBots} from '../shared/company.js';
+import {usageOfGoal} from './usage.js';
+import {itemsOf as outboxItemsOf} from './outbox.js';
+
+/** The envelope's goal fields (spec §4.3): the record, the day's usage and the counts the card and the stand-up read.
+ * The numbers are code-computed, and only the stable half reaches the cached head. `items` is the goal's outbox
+ * rows read from their table — they never live in the state document, so counting the mirror would say "0 drafts"
+ * for ever and the lead would never be told the owner has sends waiting. */
+function goalEnvelope(state, goalId, items = null) {
+  const goal = (state.goals || []).find(g => g.id === goalId) || null;
+  if (!goal) return {};
+  const list = items ?? (state.outboxItems || []);
+  const mine = list.filter(i => i.goalId === goalId);
+  return {
+    goal,
+    goalUsed: usageOfGoal(goal, new Date().toISOString()),
+    goalCounts: {
+      outboxDrafts: mine.filter(i => i.status === 'draft').length,
+      outboxUnknown: mine.filter(i => i.status === 'unknown').length,
+      timersPending: (state.tasks || []).filter(t => t.kind === 'timer' && t.payload?.goalId === goalId && ['queued', 'paused'].includes(t.status)).length,
+    },
+    goalSignedOut: [],
+  };
+}
 import {extendLimits, ASK_CEILING} from '../shared/ask-limits.js';
 import {noteBotWork,paused as botsPaused,resumeGuard} from '../shared/runaway.js';
 import {parseOffJob,offJobMessage} from '../shared/off-job.js';
@@ -164,7 +188,10 @@ export async function queueGroupRun(store,{groupId,message,directBotId=null,chec
     // timer was already the approval, so it must not sit on Start.
     const confirm=confirmPlan===undefined?groupSettings(group).confirmPlan:Boolean(confirmPlan);
     const task=instructed.task?{...instructed.task,confirm}:null;
-    const run=createRun({group,message:messageText,directBotId:instructed.directBotId,makeId:randomUUID,checkpoints:Boolean(checkpoints),chatKey,guests,task,anyway:anyway===true});
+    // A run in a goal's group carries the goal, so its model calls count against that goal's budget (§9.3), and it
+    // records who started it, so a bot may cancel only its own work (§4.2).
+    const goalHere=(s.goals||[]).find(g=>g.groupId===group.id&&g.status!=='archived')||null;
+    const run=createRun({group,message:messageText,directBotId:instructed.directBotId,makeId:randomUUID,checkpoints:Boolean(checkpoints),chatKey,guests,task,anyway:anyway===true,...(goalHere?{goalId:goalHere.id}:{}),startedBy:{kind:taskId||scheduleId?'schedule':'owner',botId:instructed.directBotId||null}});
     // What the owner typed and asked every bot to remember goes to the company notes before the run reads them.
     if(!taskId&&!scheduleId&&!unattended){const saved=rememberFromOwner(s,messageText);if(saved?.length)run.remembered=saved.map(r=>String(r?.text??r).slice(0,200));}
     if(taskId)run.taskId=taskId;
@@ -334,9 +361,11 @@ async function runGroupInner(store,id,executor){
       // Context is automatic: the newest lines that fit; the stored recap, which is
       // in the memory block, stands in for whatever had to be cut.
       const thread=threadContext(current.chats?.[r.chatKey]);
-      const envelope=createEnvelope({run:r,bot,previous,thread,team:closing?[]:rosterFor(current,bot,roster,{thread:isThread(g)}),company:everyone,memory,lead,closing,connectors:closing?[]:envelopeConnectors(current),
+      const envelope=createEnvelope({run:r,bot,previous,thread,team:closing?[]:rosterFor(current,bot,roster,{thread:isThread(g)}),company:everyone,memory,lead,closing,connectors:closing?[]:envelopeConnectors(current,bot),
         // Every bot knows the workspace, so the owner can ask any of them to change a setting instead of learning Settings.
-        workspace:!closing?workspaceBrief(current,{agents:agentsBrief(store),connectors:envelopeConnectors(current),speaker:bot}):null,budget:runBudget(current,r)});
+        workspace:!closing?workspaceBrief(current,{agents:agentsBrief(store),connectors:envelopeConnectors(current),speaker:bot}):null,budget:runBudget(current,r),
+        // The goal this run works (spec §4.3): its stable capability card in `tools`, and its day's numbers after the head.
+        ...(r.goalId?goalEnvelope(current,r.goalId,outboxItemsOf(store,r.goalId)):{})});
       // Each bot runs on its own chosen model/provider, else the workspace
       // default. The turn itself is the one sequence every caller runs: a
       // sub-agent round, then a peer ask, then a new-bot block. A bot that
@@ -358,7 +387,7 @@ async function runGroupInner(store,id,executor){
       const gate=()=>store.update(s=>noteBotWork(s,'run').paused);
       // Every model call in the turn (the bot's, a helper's, a teammate's answer, a fallback) is counted on the
       // run and on each bot's day (src/usage.js).
-      const metered=await meterTurn(store,{runId:id},()=>runBotTurn(store,{bot,envelope,executor,config,peers:everyone,configFor:peerId=>resolveConfig(store,peerId),memoryForPeer:(mate,mateConfig)=>markOutside(memoryFor(store,{bot:mate,config:mateConfig,chatKey:r.chatKey})),handoffAllowed:mayHandoff(r,bot)&&!closing&&!declinedTurn,spawnRounds:(r.subagents||[]).some(spawn=>spawn.botId===bot.id)?MAX_SUBAGENT_DEPTH:0,budget,onEvent,gate,resume:resumed,stop:stopped,groupId:home?.id??null,runId:id,chatKey:r.chatKey,makeId:randomUUID,now:stamp}));
+      const metered=await meterTurn(store,{runId:id,...(r.goalId?{goalId:r.goalId}:{})},()=>runBotTurn(store,{bot,envelope,executor,config,peers:everyone,configFor:peerId=>resolveConfig(store,peerId),memoryForPeer:(mate,mateConfig)=>markOutside(memoryFor(store,{bot:mate,config:mateConfig,chatKey:r.chatKey})),handoffAllowed:mayHandoff(r,bot)&&!closing&&!declinedTurn,spawnRounds:(r.subagents||[]).some(spawn=>spawn.botId===bot.id)?MAX_SUBAGENT_DEPTH:0,budget,onEvent,gate,resume:resumed,stop:stopped,groupId:home?.id??null,runId:id,chatKey:r.chatKey,makeId:randomUUID,now:stamp}));
       const reply=metered.value,fellBack=fallbacksOf(metered.calls);
       if(reply.limit){
         // A checkpoint, not a failure: what was said stays said, the bots still
@@ -412,6 +441,10 @@ async function runGroupInner(store,id,executor){
         // Connector blocks in the same reply: a page goes first, one kind at a time.
         const conn=off?{text:'',calls:[],lines:[],asks:[]}:recordConnectorCalls(s,{bot,run:live,chatKey:live.chatKey||`team-${live.groupId}`,output:body,unattended:Boolean(live.unattended),declined:live.declinedAsks||[],blockedByPage:browsed.records.length>0,makeId:randomUUID,now:stamp()});
         newAsks=[...browsed.asks,...conn.asks];
+        // A lead's `blueprint` block becomes the change card in the goal's group chat, and the document never reaches the
+        // chat text (spec §10.2 step 2). Only a goal's group carries one.
+        const goalHere=(s.goals||[]).find(g=>g.groupId===live.groupId&&g.status!=='archived')||null;
+        if(goalHere&&body.includes('```blueprint')){const line=blueprintLine(stripConnectorBlocks(body),goalHere,{botName:bot.name,makeId:randomUUID,now:stamp()});if(line){addChatMessages(s,live.chatKey||`team-${live.groupId}`,[line],{trusted:true});}}
         // A schedule runs with nobody watching: a site that signed it out is said to the owner now, once per site
         // per run, instead of waiting in a chat nobody opens (src/health-watch.js).
         // An account bot whose account already has an open sign-in card says nothing more: that card is the notice. Nor
@@ -694,6 +727,10 @@ export async function resumeAfterAsks(store,runId,{executor,runtime,actor=null}=
     // A page of the round that is still out (sent to the computer, or done but not yet taken into the run) is waited
     // for: `resumeBrowserRun` takes it in and carries the run on, so starting now would drop it.
     if((s.browserRequests||[]).some(r=>r.runId===runId&&!handled.has(r.id))){live.status='awaiting_browser';return {dispatch:[]};}
+    // The turn this answer buys is a round like any other, so it counts toward `MAX_BROWSER_DEPTH`: a card declined over
+    // and over must not keep buying free rounds (handoff §6.2 #33). It does not count as a failure: a decline is the
+    // owner's answer, not a page that went wrong, which is why `resumeBrowserRun` leaves the streak alone for one too.
+    live.browserDepth=Math.min(MAX_BROWSER_DEPTH,(Number(live.browserDepth)||0)+1);
     live.status='queued';
     return {start:true};
   });

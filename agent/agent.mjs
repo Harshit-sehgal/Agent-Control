@@ -52,7 +52,7 @@ import {reportResult, skipExpired} from './report-result.mjs';
 import {hostAllowed, hostOf, parseAllowlist} from '../shared/bot-browser.js';
 import {resolvePublicAddress, pinnedRequest} from './net-guard.mjs';
 import {findBrowser} from './browser.mjs';
-import {readableHtml, PLAIN_AGENT} from './page-fetch.mjs';
+import {readableHtml, PLAIN_AGENT, readableBody, followRedirect, RedirectRefused, mainImages} from './page-fetch.mjs';
 import {createTaskPool, concurrencyOf} from './task-pool.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -190,7 +190,9 @@ async function pair(argv) {
   // pairing with empty credentials and then crash on `permissions.join`.
   if (!value || typeof value.agentId !== 'string' || typeof value.secret !== 'string') fail('the server did not return an agent credential; nothing was saved.');
   const granted = Array.isArray(value.permissions) ? value.permissions : [];
-  const next = {server: server.replace(/\/+$/, ''), agentId: value.agentId, secret: value.secret, workspaceId: value.workspaceId, permissions: granted, pollIntervalMs: value.pollIntervalMs, name};
+  // `mcpServers` is this machine's own operator config (commands run here, never sent by the server), so a
+  // re-pair carries it across: without it every stdio MCP connector silently died on the next `pair`.
+  const next = {...(old && Array.isArray(old.mcpServers) && old.mcpServers.length ? {mcpServers: old.mcpServers} : {}), server: server.replace(/\/+$/, ''), agentId: value.agentId, secret: value.secret, workspaceId: value.workspaceId, permissions: granted, pollIntervalMs: value.pollIntervalMs, name};
   // `replaced: false` is the server saying it did not take the proof (the old computer was removed, or the code is of
   // another workspace): no account is coming to this pairing, so the jars go. A server that does not say (an older
   // one) is taken at its word as before.
@@ -281,7 +283,7 @@ async function execute(task, config) {
     }
     // A real browser when this computer has one. Without Chrome, Chromium or Edge the page is still read, by a plain
     // fetch, but never a page of a browser account (the plain read has no cookies). The host decides.
-    return host.capture(task, {browser: process.env.AGENT_BROWSER === '1' && Boolean(findBrowser()), readPlain});
+    return host.capture(task, {browser: process.env.AGENT_BROWSER === '1' && Boolean(findBrowser()), readPlain, images: task.payload?.images === true});
   }
   if (task.kind === 'browser.action') return host.run(task);
   if (task.kind === 'model.run') {
@@ -297,13 +299,35 @@ async function execute(task, config) {
 
 /** Read a page without a browser: vetted like http.check and pinned to the vetted address (so it is never a way
  * onto the local network), redirects reported rather than followed, and named honestly (PLAIN_AGENT). */
-async function readPlain(target) {
+async function readPlain(target, {images = false} = {}) {
   const {address} = await resolvePublicAddress(target);
-  const res = await pinnedRequest(target, {address, timeoutMs: 15000, maxBytes: 2_000_000, headers: {'user-agent': PLAIN_AGENT, accept: 'text/html,*/*;q=0.8', 'accept-encoding': 'gzip, deflate, br'}});
-  const page = readableHtml(res.body, target);
-  const moved = res.status >= 300 && res.status < 400 && res.headers?.location;
-  return {url: target, finalUrl: target, httpStatus: res.status, title: page.title, excerpt: page.text.slice(0, 600), text: moved ? `This page moved to ${new URL(res.headers.location, target).href}. Open that address instead.` : page.text,
-    links: page.links, elements: [], elementCount: 0, engine: 'fetch', capturedAt: new Date().toISOString()};
+  // The `accept` list says what this read can actually use (spec §7.2): HTML and the text formats come back as text, a PDF
+  // and an image go to their own handlers, and everything else is last.
+  const headers = {'user-agent': PLAIN_AGENT,
+    accept: 'text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.9,text/csv;q=0.9,text/markdown;q=0.9,application/pdf;q=0.8,image/*;q=0.7,*/*;q=0.5',
+    'accept-encoding': 'gzip, deflate, br'};
+  // Redirects are followed up to 5 hops, each checked against the allowlist and the private-address guard (spec §7.3), by
+  // the same `allow` list the browser read uses. A refused hop is a clear message, never a page.
+  // The same allowlist the read was gated on, so a redirect can never widen it.
+  const allowHost = host => hostAllowed(host, parseAllowlist(process.env.AGENT_BROWSER_ALLOWLIST));
+  let res;
+  try {
+    ({res} = await followRedirect(async hop => {
+      const checked = await resolvePublicAddress(hop);
+      return pinnedRequest(hop, {address: checked.address, timeoutMs: 15000, maxBytes: 2_000_000, headers});
+    }, target, {allow: allowHost, resolve: resolvePublicAddress}));
+  } catch (error) {
+    if (!(error instanceof RedirectRefused)) throw error;
+    return {url: target, finalUrl: target, httpStatus: 409, title: null, excerpt: error.message, text: error.message, links: [], elements: [], elementCount: 0, engine: 'fetch', capturedAt: new Date().toISOString()};
+  }
+  // Dispatch on the content type, not on a guess: a JSON feed is its own text, a PDF is named clearly, an HTML page is
+  // read through the article extractor.
+  const page = readableBody(res.body, target, res);
+  return {url: target, finalUrl: res.url || target, httpStatus: res.status, title: page.title, excerpt: page.text.slice(0, 600), text: page.text,
+    links: page.links, elements: [], elementCount: 0, engine: 'fetch', kind: page.kind,
+    // `images: true` lists the page's main images, absolute and de-duplicated (spec §7.4).
+    ...(images && page.kind === 'html' ? {images: mainImages(res.body, target)} : {}),
+    capturedAt: new Date().toISOString()};
 }
 
 let stopping = false;

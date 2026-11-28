@@ -5,23 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=c985d30feb';
-import {botStatus, botIsManager} from './ui-company.js?v=c985d30feb';
-import {primaryOf} from './company.js?v=c985d30feb';
-import {resetModelSearch} from './ui-admin.js?v=c985d30feb';
-import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=c985d30feb';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=c985d30feb';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=c985d30feb';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=c985d30feb';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=c985d30feb';
-import {toast, confirmSheet, openSheet, closeSheet} from './ui-dialogs.js?v=c985d30feb';
-import {sendChat} from './ui-chat.js?v=c985d30feb';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=c985d30feb';
+import {SHAPES, COLORS, face} from './ui-face.js?v=321da3853a';
+import {botStatus, botIsManager} from './ui-company.js?v=321da3853a';
+import {primaryOf} from './company.js?v=321da3853a';
+import {resetModelSearch} from './ui-admin.js?v=321da3853a';
+import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=321da3853a';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=321da3853a';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=321da3853a';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=321da3853a';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=321da3853a';
+import {toast, confirmSheet, openSheet, closeSheet} from './ui-dialogs.js?v=321da3853a';
+import {sendChat} from './ui-chat.js?v=321da3853a';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=321da3853a';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
-} from './ui-profile-model.js?v=c985d30feb';
-import {WATCH_EVERY} from './watches.js?v=c985d30feb';
+} from './ui-profile-model.js?v=321da3853a';
+import {WATCH_EVERY} from './watches.js?v=321da3853a';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=321da3853a';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -554,4 +555,55 @@ export function wirePages() {
   }, true);
   document.addEventListener('pointerdown', ev => { if (menu && !ev.target.closest('#cmenu') && !ev.target.closest('[data-action="bot-menu"]')) closeBotMenu({restore: false}); }, true);
 }
-export const profileViews = {profile: profileView, newBot: newBotView};
+/* ---------- the goal page ---------- */
+
+/** A goal's page, on its group's profile (spec §13.1): Brief, Metrics, Ceilings, Records, Outbox and Timers. Every
+ * number is code-computed, and a marked record field says where it came from. */
+export function goalPage(route) {
+  const view = goalView(store.state, route.goal);
+  const back = roundBtn('back', 'Back', 'back-to-list', {});
+  if (!view) return `<section class="pg goal">${bar(back)}<div class="pg-body"><p class="pr-note">That goal is no longer here.</p></div></section>`;
+  const {goal, ceilings, budget, bots} = view;
+  const state = goal.status === 'active' ? 'Running' : goal.status === 'paused' ? 'Paused' : 'Archived';
+  const ceiling = ceilingRows(goal).map(row => `<li class="gl-row" data-ceiling="${esc(row.name)}">
+      <span class="gl-name">${esc(row.label)}</span>
+      <span class="gl-value">${row.kind === 'switch' ? (row.value ? 'On' : 'Off') : row.kind === 'minutes' ? esc(`${row.shown ?? Math.round(Number(row.value) / 60000)} min`) : row.kind === 'quiet' ? (row.value ? esc('Set') : 'None') : esc(String(row.value ?? '—'))}${row.max !== undefined ? `<small> of ${esc(String(row.max))}</small>` : ''}</span>
+    </li>`).join('');
+  const outbox = outboxRows(view).map(row => `<li class="gl-row ${row.canApprove ? 'waiting' : ''}" data-item="${esc(row.id)}">
+      <span class="gl-name">${esc(row.title)}</span>
+      <span class="gl-value">${esc(row.words)}${row.when ? ` <small>${esc(row.when)}</small>` : ''}</span>
+      ${row.lane ? `<span class="gl-lane">${esc(row.lane)}</span>` : ''}
+      ${row.canApprove ? `<span class="gl-acts"><button class="mini" data-action="outbox-approve" data-id="${esc(row.id)}">Approve</button><button class="mini" data-action="outbox-drop" data-id="${esc(row.id)}">Drop</button></span>` : ''}
+    </li>`).join('');
+  const timers = timerRows(store.state, goal.id).map(row => `<li class="gl-row" data-timer="${esc(row.id)}">
+      <span class="gl-name">${esc(row.label)}</span>
+      <span class="gl-value">${esc(row.countdown)}</span>
+      ${row.account ? `<span class="gl-lane">${esc(row.account)}</span>` : ''}
+      <span class="gl-acts"><button class="mini" data-action="timer-now" data-id="${esc(row.id)}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(row.id)}">Cancel</button></span>
+    </li>`).join('');
+  const collections = recordCollections(view);
+  const recordBlock = collections.length ? collections.map(name => `<h3 class="gl-h3">${esc(name)}</h3><ul class="gl-list">${recordRows(view, name).slice(0, 20).map(row => `<li class="gl-row"><span class="gl-name">${esc(Object.entries(row).filter(([k]) => !['marked', 'outside', 'outsideFields', 'id', 'createdAt', 'updatedAt'].includes(k)).map(([, v]) => String(v)).join(' · '))}</span>${row.marked.length ? `<span class="gl-outside">from outside</span>` : ''}</li>`).join('')}</ul>`).join('') : '<p class="pr-note">No records yet.</p>';
+  const metrics = metricRows(goal, {}, {}).map(m => `<li class="gl-row"><span class="gl-name">${esc(m.name)}</span><span class="gl-value">${esc(m.of)}</span></li>`).join('');
+  return `<section class="pg goal" data-goal="${esc(goal.id)}">${bar(back, esc(goal.title))}<div class="pg-body">
+    <p class="pr-note gl-status">${esc(goalStatusLine(view))}</p>
+    <h3 class="gl-h3">Brief</h3><p class="gl-brief">${esc(goal.brief) || '<i>No brief yet.</i>'}</p>
+    ${metrics ? `<h3 class="gl-h3">Metrics</h3><ul class="gl-list">${metrics}</ul>` : ''}
+    <h3 class="gl-h3">The team</h3><ul class="gl-list">${bots.map(b => `<li class="gl-row"><span class="gl-name">${esc(b.name)}</span></li>`).join('') || '<li class="gl-row"><span class="gl-name">No bots yet.</span></li>'}</ul>
+    <h3 class="gl-h3">Ceilings</h3><ul class="gl-list">${ceiling}</ul>
+    <h3 class="gl-h3">Outbox</h3><ul class="gl-list">${outbox || '<li class="gl-row"><span class="gl-name">Nothing waiting.</span></li>'}</ul>
+    <h3 class="gl-h3">Timers</h3><ul class="gl-list">${timers || '<li class="gl-row"><span class="gl-name">No timers.</span></li>'}</ul>
+    <h3 class="gl-h3">Blueprint versions</h3><ul class="gl-list">${versionRows(view).map(v => `<li class="gl-row" data-version="${esc(String(v.version))}">
+      <span class="gl-name">${esc(v.words)}</span><span class="gl-value">${esc(String(v.at || '').slice(0, 10))}</span>
+      <span class="gl-acts"><button class="mini" data-action="blueprint-restore" data-id="${esc(String(v.version))}" data-goal="${esc(goal.id)}">Restore</button></span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">No versions yet.</span></li>'}</ul>
+    <h3 class="gl-h3">Lanes</h3><ul class="gl-list">${laneRows(view).map(l => `<li class="gl-row" data-lane="${esc(l.key)}">
+      <span class="gl-name">${esc(l.account)}</span><span class="gl-value">${esc(l.words)}</span>
+      <span class="gl-acts"><button class="mini" data-action="lane-toggle" data-id="${esc(l.key)}" data-goal="${esc(goal.id)}" data-verb="${esc(l.action)}">${esc(l.action === 'pause' ? GOAL_CONTROLS.pauseLane : GOAL_CONTROLS.resumeLane)}</button></span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
+    <h3 class="gl-h3">Records</h3>${recordBlock}
+    <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
+    <p class="pr-note gl-standup">The stand-up runs daily under its own key. ${esc(GOAL_CONTROLS.standup)}</p>
+  </div></section>`;
+}
+
+export const profileViews = {profile: profileView, newBot: newBotView, goal: goalPage};

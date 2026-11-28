@@ -7,10 +7,10 @@
  *
  * Pure and browser-safe, no secrets: a jar never reaches this file. The route checks that `deviceId` is a paired
  * computer of the workspace; the rules here check only its shape. */
-import {cleanText} from './core.js?v=c985d30feb';
-import {fail} from './errors.js?v=c985d30feb';
-import {hostOf, onSite, isSigninHost, signinPage} from './bot-browser.js?v=c985d30feb';
-import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js?v=c985d30feb';
+import {cleanText} from './core.js?v=321da3853a';
+import {fail} from './errors.js?v=321da3853a';
+import {hostOf, onSite, isSigninHost, signinPage, localHost} from './bot-browser.js?v=321da3853a';
+import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js?v=321da3853a';
 
 export const MAX_ACCOUNTS = 20;
 export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'unknown'];
@@ -31,7 +31,10 @@ function siteOf(value) {
   const text = value.trim();
   const host = hostOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
   const labels = host.split('.');
-  return labels.length >= 2 && labels.every(label => LABEL.test(label)) && !/^\d+$/.test(labels.at(-1)) ? host : '';
+  if (!(labels.length >= 2 && labels.every(label => LABEL.test(label)) && !/^\d+$/.test(labels.at(-1)))) return '';
+  // A name that only resolves on one network is not a site: a `.local`/`.internal`/`.lan`/`.home` name, or a single
+  // label. The owner signs in from a phone, so the account's site must be reachable as a real site.
+  return localHost(host) ? '' : host;
 }
 
 /** A request body read as an account's fields, or a refusal. With `current`, a field the body leaves out keeps its
@@ -114,13 +117,21 @@ export const stepsAct = steps => (Array.isArray(steps) ? steps : []).some(step =
  * for, `result` is the browser's answer. `clicked` (the task clicked or typed, `stepsAct`): a page that then ends on
  * an identity provider is the bot going through a sign-in it chose ("Continue with Google", an OAuth connect), not
  * the account's wall. A plain read or a navigate the site sends there still is, and so is a click that ends on the
- * site's own sign-in page. The device and the server both decide with this. */
+ * site's own sign-in page. A password field on the page that was asked for still counts when the page it ended on has no
+ * path word (a two-step login). The device and the server both decide with this. */
 export function accountWall(site, url, result, {clicked = false} = {}) {
   const r = result && typeof result === 'object' ? result : {};
-  const at = hostOf(r.finalUrl || r.url);
-  if (clicked && isSigninHost(at)) return false;
-  if (signinPage(result) && onSite(at, site)) return true;
-  return onSite(hostOf(url), site) && isSigninHost(at);
+  const landing = hostOf(r.finalUrl || r.url);
+  // The bot's own click took it to an identity provider: that is not a detected wall, and the account's state is left as
+  // it was. This also covers a site that is the parent of the IdP host (`google.com` and `accounts.google.com`).
+  if (clicked && isSigninHost(landing)) return false;
+  // A sign-in page is this account's wall only when the host showing it is on the site, never because its `next` or
+  // `continue` address returns there.
+  if (signinPage(result) && onSite(landing, site)) return true;
+  // A password field on the page that was asked for, when the page it ended on has no path word: a two-step login.
+  if (signinPage({...r, url: r.finalUrl || r.url}) === null && signinPage({url}) !== null && Array.isArray(r.elements)
+    && r.elements.some(e => e && e.tag === 'input' && e.type === 'password') && onSite(landing, site)) return true;
+  return onSite(hostOf(url), site) && isSigninHost(landing);
 }
 
 /** The computer a bot's pages run on: its account's, else its own pin, else null for any computer. */

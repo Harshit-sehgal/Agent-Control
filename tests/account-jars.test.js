@@ -171,6 +171,34 @@ test('a re-key that cannot write leaves every old jar readable under the old sec
   assert.equal(fs.existsSync(path.join(dir, `${A}.jar.tmp`)), false, 'a staged copy is removed');
 });
 
+test('a re-key whose rename fails halfway keeps what it finished and what it did not, and a retry completes it', async t => {
+  const dir = await tmp(t);
+  const oldStore = createJarStore({dir, secret: 's1'});
+  oldStore.save(A, [cookie('a')]); oldStore.save(B, [cookie('b')]);
+  // The order rekeyJars will commit in is the folder's own, so the failing jar is picked from it: whichever
+  // lands second fails, after the first is in place.
+  const order = fs.readdirSync(dir).filter(n => n.endsWith('.jar')).map(n => n.slice(0, -4));
+  const [first, second] = order;
+  const valueOf = id => (id === A ? 'a' : 'b');
+  const real = fs.renameSync;
+  const mock = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (String(to).includes(second)) { const e = new Error('mock full disk'); e.code = 'ENOSPC'; throw e; }
+    return real(from, to);
+  });
+  assert.throws(() => rekeyJars({dir, oldSecret: 's1', newSecret: 's2'}), /full disk/, 'the failed rename is thrown, so the caller does not save the new secret');
+  mock.mock.restore();
+  // The jar whose rename landed opens under the new secret; the one that did not still opens under the old. (A load
+  // under the wrong secret removes the jar, so the "does not open under the old secret" checks come last.)
+  assert.equal(createJarStore({dir, secret: 's2'}).load(first)[0].value, valueOf(first));
+  assert.equal(createJarStore({dir, secret: 's1'}).load(second)[0].value, valueOf(second), 'the rest still opens under the old secret');
+  assert.equal(fs.readdirSync(dir).filter(n => n.endsWith('.tmp')).length, 0, 'no staging copy is left behind');
+  // A retry finishes the job: everything now opens under the new secret only.
+  assert.deepEqual(rekeyJars({dir, oldSecret: 's1', newSecret: 's2'}).kept.sort(), [first, second].sort());
+  assert.equal(createJarStore({dir, secret: 's2'}).load(second)[0].value, valueOf(second));
+  assert.equal(createJarStore({dir, secret: 's1'}).load(first), null, 'a renamed jar does not open under the old secret');
+  assert.equal(createJarStore({dir, secret: 's1'}).load(second), null);
+});
+
 test('the re-pair proof is the HMAC-SHA256 of "re-pair\\n<code>" under the secret', async () => {
   const {createHmac} = await import('node:crypto');
   assert.equal(rePairProof('s1', 'CODE'), createHmac('sha256', 's1').update('re-pair\nCODE').digest('hex'));

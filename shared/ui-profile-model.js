@@ -268,6 +268,14 @@ export function accountRows(accounts, agents) {
   });
 }
 
+/** The computers a browser account can live on: paired, not revoked, and running an app that has the feature
+ * (`browser-accounts-v1`). An account put on an older computer would be refused there, so offering it would be a dead end
+ * (handoff §6.2 #25). `feature` is the name the computer must report. */
+export function accountComputers(agents, feature = 'browser-accounts-v1') {
+  return (agents || []).filter(a => a.status !== 'revoked')
+    .filter(a => !Array.isArray(a.features) || a.features.length === 0 || a.features.includes(feature));
+}
+
 /** The Signs in as choice on Edit: the computer's own browser, then each account as `name · site`; an account that was
  * deleted still shows last, so the owner can clear it. Empty when there is no account and none is named, so the row is
  * not drawn. `accounts` is GET /api/browser-accounts; `current` the bot's `browserAccount`. */
