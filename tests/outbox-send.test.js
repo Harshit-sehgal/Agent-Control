@@ -160,7 +160,11 @@ test('a browser item sends through its skill: a request row is made, dispatched,
   const {store} = await skillRig(t);
   await addItem(store, skillDraft(), {now: NOW, makeId: () => 'ob1'});
   const seen = [];
-  const out = await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id, opts) => { seen.push({id, opts}); const r = (s.read().browserRequests || []).find(x => x.id === id); r.status = 'dispatched'; return r; }});
+  const out = await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id, opts) => {
+    seen.push({id, opts});
+    await s.update(x => { const r = (x.browserRequests || []).find(v => v.id === id); r.status = 'dispatched'; r.account = ACC; return true; });
+    return {};
+  }});
   assert.equal(out.ok, true);
   assert.equal(out.status, 'sending', 'the page is away; the item is not `sent` until its proof comes back');
   assert.equal(itemOf(store, 'ob1').status, 'sending');
@@ -209,7 +213,7 @@ test('a skill page that comes back settles the item on its check, and one line g
   const {store} = await skillRig(t);
   await addItem(store, skillDraft(), {now: NOW, makeId: () => 'ob1'});
   let requestId = null;
-  await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id) => { requestId = id; const r = (s.read().browserRequests || []).find(x => x.id === id); r.status = 'dispatched'; return r; }});
+  await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id) => { requestId = id; await s.update(x => { const r = (x.browserRequests || []).find(v => v.id === id); r.status = 'dispatched'; r.account = ACC; return true; }); return {}; }});
   const {finishBrowserRequest} = await import('../src/bot-browser.js');
   const row = () => store.read().browserRequests.find(r => r.id === requestId);
   // The proof did not appear: it may have gone out — never `sent`, never resent.
@@ -221,7 +225,7 @@ test('a skill page that comes back settles the item on its check, and one line g
   // (a fresh item for the mismatch case)
   await addItem(store, skillDraft({title: 'Another reply'}), {now: NOW, makeId: () => 'ob2'});
   let rid2 = null;
-  await sendOne(store, 'ob2', {now: NOW + 2000, dispatch: async (s, id) => { rid2 = id; const r = (s.read().browserRequests || []).find(x => x.id === id); r.status = 'dispatched'; return r; }});
+  await sendOne(store, 'ob2', {now: NOW + 2000, dispatch: async (s, id) => { rid2 = id; await s.update(x => { const r = (x.browserRequests || []).find(v => v.id === id); r.status = 'dispatched'; r.account = ACC; return true; }); return {}; }});
   await finishBrowserRequest(store, store.read().browserRequests.find(r => r.id === rid2), {ok: true, result: {check: {before: false, after: false}, checkMismatch: true, actions: []}});
   assert.equal(itemOf(store, 'ob2').status, 'failed');
   assert.match(itemOf(store, 'ob2').error, /no longer fits/);
@@ -232,7 +236,7 @@ test('a browser item settles `sent` only on the after-check, with its saved valu
   await store.update(s => { s.goals[0].blueprint = {collections: {sent: {key: 'itemId', fields: {itemId: 'text', url: 'text', site: 'text', lane: 'text'}}}}; });
   await addItem(store, skillDraft(), {now: NOW, makeId: () => 'ob1'});
   let requestId = null;
-  await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id) => { requestId = id; const r = (s.read().browserRequests || []).find(x => x.id === id); r.status = 'dispatched'; return r; }});
+  await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id) => { requestId = id; await s.update(x => { const r = (x.browserRequests || []).find(v => v.id === id); r.status = 'dispatched'; r.account = ACC; return true; }); return {}; }});
   const {finishBrowserRequest} = await import('../src/bot-browser.js');
   await finishBrowserRequest(store, store.read().browserRequests.find(r => r.id === requestId), {ok: true, result: {
     url: 'https://supplier-a.example/thread/AB-12', finalUrl: 'https://supplier-a.example/thread/AB-12', excerpt: 'Your reply went out.', text: 'the thread shows AB-12',
@@ -254,7 +258,7 @@ test('an item that settled is never moved by a second report', async t => {
   const {store} = await skillRig(t);
   await addItem(store, skillDraft(), {now: NOW, makeId: () => 'ob1'});
   let requestId = null;
-  await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id) => { requestId = id; const r = (s.read().browserRequests || []).find(x => x.id === id); r.status = 'dispatched'; return r; }});
+  await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id) => { requestId = id; await s.update(x => { const r = (x.browserRequests || []).find(v => v.id === id); r.status = 'dispatched'; r.account = ACC; return true; }); return {}; }});
   const {settleFromBrowser} = await import('../src/outbox.js');
   const row = store.read().browserRequests.find(r => r.id === requestId);
   const first = await settleFromBrowser(store, row, {ok: true, result: {check: {before: true, after: true}, finalUrl: 'https://supplier-a.example/x'}});
@@ -282,7 +286,7 @@ test('a denied skill page settles the item as failed on the expiry pass', async 
   const {store} = await skillRig(t);
   await addItem(store, skillDraft(), {now: NOW, makeId: () => 'ob1'});
   let requestId = null;
-  await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id) => { requestId = id; const r = (s.read().browserRequests || []).find(x => x.id === id); r.status = 'dispatched'; return r; }});
+  await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async (s, id) => { requestId = id; await s.update(x => { const r = (x.browserRequests || []).find(v => v.id === id); r.status = 'dispatched'; r.account = ACC; return true; }); return {}; }});
   await store.update(s => { const r = s.browserRequests.find(x => x.id === requestId); r.status = 'denied'; });
   const {expireBrowserTasks} = await import('../src/bot-browser.js');
   await expireBrowserTasks(store, {}, NOW + 5000);
@@ -298,4 +302,39 @@ test('an outbox draft is refused at once when its action could never send', asyn
   }
   const good = await addItem(store, draft({action: {skill: {id: 'reply', version: 1, params: {sku: 'A1'}}}}), {now: NOW, makeId: () => 'ob-ok'});
   assert.equal(good.status, 'approved');
+});
+
+test('a skill page held by the sign-in wall settles by what had run when the wall came', async t => {
+  const {store} = await skillRig(t);
+  await addItem(store, skillDraft({title: 'Reply one'}), {now: NOW, makeId: () => 'ob1'});
+  await addItem(store, skillDraft({title: 'Reply two'}), {now: NOW, makeId: () => 'ob2'});
+  const rows = [];
+  for (const id of ['ob1', 'ob2']) {
+    const out = await sendOne(store, id, {now: NOW + 1000, dispatch: async (s, rid) => {
+      await s.update(x => { const r = (x.browserRequests || []).find(v => v.id === rid); r.status = 'dispatched'; r.account = ACC; return true; });
+      rows.push(rid); return {};
+    }});
+    assert.equal(out.status, 'sending');
+  }
+  const {finishBrowserRequest, expireBrowserTasks} = await import('../src/bot-browser.js');
+  const {answerSigninFlow} = await import('../src/ask-runs.js');
+  const row = rid => store.read().browserRequests.find(r => r.id === rid);
+  const wall = {finalUrl: 'https://supplier-a.example/login', title: 'Sign in', text: '', elements: [{index: 1, tag: 'input', type: 'password'}]};
+  // The first: the wall came after a click had already landed. Not now settles it `unknown`: it may have gone out.
+  await finishBrowserRequest(store, row(rows[0]), {ok: true, result: {...wall, actions: [{op: 'click', by: 'Send reply', ok: true}], check: {before: true, after: false}}});
+  assert.equal(row(rows[0]).status, 'signin', 'the wall holds the page and posts the card');
+  assert.equal(row(rows[0]).outboxRan, true, 'the held result leaves its acted steps on the row');
+  assert.equal(itemOf(store, 'ob1').status, 'sending', 'a held page settles nothing yet');
+  const ask = store.read().asks.find(a => a.kind === 'signin');
+  await answerSigninFlow(store, ask.id, {signedIn: false});
+  assert.equal(row(rows[0]).status, 'denied');
+  await expireBrowserTasks(store, {}, NOW + 60000);
+  assert.equal(itemOf(store, 'ob1').status, 'unknown', 'steps acted, then the wall: never a clean failed');
+  // The second: the opening page was the wall itself; nothing acted. Not now settles it `failed`.
+  await finishBrowserRequest(store, row(rows[1]), {ok: true, result: {...wall, actions: []}});
+  assert.equal(row(rows[1]).outboxRan, false, 'no step landed: the row says so');
+  const ask2 = store.read().asks.find(a => a.kind === 'signin' && a.status === 'pending');
+  await answerSigninFlow(store, ask2.id, {signedIn: false});
+  await expireBrowserTasks(store, {}, NOW + 61000);
+  assert.equal(itemOf(store, 'ob2').status, 'failed', 'nothing acted: the send did not happen, and says so');
 });

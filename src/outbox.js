@@ -359,7 +359,7 @@ function cleanSaved(saved) {
  * One line goes to the goal's chat and the activity log, and a `sent` item writes its `sent` record — marked
  * outside, because its saved values are the page's own words. Returns {item, status, line}, or null when the
  * item settled already (a timeout got here first, or a restart did). */
-export async function settleFromBrowser(store, request, {ok, result = null, error = null, now: at = Date.now()} = {}) {
+export async function settleFromBrowser(store, request, {ok, result = null, error = null, ran = false, now: at = Date.now()} = {}) {
   needsStore(store);
   const item = itemOf(store, request.outboxId);
   if (!item || item.status !== 'sending') return null;
@@ -367,7 +367,7 @@ export async function settleFromBrowser(store, request, {ok, result = null, erro
   const {hostOf} = await import('../shared/bot-browser.js');
   const host = hostOf(result?.finalUrl || result?.url || request.url) || 'the page';
   const check = ok && result && typeof result === 'object' ? result.check : null;
-  const ran = Array.isArray(result?.actions) && result.actions.some(a => a && a.ok && (a.op === 'click' || a.op === 'type'));
+  const acted = ran || (Array.isArray(result?.actions) && result.actions.some(a => a && a.ok && (a.op === 'click' || a.op === 'type')));
   let settled = null; let line = ''; let status = '';
   if (ok && check && check.before === false) {
     settled = await settleFailed(store, item.id, 'The page no longer fits this skill, so nothing on it was used.', {now: at});
@@ -381,7 +381,7 @@ export async function settleFromBrowser(store, request, {ok, result = null, erro
     }, {now: at});
     line = `${title} went out on ${host}.`;
     status = 'sent';
-  } else if (ok || ran) {
+  } else if (ok || acted) {
     const reason = ok
       ? 'The steps ran, but the skill\'s proof did not appear on the page.'
       : `${String(error || 'The page failed on the way.').slice(0, 200)} It may have gone out.`;

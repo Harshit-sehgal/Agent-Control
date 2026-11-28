@@ -228,8 +228,16 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
     // A held request waits for the owner: a late or repeated report for the task it was sent as changes nothing.
     if (!live || ['done', 'failed', 'denied', 'signin'].includes(live.status)) return null;
     // The account's sign-in wall is not a page: the request is held, its run parks on the account's card and the
-    // bot hears nothing until the owner has signed in (or the card lapses).
-    if (ok && !tookOver) { held = holdForSignin(s, live, result); if (held) return live; }
+    // bot hears nothing until the owner has signed in (or the card lapses). An outbox item held here must remember
+    // whether its steps had already acted when the wall came: the wall's own words are dropped with the result, and
+    // a later Not now settles the item as `failed` or `unknown` from this one flag (spec §8.2).
+    if (ok && !tookOver) {
+      held = holdForSignin(s, live, result);
+      if (held) {
+        if (live.outboxId) live.outboxRan = Array.isArray(result?.actions) && result.actions.some(a => a && a.ok && (a.op === 'click' || a.op === 'type'));
+        return live;
+      }
+    }
     live.status = ok ? 'done' : 'failed'; live.updatedAt = stamp(); live.error = ok ? null : cleanText(error, 300);
     live.result = ok && result && typeof result === 'object' ? {title: cleanText(result.title, 200) || null, finalUrl: cleanText(result.finalUrl || result.url, 2000) || null, text: cleanText(text, 4000), page: captured || null} : null;
     // A watch's page is compared by code on the watch sweep's next pass (src/watches.js): it is said in no chat and
@@ -380,13 +388,17 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
       }
     }
   }
-  // A denied page that an item waits on (a sign-in answered Not now, a bot removed) never reports: settle the item
-  // as failed, so nothing sits `sending` on a request that will not run. `settleFromBrowser` is a no-op once the
-  // item settled, so this pass costs nothing after the first look.
+  // A denied page that an item waits on (a sign-in answered Not now, a bot removed) never reports: settle the item,
+  // so nothing sits `sending` on a request that will not run. Steps that had already acted when the wall came are
+  // remembered on the row (`outboxRan`), so the item says "may have gone out" rather than claiming nothing did.
+  // `settleFromBrowser` is a no-op once the item settled, so this pass costs nothing after the first look.
   for (const request of (store.read().browserRequests || []).filter(r => r.outboxId && r.status === 'denied')) {
     try {
       const {settleFromBrowser} = await import('./outbox.js');
-      await settleFromBrowser(store, request, {ok: false, error: 'The page was stopped before it ran.'});
+      const stopped = request.outboxRan === true
+        ? 'The sign-in wall came after the steps had already acted, and the card closed without a sign-in.'
+        : 'The page was stopped before it ran.';
+      await settleFromBrowser(store, request, {ok: false, ran: request.outboxRan === true, error: stopped});
     } catch { /* settled meanwhile, or the item is gone */ }
   }
   return expired;
