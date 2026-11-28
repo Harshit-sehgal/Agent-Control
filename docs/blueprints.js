@@ -8,9 +8,9 @@
  *   applies through the card; a model's block cannot widen what a bot may do.
  * - **Only the owner's Apply changes the team.** In Phase 7 every change is a card; the sorting below only classifies.
  */
-import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=71265c8022';
-import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=71265c8022';
-import {itemActionProblem} from './outbox.js?v=71265c8022';
+import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=2df3dd2023';
+import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=2df3dd2023';
+import {itemActionProblem} from './outbox.js?v=2df3dd2023';
 
 /** The newest versions kept per goal, oldest dropped first (spec §9.4). */
 export const MAX_VERSIONS = 50;

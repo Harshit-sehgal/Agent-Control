@@ -401,7 +401,7 @@ export function renderConversation() {
   const who = document.querySelector('.cv-who');
   if (who && conv.bot && who.dataset.state !== awake(conv.bot.id)) { who.dataset.state = awake(conv.bot.id); who.innerHTML = botFace(conv.bot, conv.name, 36, {state: who.dataset.state}); }
   if (born.conv !== conv.id) { born.conv = conv.id; born.seen = new Set(); born.fresh = false; }
-  const entries = feed({items: timeline({conv, state: store.state, messages: store.messages}), state: store.state, key: conv.id, now: Date.now()});
+  const entries = feed({items: timeline({conv, state: store.state, messages: store.messages}), state: store.state, key: conv.id, now: Date.now(), declined: new Set(loadLocal('ac-blueprint-declined', []))});
   hintId = hintFor(entries, Boolean(loadLocal(HINT_KEY, false)));
   paintPins(conv, entries);
   announce(conv, entries);

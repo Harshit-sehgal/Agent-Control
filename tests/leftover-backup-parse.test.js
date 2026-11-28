@@ -63,3 +63,23 @@ test('#37: a malformed doc is refused by name rather than crashing mid-row', asy
   // The upstream check refuses the file with a clear sentence: a restore that half-read a card would be worse than a refusal.
   assert.throws(() => importBackup(store, backup), error => /asks has invalid doc JSON/.test(error.message));
 });
+
+test('a hand-edited backup says which row is bad, never a bare SyntaxError', async () => {
+  const {tablesToState} = await import('../src/backup.js');
+  // The three JSON columns `tablesToState` rebuilds that were not guarded by `jsonShape`: a hand-edited file threw a raw
+  // SyntaxError out of the validator, so the restore reported a crash instead of the row to fix.
+  const cases = [
+    [{settings: [{retention: '{not json'}]}, /settings retention is not valid JSON/],
+    [{tasks: [{id: 't1', payload: 'not json'}]}, /row t1 in tasks \(payload\) is not valid JSON/],
+    [{tasks: [{id: 't1', payload: '{}', result: 'not json'}]}, /row t1 in tasks \(result\) is not valid JSON/],
+    [{settings: [{retention: '[]'}]}, /settings retention must be an object/],
+  ];
+  for (const [tables, expected] of cases) {
+    assert.throws(() => tablesToState(tables), error => expected.test(error.message), JSON.stringify(tables));
+  }
+  // A well-formed document still rebuilds, so the guard did not just refuse everything.
+  const ok = tablesToState({settings: [{retention: '{"events":30}'}], tasks: [{id: 't1', payload: '{"kind":"once"}', result: 'null'}]});
+  assert.deepEqual(ok.settings.retention, {events: 30});
+  assert.deepEqual(ok.tasks[0].payload, {kind: 'once'});
+  assert.equal(ok.tasks[0].result, null);
+});
