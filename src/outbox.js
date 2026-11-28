@@ -144,19 +144,23 @@ export async function settleSent(store, id, result, {now: at = Date.now()} = {})
   return next;
 }
 
-/** The call failed. The item is `failed` with the reason, never `sent`. */
+/** The call failed. The item is `failed` with the reason, never `sent`. A settled item (sent/unknown/cancelled) is
+ * left as it is: an expiry or a late failure must not downgrade a send the evidence already proved. */
 export async function settleFailed(store, id, error, {now: at = Date.now()} = {}) {
   const item = itemOf(store, id);
   if (!item) fail('That draft was not found.', 404);
+  if (['sent', 'unknown', 'cancelled'].includes(item.status)) return item;
   const next = {...item, status: 'failed', error: String(error || 'the app said no').slice(0, 300), updatedAt: new Date(at).toISOString()};
   write(store, next);
   return next;
 }
 
-/** A send that may have happened. Never resent, and the owner is told. */
+/** A send that may have happened. Never resent, and the owner is told. A proven `sent` item is never downgraded. */
 export async function settleUnknown(store, id, {now: at = Date.now(), reason = null} = {}) {
   const item = itemOf(store, id);
   if (!item) fail('That draft was not found.', 404);
+  if (['sent', 'cancelled'].includes(item.status)) return item;
+  if (item.status === 'unknown') return item;
   const why = reason ? String(reason).slice(0, 300) : 'the app stopped while this was being sent';
   const next = {...item, status: 'unknown', unknownReason: why, error: why, updatedAt: new Date(at).toISOString()};
   write(store, next);

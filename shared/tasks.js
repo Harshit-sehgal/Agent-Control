@@ -81,7 +81,11 @@ const PAYLOAD_KINDS = {
     const then = timer.then && typeof timer.then === 'object' ? timer.then : {};
     const shape = ['outbox', 'playbook', 'wake', 'device'].filter(k => typeof then[k] === 'string');
     if (!shape.length) fail('A timer needs something to release.');
-    return {goalId, botId, timer: {at, label: cleanText(timer.label, 200), then: Object.fromEntries(shape.map(k => [k, cleanText(then[k], 200)]))}};
+    // `nextAt` is what `enqueueTask` stamps as the row's `runAt`, so the queue looks at this task only when its
+    // slot has come. Without it every scheduled item would run the moment it was scheduled — a batch of five
+    // would burst, not chain "5 to 15 minutes apart" (spec §8.3), and a lane's cap re-check would have nothing
+    // to space out.
+    return {goalId, botId, nextAt: new Date(at).toISOString(), timer: {at, label: cleanText(timer.label, 200), then: Object.fromEntries(shape.map(k => [k, cleanText(then[k], 200)]))}};
   },
   // A playbook runs fixed steps in code (spec §8.4), and hands a role step its turn.
   playbook: body => {

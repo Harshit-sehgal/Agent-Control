@@ -90,7 +90,7 @@ export function conversationShell(conv) {
  * (spec §9.2: the goal's page sits on its group's profile). A group with no goal has no link. */
 function teamGoalLink(conv) {
   if (!conv?.isTeam || !store.state) return '';
-  const groupId = String(conv.key || '').startsWith('team-') ? String(conv.key).slice(5) : '';
+  const groupId = String(conv.id || '').startsWith('team-') ? String(conv.id).slice(5) : '';
   const goal = (store.state.goals || []).find(g => g.groupId === groupId && g.status !== 'archived') || null;
   if (!goal) return '';
   return `<button type="button" class="cv-goal" data-action="open-goal" data-id="${esc(goal.id)}" title="The goal's page">${icon('target', 16)}<span>${esc(goal.title)}</span></button>`;
@@ -561,7 +561,7 @@ function timerEntry(entry) {
 async function answerOutbox(id, answer) {
   const item = (store.state?.outboxItems || []).find(i => i.id === id);
   if (!item) throw new Error('That draft is no longer waiting.');
-  await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, {method: 'POST', body: {answer}});
+  await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, 'POST', {answer});
   await sync();
   changed();
 }
@@ -572,17 +572,17 @@ export const conversationActions = {
   'open-goal': b => go({goal: b.dataset.id}),
   // A goal page's lane control: Pause lane, or start it again (spec §8.3).
   'lane-toggle': async b => {
-    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/lanes/${encodeURIComponent(b.dataset.id)}/pause`, {method: 'POST', body: {paused: b.dataset.verb === 'pause'}});
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/lanes/${encodeURIComponent(b.dataset.id)}/pause`, 'POST', {paused: b.dataset.verb === 'pause'});
     await sync();
     changed();
   },
   // Restoring a kept blueprint version: it comes back as a blueprint, and the same owner-only Apply takes it.
   'blueprint-restore': async b => {
     const goalId = b.dataset.goal;
-    const found = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/restore/${encodeURIComponent(b.dataset.id)}`, {method: 'POST', body: {}});
-    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, {method: 'POST', body: {blueprint: found.blueprint}});
+    const found = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/restore/${encodeURIComponent(b.dataset.id)}`, 'POST', {});
+    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: found.blueprint});
     if (!check.ok) throw new Error(check.problems?.[0] || 'That version is not valid any more.');
-    await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, {method: 'POST', body: {blueprint: found.blueprint, hash: check.hash}});
+    await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: found.blueprint, hash: check.hash});
     await sync();
     changed();
   },
@@ -591,7 +591,7 @@ export const conversationActions = {
     const line = (store.state?.chats?.[store.route?.thread ? `team-${store.route.thread}` : ''] || []).find(m => m.id === b.dataset.id) || null;
     const card = line?.card || null;
     if (!card) throw new Error('That card is no longer here.');
-    await api(`/api/goals/${encodeURIComponent(card.goalId)}/apply`, {method: 'POST', body: {blueprint: card.blueprint || null, hash: card.hash}});
+    await api(`/api/goals/${encodeURIComponent(card.goalId)}/apply`, 'POST', {blueprint: card.blueprint || null, hash: card.hash});
     await sync();
     changed();
   },
@@ -626,13 +626,13 @@ export const conversationActions = {
     if (!itemId) throw new Error('That timer has nothing to send.');
     const item = (store.state?.outboxItems || []).find(i => i.id === itemId);
     if (!item) throw new Error('That timer\'s item is gone.');
-    await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(itemId)}/send`, {method: 'POST'});
+    await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(itemId)}/send`, 'POST', {});
     await sync();
     changed();
   },
   'timer-cancel': async b => {
     // The task route is `DELETE /api/tasks/:id` (cancelTask); there is no `/cancel`.
-    await api(`/api/tasks/${encodeURIComponent(b.dataset.id)}`, {method: 'DELETE'});
+    await api(`/api/tasks/${encodeURIComponent(b.dataset.id)}`, 'DELETE', {});
     await sync();
     changed();
   },

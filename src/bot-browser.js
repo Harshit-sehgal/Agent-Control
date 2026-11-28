@@ -248,11 +248,13 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
   });
   if (held) { if (held.fresh) notifySignin(store, held.ask, done.botName || request.botName); return done; }
   if (done?.watchId) return done;
-  // The page behind an outbox item: the item settles on the skill's own proof, not on this page's words.
+  // The page behind an outbox item: the item settles on the skill's own proof, not on this page's words. `outboxRan`
+  // carries a step that landed on an earlier attempt whose result was lost (a sign-in hold that failed on re-send),
+  // so a landed click is `unknown`, never a resendable `failed` (spec §8.2).
   if (done?.outboxId) {
     try {
       const {settleFromBrowser} = await import('./outbox.js');
-      await settleFromBrowser(store, done, {ok, result, error});
+      await settleFromBrowser(store, done, {ok, result, error, ran: done.outboxRan === true});
     } catch (error) { console.error('Outbox settle:', error.message); }
     return done;
   }

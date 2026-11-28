@@ -322,7 +322,7 @@ export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotenc
   const agent = store.get('SELECT * FROM agents WHERE id=?', agentId);
   if (!agent) fail('Agent not found.', 404);
   if (agent.revoked_at) fail('This agent has been revoked.', 409);
-  const granted = JSON.parse(agent.permissions || '[]');
+  const granted = (() => { try { return JSON.parse(agent.permissions || '[]'); } catch { return []; } })();
   // Always require the task kind's own permission, not only an explicitly
   // passed one: a caller that forgets `permission` must not be able to enqueue
   // work the agent was never granted.
@@ -544,7 +544,7 @@ export function listAgents(store, workspaceId) {
   const agents = store.all('SELECT * FROM agents WHERE workspace_id=? ORDER BY paired_at DESC', workspaceId);
   return agents.map(a => ({
     id: a.id, name: a.name, status: a.revoked_at ? 'revoked' : (a.last_seen_at && Date.parse(a.last_seen_at) > Date.now() - AGENT_ONLINE_MS ? 'online' : (a.last_seen_at ? 'stale' : 'paired')),
-    permissions: JSON.parse(a.permissions || '[]'), pairedAt: a.paired_at, lastSeenAt: a.last_seen_at,
+    permissions: (() => { try { return JSON.parse(a.permissions || '[]'); } catch { return []; } })(), pairedAt: a.paired_at, lastSeenAt: a.last_seen_at,
     // Whether `claude` and `codex` are signed in on that machine, as the device last said.
     cli: a.revoked_at ? null : readAgentCli(store, a.id),
     // The abilities its app reported on its last heartbeat (none for an older app).

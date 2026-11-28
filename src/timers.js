@@ -31,15 +31,18 @@ async function say(store, goal, text) {
   } catch (error) { console.error('Timer line:', error.message); }
 }
 
-/** Why a timer may not act, in the order the owner reads it: the goal, then its lane, then the account. Null means go. */
-export function timerRefusal(state, timer, {nowMs = Date.now()} = {}) {
+/** Why a timer may not act, in the order the owner reads it: the goal, then its lane, then the account. Null means go.
+ * `items` is the goal's outbox rows: the server reads them from the `outbox_items` table (they never live in the
+ * state document), while a test or the demo may hand the mirror directly. Without the real rows a lane that hit its
+ * cap or was paused after scheduling would still send at the slot. */
+export function timerRefusal(state, timer, {nowMs = Date.now(), items = null} = {}) {
   const goal = (state.goals || []).find(g => g.id === timer.goalId);
   if (!goal) return 'its goal is gone';
   if (!isActive(goal)) return 'its goal is paused';
-  const laneKey = timer.then?.outbox ? (state.outboxItems || []).find(i => i.id === timer.then.outbox)?.lane : null;
+  const laneKey = timer.then?.outbox ? (items ?? state.outboxItems ?? []).find(i => i.id === timer.then.outbox)?.lane : null;
   if (laneKey) {
     const lane = laneSettings(goal, laneKey);
-    const reason = laneHold(lane, state.outboxItems || [], {now: nowMs, inQuiet: inQuietHours(parseQuietHours(process.env.QUIET_HOURS), new Date(nowMs), process.env.QUIET_HOURS_TZ || '')});
+    const reason = laneHold(lane, items ?? state.outboxItems ?? [], {now: nowMs, inQuiet: inQuietHours(parseQuietHours(process.env.QUIET_HOURS), new Date(nowMs), process.env.QUIET_HOURS_TZ || '')});
     if (reason) return laneLine(lane, null, reason);
   }
   // The account a step would act in must still be a sign-in this workspace holds.
@@ -55,7 +58,14 @@ export function timerRefusal(state, timer, {nowMs = Date.now()} = {}) {
 export async function fireTimer(store, task, {now = Date.now()} = {}) {
   const timer = task.payload?.timer || {};
   const goal = (store.read().goals || []).find(g => g.id === task.payload?.goalId);
-  const refusal = timerRefusal(store.read(), {...timer, goalId: task.payload?.goalId, botId: task.payload?.botId}, {nowMs: now});
+  const {itemOf, itemsOf, sendOne} = await import('./outbox.js');
+  const item = timer.then?.outbox ? itemOf(store, timer.then.outbox) : null;
+  // A forged or stale payload must not release another goal's item: the item has to belong to this timer's goal.
+  if (item && task.payload?.goalId && item.goalId !== task.payload.goalId) {
+    await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: its item belongs to another goal.`);
+    return {acted: false, refusal: 'its item belongs to another goal'};
+  }
+  const refusal = timerRefusal(store.read(), {...timer, goalId: task.payload?.goalId, botId: task.payload?.botId}, {nowMs: now, items: task.payload?.goalId ? itemsOf(store, task.payload.goalId) : null});
   if (refusal) { await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: ${refusal}.`); return {acted: false, refusal}; }
   const then = timer.then || {};
   await store.update(s => { logActivity(s, {kind: 'goal', text: `Timer fired: ${timer.label || 'unnamed'}`}); return true; });
@@ -64,12 +74,11 @@ export async function fireTimer(store, task, {now = Date.now()} = {}) {
   if (then.outbox) {
     // The item's slot has come: send it now, through its own claim, so a crash is `unknown` rather than a second send.
     // An item that was dropped or deleted since is said, not a crash.
-    const {sendOne, itemOf} = await import('./outbox.js');
-    if (!itemOf(store, then.outbox)) {
+    if (!item) {
       await say(store, goal, `Its item is gone, so nothing was sent.`);
       return {acted: true, sent: 'gone'};
     }
-    const out = await sendOne(store, then.outbox, {now});
+    const out = await sendOneSafe(store, item.id, now);
     if (!out.ok) {
       await say(store, goal, `Its item was not sent: ${String(out.reason || 'the app said no').slice(0, 200)}`);
       return {acted: true, sent: out.status};
@@ -78,6 +87,18 @@ export async function fireTimer(store, task, {now = Date.now()} = {}) {
   }
   return {acted: true};
 }
+
+/** Send at the slot, with the claim's refusals settled rather than thrown: an item the owner dropped or edited
+ * back to draft after it was scheduled is not a failing task — the queue would retry it, repeat the fired line and
+ * raise a failure notice for a send nobody wants. One settled line, no retry. */
+async function sendOneSafe(store, id, now) {
+  try { return await storeSendOne(store, id, now); }
+  catch (error) {
+    if (error?.status === 409 || error?.status === 404) return {ok: false, status: 'settled', reason: error.status === 404 ? 'the item is gone' : 'it is no longer waiting for its slot'};
+    throw error;
+  }
+}
+const storeSendOne = async (store, id, now) => (await import('./outbox.js')).sendOne(store, id, {now});
 
 /** Run one playbook step. The deterministic steps are in code and each is its own store update; a role step hands its
  * turn to a `bot-task`. Three failed runs in a row of one playbook pause that playbook, not the goal. */

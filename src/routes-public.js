@@ -7,7 +7,7 @@ import {activity} from '../shared/core.js';
 import * as wf from '../shared/workflow.js';
 import * as agent from './agent.js';
 import {peek} from './sqlite-store.js';
-import {hasFeature, BROWSER_ACCOUNTS_V1} from '../shared/device-features.js';
+import {hasFeature, BROWSER_ACCOUNTS_V1, SKILL_RUN_V1} from '../shared/device-features.js';
 import {onAgentTaskResult, continueBrowserWork, setBrowserResultHooks, finishReplacement} from './bot-browser.js';
 import {queueGroupRun, resumeBrowserRun} from './coordination.js';
 import {runOneBot} from './routes-groups.js';
@@ -243,11 +243,21 @@ export function publicRoutes(router, {auth, workspaces, version}) {
       }
       // A device that is stopping beats only to keep its running leases: it is handed nothing new (an older server ignores the field).
       const claimed = (stopping ? [] : agent.claimAgentTasks(store, device.id)).map(t => ({id: t.id, kind: t.kind, payload: JSON.parse(t.payload), attempts: t.attempts}));
-      // A task for a browser account goes only to an app that keeps them. One queued before this computer was rolled
-      // back to an older app is failed here, never run in its default profile.
-      const keepsAccounts = hasFeature(agent.readAgentFeatures(store, device.id), BROWSER_ACCOUNTS_V1);
-      const refused = keepsAccounts ? [] : claimed.filter(t => t.payload?.account).map(t => t.id);
-      if (refused.length) agent.failAgentTasks(store, refused, agent.missingFeatureLine(BROWSER_ACCOUNTS_V1));
+      // A task for a browser account goes only to an app that keeps them; a skill run only to one that reads the
+      // `check`. One queued before this computer was rolled back to an older app is failed here, never run blind:
+      // an old app would ignore the account (wrong sign-in) or the check (acting on a page the skill no longer fits).
+      // The report this beat carried was just recorded above, so reading it back is the same set; read from the store so a
+      // beat that carried no `features` still uses what this computer last said.
+      const kept = agent.readAgentFeatures(store, device.id);
+      const keepsAccounts = hasFeature(kept, BROWSER_ACCOUNTS_V1);
+      const keepsSkills = hasFeature(kept, SKILL_RUN_V1);
+      // A task can fail both gates (an account skill run on an app that has neither feature): the account line is
+      // the one that explains running in the wrong sign-in, so it wins; every such task is refused, never run.
+      const noAccounts = !keepsAccounts ? claimed.filter(t => t.payload?.account).map(t => t.id) : [];
+      const noSkills = !keepsSkills ? claimed.filter(t => t.payload?.skill === true && !noAccounts.includes(t.id)).map(t => t.id) : [];
+      const refused = [...noAccounts, ...noSkills];
+      if (noAccounts.length) agent.failAgentTasks(store, noAccounts, agent.missingFeatureLine(BROWSER_ACCOUNTS_V1));
+      if (noSkills.length) agent.failAgentTasks(store, noSkills, agent.missingFeatureLine(SKILL_RUN_V1));
       for (const id of refused) {
         try { await onAgentTaskResult(store, id, {resumeBrowser: resumeBrowserRun}); }
         catch (error) { console.error('Browser result:', error.message); }

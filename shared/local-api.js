@@ -489,10 +489,13 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     const next = body.blueprint || null;
     const checked = validateBlueprint(next, {goal, ceilings: ceilingsOf(goal), accounts: state.browserAccounts || [], connectors: state.connectors || []});
     if (!checked.ok) throw Object.assign(new Error(checked.problems[0] || 'That blueprint is not valid.'), {status: 400});
+    // The diff the card and the line show is what the apply changed — computed before the record moves, or it
+    // would compare the new blueprint with itself and always say "nothing".
+    const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
     goal.blueprint = next;
     goal.blueprintVersion = (goal.blueprintVersion || 0) + 1;
     save(state);
-    return {applied: [], version: goal.blueprintVersion, changes: sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next))};
+    return {applied: [], version: goal.blueprintVersion, changes};
   }
   // Intake and the templates run here too: both are pure, so one sentence becomes the same card.
   if (path === '/api/goals/intake' && method === 'POST') return intake(body.sentence, {services: state.services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});

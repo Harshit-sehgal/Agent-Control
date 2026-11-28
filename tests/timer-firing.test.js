@@ -55,12 +55,15 @@ test('a timer whose goal is gone does nothing', async t => {
 
 test('a timer on a lane at its cap waits, in the lane\'s own words, naming the account', async t => {
   const {store, task} = await rig(t);
-  // The lane has sent its cap today.
-  await store.update(s => {
-    s.outboxItems = Array.from({length: 10}, (_, i) => ({id: `x${i}`, lane: 'mail', status: 'sent', sentAt: new Date(NOW - 3600000).toISOString()}));
-    s.outboxItems.push({id: 'ob1', lane: 'mail', status: 'approved'});
-  });
-  const refusal = timerRefusal(store.read(), {...task.payload.timer, goalId: 'g1', botId: 'scout'}, {nowMs: NOW});
+  // The lane has sent its cap today — real `outbox_items` rows, which is what the firing re-check reads (the
+  // state mirror exists only in the /api/state response, never in the store document).
+  const {addItem} = await import('../src/outbox.js');
+  for (let i = 0; i < 10; i++) await addItem(store, {goalId: 'g1', lane: 'mail', account: 'sales@studio.test', action: {connector: {id: 'google', tool: 'gmail.send', args: {}}}, status: 'sent', title: `x${i}`}, {now: NOW - 3600000, makeId: () => `x${i}`});
+  store.run('UPDATE outbox_items SET scheduled_at=?, sent_at=? WHERE status=\'sent\'', new Date(NOW - 3600000).toISOString(), new Date(NOW - 3600000).toISOString());
+  await store.update(s => { for (const t of s.tasks) { t.runAt = new Date(NOW).toISOString(); } }); // the fixture clock
+  await addItem(store, {goalId: 'g1', lane: 'mail', account: 'sales@studio.test', action: {connector: {id: 'google', tool: 'gmail.send', args: {}}}, status: 'approved', title: 'ob1'}, {now: NOW, makeId: () => 'ob1'});
+  const {itemsOf} = await import('../src/outbox.js');
+  const refusal = timerRefusal(store.read(), {...task.payload.timer, goalId: 'g1', botId: 'scout'}, {nowMs: NOW, items: itemsOf(store, 'g1')});
   assert.match(refusal, /^This lane has sent all it may today, so nothing went out\. \(sales@studio\.test\)$/);
   // The firing sees the same moment the direct check saw: one clock for one decision.
   const out = await fireTimer(store, task, {now: NOW});

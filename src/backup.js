@@ -30,6 +30,7 @@ import {DEFAULT_WORKSPACE, ROLES} from './auth.js';
 import {readDocuments, readMemory, readAsks} from './sqlite-store.js';
 import {GRANT_CHOICES, isAskAction} from '../shared/asks.js';
 import {ITEM_STATUSES as OUTBOX_STATUSES} from '../shared/outbox.js';
+import {ACTIVITY_KINDS} from '../shared/activity-log.js';
 import {INTERRUPT_STATUSES} from '../shared/coordination.js';
 import {validWorkspaceId} from './workspaces.js';
 import {MAX_FILE_BYTES, sniffType, cleanFileName, validAttachmentId, base64Bytes} from '../shared/attachments.js';
@@ -412,7 +413,9 @@ export function validateBackup(document, {primaryWorkspace = false} = {}) {
     if (row.action === 'spend' && row.choice === 'always' && !row.scope) fail('Backup holds Always allow for a payment (spend) with no site. A payment Always allow is for one site, so it is refused.');
   }
   for (const row of document.tables.activity || []) {
-    if (!row || !['outside', 'perm', 'bots'].includes(row.kind) || typeof row.text !== 'string') fail(`Backup row ${row?.id ?? '?'} in activity is not valid.`);
+    // The kinds are the one list (`ACTIVITY_KINDS`), `goal` included: the goals features write it constantly, and
+    // a validator frozen at the pre-goal list would refuse every backup from a goal-using workspace.
+    if (!row || !ACTIVITY_KINDS.includes(row.kind) || typeof row.text !== 'string') fail(`Backup row ${row?.id ?? '?'} in activity is not valid.`);
   }
   jsonShape('group_runs', 'recipients', Array.isArray, 'a list');
   jsonShape('group_runs', 'trace', () => true, 'JSON');

@@ -180,10 +180,12 @@ export function goalRoutes(router) {
     return {items: itemsOf(c.store, goal.id), lanes: laneKeys(goal).map(k => ({key: k, ...laneSettings(goal, k)})), card: batchCard(goal, itemsOf(c.store, goal.id))};
   });
 
+  // A draft is always made as a draft: only the owner's answer moves it up the chain, so a member (or a run) can
+  // never file a self-approved or self-sent item. `status` from the body is ignored on purpose.
   router.add('POST', '/api/goals/:goal/outbox', 'member', async c => {
     const goal = goalOf(c, c.params.goal);
     const body = (await c.body()) || {};
-    const item = await addItem(c.store, {goalId: goal.id, ...body});
+    const item = await addItem(c.store, {goalId: goal.id, lane: body.lane, account: body.account, action: body.action, title: body.title, preview: body.preview});
     return {item};
   });
 

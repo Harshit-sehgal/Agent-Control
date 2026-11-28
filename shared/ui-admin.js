@@ -686,7 +686,7 @@ export const adminActions = {
     const one = rows.find(t => t.name === button.dataset.id);
     if (!one) throw new Error('That template is not one this app has.');
     openSheet(`<form id="template-install-form" data-template="${esc(one.name)}">
-      ${one.blanks.map(b => `<label class="fld"><span class="fld-l">${esc(b.label)}</span><input name="values.${esc(b.key)}" placeholder="${esc(b.placeholder || '')}" required></label>`).join('')}
+      ${one.blanks.map(b => `<label class="fld"><span class="fld-l">${esc(b.label)}</span><input name="${esc(b.key)}" placeholder="${esc(b.placeholder || '')}" required></label>`).join('')}
       <p class="fld-hint">${esc((one.powers || []).join(' · '))}</p>
       <button type="submit" class="btn primary">Install</button></form>`, {title: `Install "${one.title}"`, label: 'Install a template'});
   },
@@ -701,7 +701,7 @@ export const adminActions = {
     if (out?.secret) toast(`New secret. Update the sender now; it is not shown again.`);
   },
   'trigger-delete': async (button, ctx) => {
-    const ok = await confirmSheet({title: 'Delete this trigger?', body: `"${esc(button.dataset.name || '')}" stops accepting events. The sender's posts will be refused.`, confirm: 'Delete'});
+    const ok = await confirmSheet('Delete this trigger?', {confirm: 'Delete', danger: true, detail: `"${button.dataset.name || ''}" stops accepting events. The sender's posts will be refused.`});
     if (!ok) return;
     await api(`/api/triggers/${encodeURIComponent(button.dataset.id)}`, 'DELETE');
     await ctx.reload();
