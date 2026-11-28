@@ -21,6 +21,8 @@ const publicAccount = (store, record) => {
 function assertPaired(c, body) {
   const id = body?.deviceId;
   if (id === undefined || typeof id !== 'string') return; // a wrong type is the shape check's refusal, in cleanAccount
+  // An unpaired computer is a 400 here by long-standing contract (a PATCH naming one is a bad body, not a missing page), and
+  // the existing route tests pin it. The sentence is what a client shows, and it says exactly what to do.
   if (!c.store.get('SELECT id FROM agents WHERE id=? AND workspace_id=? AND revoked_at IS NULL', id, c.actor.workspaceId)) fail('That computer is not paired. Choose one in Settings → Local agents.');
 }
 
