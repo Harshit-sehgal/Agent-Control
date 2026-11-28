@@ -1303,7 +1303,7 @@ Phase 3's tree, so grep before you trust them.
 - ~~A `team-` chat key with unusual characters loses its push route. Group ids are server-made.~~ — **DONE**: `signinRoute` encodes the key (`tests/leftover-push-route.test.js`).
 - Weak spots in the tests:
   - ~~a vacuous `sent.length` assertion in the "cannot be posted" test~~ — **DONE**: it now proves the notifier was called and threw (the logged line and the made card), not only that nothing arrived (`tests/browser-account-heartbeat.test.js`);
-  - ~~the keeper's restore case is simulated with `kvSet`, not `importBackup`~~ — **DONE**: the backup case goes through `importBackup` with a stale report in place (`tests/browser-account-heartbeat.test.js`);
+  - ~~the keeper's restore case is simulated with `kvSet`, not `importBackup`~~ — **DONE**: the backup case goes through `importBackup` with a stale report in place (`tests/browser-account-heartbeat.test.js`), and the keeper-restore case is now a real export-and-restore too: `recordAccountReports` answers no fall for a first finding after a restore, and still answers one for a real fall;
   - ~~no test that forget or close clears the device's typed-secret memory~~ — **DONE**: forget keeps nothing typed, and the server letting an account go (and close) clears its typed memory (`tests/shared-browser-accounts.test.js`);
   - ~~there is no failed re-dispatch test for a released sign-in hold~~ — **DONE**: `#42` pins that a failed re-dispatch is logged and the other waiters still go on (`tests/signin-release.test.js`).
 - `BROWSER_STATUS.signin` is unreachable in chat (a harmless label). — **CLOSED**: a held page now says "Waiting for you to sign in" where it waits (the held-page line of `6ec36123`).

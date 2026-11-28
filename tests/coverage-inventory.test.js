@@ -30,3 +30,21 @@ test('the inventory names each file it counts, so nothing is quietly skipped', (
     }
   }
 });
+
+test('the whole tree is covered: source, tests and docs, not source alone', () => {
+  // The reviewer's point: an inventory over `shared/`, `src/`, `agent/` and `scripts/` says nothing about the tests or the
+  // documentation. This runs the same report and pins all three sections, so "no file left unchecked" covers the tree.
+  const out = execFileSync(process.execPath, [path.join(root, 'scripts/coverage-inventory.mjs')], {cwd: root, encoding: 'utf8'});
+  const tests = /^Tests: (\d+) node files, (\d+) Playwright smokes\s+\|\s+orphans: (\d+)\s+\|\s+thin: (\d+)$/m.exec(out);
+  assert.ok(tests, `the report has a tests section:\n${out.split('\n').slice(0, 4).join('\n')}`);
+  const [, nodeFiles, smokes, orphans, thin] = tests.map(Number);
+  assert.ok(nodeFiles > 300, `every node test file is counted (saw ${nodeFiles})`);
+  assert.ok(smokes >= 3, `the Playwright smokes are counted (saw ${smokes})`);
+  assert.equal(orphans, 0, 'no smoke or helper nothing runs');
+  assert.equal(thin, 0, 'no empty or test-less test file');
+  const docs = /^Docs: (\d+) markdown\s+\|\s+unreachable: (\d+)\s+\|\s+copied files not from shared\/: (\d+)$/m.exec(out);
+  assert.ok(docs, `the report has a docs section:\n${out.split('\n').slice(0, 4).join('\n')}`);
+  assert.ok(Number(docs[1]) > 20, `every markdown file is counted (saw ${docs[1]})`);
+  assert.equal(Number(docs[2]), 0, 'every doc is linked from the index');
+  assert.equal(Number(docs[3]), 0, 'every generated bundle file comes from shared/');
+});

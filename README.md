@@ -309,7 +309,7 @@ Note: on x.com, as on any site, a click on Post asks you unless you set Always a
 - `shared/`: the dashboard UI, its browser-safe logic, and the local transport. The Node server serves this folder directly.
 - `scripts/build-pages.js`: copies the files in `shared/assets.js` into `docs/` and marks the page browser-local, for the static GitHub Pages build (`npm run build:pages`).
 - `tests/`: unit tests, the HTTP integration test, and optional Playwright smoke tests.
-- `docs/ROADMAP.md`: phased path to the production architecture.
+- [`docs/README.md`](docs/README.md): the index of everything written about the project — deployment, operations, the agent protocol, the build plan, the roadmap, and the [design records](docs/superpowers/README.md) (specs, plans and reviews) it was built from.
 
 ### One UI, two transports
 
