@@ -1679,7 +1679,7 @@ async def signin_hand_back_without_a_sign_in_keeps_the_old_toast(page, base):
     await page.locator('#main [data-action="computer-handback"]').click()
     # `to_contain_text` cannot prove nothing extra was said, so the toast is checked for its whole sentence: a hand back
     # that answered no card says only that the bot has the browser back, and never "carries on" (handoff #34).
-    await expect(page.locator('#toast')).to_have_text('Writer has the browser back')
+    await expect(page.locator('#toast')).to_have_text("Writer has the browser back.")
     assert 'carries on' not in await page.locator('#toast').inner_text()
 
 
