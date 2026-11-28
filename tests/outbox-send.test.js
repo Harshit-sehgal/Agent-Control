@@ -338,3 +338,13 @@ test('a skill page held by the sign-in wall settles by what had run when the wal
   await expireBrowserTasks(store, {}, NOW + 61000);
   assert.equal(itemOf(store, 'ob2').status, 'failed', 'nothing acted: the send did not happen, and says so');
 });
+
+test('a browser item on a paused goal is not sent, in the goal\'s own words', async t => {
+  const {store} = await skillRig(t);
+  await store.update(s => { s.goals[0].status = 'paused'; });
+  await addItem(store, skillDraft(), {now: NOW, makeId: () => 'ob1'});
+  const out = await sendOne(store, 'ob1', {now: NOW + 1000, dispatch: async () => { throw new Error('must not dispatch'); }});
+  assert.equal(out.status, 'failed');
+  assert.match(out.reason, /goal is paused/);
+  assert.equal((store.read().browserRequests || []).length, 0, 'a paused goal opens no page');
+});

@@ -290,6 +290,7 @@ const rosterBot = (state, id) => (state.groups || []).flatMap(g => g.bots || [])
  * reports back. Anything the approval no longer covers — a replaced version, a revoked trust, a moved account, the
  * goal paused, no device that runs skills — refuses with one line and opens nothing. */
 async function sendSkillItem(store, claimed, ref, {at, goal, refuse, dispatch}) {
+  if (goal && !isActive(goal)) return refuse('its goal is paused, so nothing went out.');
   const state = store.read();
   const {findSkill, planSkillRun} = await import('../shared/services.js');
   const {profile, skill} = findSkill(state.services, ref);
@@ -297,7 +298,6 @@ async function sendSkillItem(store, claimed, ref, {at, goal, refuse, dispatch}) 
   if (skill.status !== 'trusted') return refuse('That skill is not trusted yet. Trust it on the service page, then send this.');
   const plan = planSkillRun(skill, profile, ref.params || {});
   if (!plan.ok) return refuse(plan.problems[0] || 'The skill plan was refused.');
-  if (goal && !isActive(goal)) return refuse('its goal is paused, so nothing went out.');
   const botId = typeof ref.botId === 'string' && ref.botId ? ref.botId : goal?.leadBotId || null;
   const bot = rosterBot(state, botId);
   if (!bot) return refuse('The bot that was to open this page is gone. Nothing was sent.');
