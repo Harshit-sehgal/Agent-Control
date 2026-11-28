@@ -221,3 +221,26 @@ test('an acting path asks even when the profile declares no `update` action, so 
   assert.equal(isActingPath(bare, 'https://supplier-a.example/part/AB-12'), false);
   assert.equal(isActingPath(null, 'https://supplier-a.example/cart/remove'), false);
 });
+
+test('a skill is a draft until the owner trusts it, and the version it was trusted at is the one that runs', async () => {
+  // The trust route had no control at all until this pass, so no skill could ever become trusted. This pins the state
+  // machine the route and the send both read.
+  const {cleanSkill, planSkillRun} = await import('../shared/services.js');
+  const profile = {domains: ['supplier-a.example']};
+  const raw = {service: 'supplier-a', action: 'read_item', version: 2, title: 'Read the price', steps: [{go: 'https://supplier-a.example/part/{sku}'}, {find: 'price', save: 'price'}], check: 'An order form is on the page', params: {sku: {example: 'AB-12'}}};
+  const {skill: draft} = cleanSkill(raw, {profile});
+  assert.equal(draft.status, 'draft', 'a skill never arrives trusted');
+  // Planning it is refused by name while it is a draft.
+  const refused = planSkillRun(draft, profile, {sku: 'AB-12'});
+  assert.equal(refused.ok, false);
+  assert.ok(refused.problems.some(p => /trusted/i.test(p)), JSON.stringify(refused.problems));
+  // The owner's tap makes it trusted at version 2, and then it plans.
+  const trusted = {...draft, status: 'trusted'};
+  const plan = planSkillRun(trusted, profile, {sku: 'AB-12'});
+  assert.equal(plan.ok, true, JSON.stringify(plan.problems));
+  assert.match(plan.url, /AB-12/);
+  // A newer draft is a new skill at a new version, so trusting v2 does not cover it.
+  const {skill: newer} = cleanSkill({...raw, version: 3}, {profile});
+  assert.equal(newer.status, 'draft');
+  assert.notEqual(newer.version, trusted.version);
+});

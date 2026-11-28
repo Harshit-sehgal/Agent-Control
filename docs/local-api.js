@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=2df3dd2023';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=2df3dd2023';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=2df3dd2023';
-import {ceilingsOf} from './goals.js?v=2df3dd2023';
-import {intake} from './intake.js?v=2df3dd2023';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=2df3dd2023';
-import {publicProfile} from './services.js?v=2df3dd2023';
-import {addTemplate, removeTemplate} from './templates.js?v=2df3dd2023';
-import {initialState, cleanText} from './core.js?v=2df3dd2023';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=2df3dd2023';
-import {RETENTION_DEFAULTS} from './retention.js?v=2df3dd2023';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=2df3dd2023';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=2df3dd2023';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=2df3dd2023';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=2df3dd2023';
-import {createThread, titleFrom} from './threads.js?v=2df3dd2023';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=2df3dd2023';
-import {simulateGroup} from './group-simulator.js?v=2df3dd2023';
-import {BUSY_STATUSES} from './run-state.js?v=2df3dd2023';
-import {botSettings} from './bot-settings.js?v=2df3dd2023';
-import {denyBrowserRequest} from './bot-browser.js?v=2df3dd2023';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=2df3dd2023';
-import {applyPreset} from './presets.js?v=2df3dd2023';
-import {setLimits} from './limits.js?v=2df3dd2023';
-import {activityPage} from './activity-log.js?v=2df3dd2023';
-import {withLocalLock} from './locks.js?v=2df3dd2023';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=2df3dd2023';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=2df3dd2023';
+import {briefingMessage} from './briefing.js?v=948f9268cb';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=948f9268cb';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=948f9268cb';
+import {ceilingsOf} from './goals.js?v=948f9268cb';
+import {intake} from './intake.js?v=948f9268cb';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=948f9268cb';
+import {publicProfile} from './services.js?v=948f9268cb';
+import {addTemplate, removeTemplate} from './templates.js?v=948f9268cb';
+import {initialState, cleanText} from './core.js?v=948f9268cb';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=948f9268cb';
+import {RETENTION_DEFAULTS} from './retention.js?v=948f9268cb';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=948f9268cb';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=948f9268cb';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=948f9268cb';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=948f9268cb';
+import {createThread, titleFrom} from './threads.js?v=948f9268cb';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=948f9268cb';
+import {simulateGroup} from './group-simulator.js?v=948f9268cb';
+import {BUSY_STATUSES} from './run-state.js?v=948f9268cb';
+import {botSettings} from './bot-settings.js?v=948f9268cb';
+import {denyBrowserRequest} from './bot-browser.js?v=948f9268cb';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=948f9268cb';
+import {applyPreset} from './presets.js?v=948f9268cb';
+import {setLimits} from './limits.js?v=948f9268cb';
+import {activityPage} from './activity-log.js?v=948f9268cb';
+import {withLocalLock} from './locks.js?v=948f9268cb';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=948f9268cb';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=948f9268cb';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -508,6 +508,17 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     found.rules = {...found.rules, confirmedByOwner: true, confirmedAt: new Date().toISOString()};
     save(state);
     return {service: publicProfile(found)};
+  }
+  // Trusting a skill: the demo keeps the same `status` the server does, so an untrusted draft stays unrunnable here too.
+  if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills\/([A-Za-z0-9_-]+)\/trust$/)) && method === 'POST') {
+    const found = (state.services || []).find(x => x.service === m[1]);
+    if (!found) throw Object.assign(new Error('That service is not defined.'), {status: 404});
+    const skill = (found.skills || []).find(k => k.action === m[2]);
+    if (!skill) throw Object.assign(new Error('That skill is not waiting to be trusted.'), {status: 409});
+    if (Number.isInteger(body.version) && body.version !== skill.version) throw Object.assign(new Error('That skill is not waiting to be trusted.'), {status: 409});
+    skill.status = 'trusted';
+    save(state);
+    return {skill};
   }
   if ((m = path.match(/^\/api\/goal-templates\/([A-Za-z0-9_-]+)\/fill$/)) && method === 'POST') {
     const template = BUILT_IN_GOAL_TEMPLATES.find(t => t.name === m[1]) || (state.goalTemplates || []).find(t => t.name === m[1]);

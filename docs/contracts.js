@@ -14,9 +14,9 @@
  *
  * Pure functions over bot records, like the other shared modules.
  */
-import {validHttpUrl} from './core.js?v=2df3dd2023';
-import {fail} from './errors.js?v=2df3dd2023';
-import {BASIC_KIT, isBasicKit, isAskAction, verdict} from './asks.js?v=2df3dd2023';
+import {validHttpUrl} from './core.js?v=948f9268cb';
+import {fail} from './errors.js?v=948f9268cb';
+import {BASIC_KIT, isBasicKit, isAskAction, verdict} from './asks.js?v=948f9268cb';
 
 export const CONTRACT_VERSION = 1;
 
