@@ -119,7 +119,7 @@ test('the wrong account is never the fallback: an account that is gone', async t
   assert.equal(tasks(store).length, 0);
 });
 
-test('the wrong account is never the fallback: a computer without browser-accounts-v1', async t => {
+test('the wrong computer is never the fallback: a computer without browser-accounts-v1', async t => {
   const {store, pair, setup} = await rig(t);
   const pc1 = pair('Desk', ['browser.capture'], {features: []});
   pair('Fresh', ['browser.capture'], {features: [BROWSER_ACCOUNTS_V1]});
@@ -129,7 +129,7 @@ test('the wrong account is never the fallback: a computer without browser-accoun
   assert.equal(tasks(store).length, 0);
 });
 
-test('the wrong account is never the fallback: an install that opens pages only on the server, or has one beside the device', async t => {
+test('the wrong computer is never the fallback: an install that opens pages only on the server, or has one beside the device', async t => {
   const {store, pair, setup} = await rig(t, {requests: ['br1', 'br2']});
   const pc1 = pair('Desk', ['browser.capture']);
   await setup({account: ACCOUNT, deviceId: pc1});
@@ -142,16 +142,18 @@ test('the wrong account is never the fallback: an install that opens pages only 
   assert.deepEqual(tasks(store).map(r => r.agent_id), [pc1]);
 });
 
-test('the wrong account is never the fallback: a revoked or permissionless computer', async t => {
+test('the wrong computer is never the fallback: a revoked one says not available, one without the grant says what to grant', async t => {
   const {store, pair, setup} = await rig(t, {requests: ['br1', 'br2']});
   pair('Laptop', ['browser.capture']);
   const pc1 = pair('Desk', ['browser.capture']);
   await setup({account: ACCOUNT, deviceId: pc1});
   agent.revokeAgent(store, pc1);
   await assert.rejects(browser.dispatchBrowserRequest(store, 'br1', {runtime: agentOnly}), e => e.status === 409 && e.message === NOT_PINNED_LINE);
+  // Paired, alive, features in order: the only thing missing is the browser grant, so the sentence says that,
+  // not "pair it again" for a healthy computer.
   const other = pair('Reader', ['http.check']);
   await setup({account: ACCOUNT, deviceId: other});
-  await assert.rejects(browser.dispatchBrowserRequest(store, 'br2', {runtime: agentOnly}), e => e.status === 409 && e.message === NOT_PINNED_LINE);
+  await assert.rejects(browser.dispatchBrowserRequest(store, 'br2', {runtime: agentOnly}), e => e.status === 409 && e.message === 'This bot\'s browser account is on a computer that has not been granted browser access. Grant it in Settings → Local agents.');
   assert.equal(tasks(store).length, 0);
   assert.equal(store.read().browserRequests[0].status, 'pending');
 });

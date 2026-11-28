@@ -54,7 +54,7 @@ export function agentOnline(row, nowMs = Date.now()) {
 export const missingFeatureLine = name =>
   `This needs a newer app on your computer: it does not report ${name}. Update the app on your computer, then try again.`;
 
-const agentMay = (row, kind) => { try { const list = JSON.parse(row.permissions || '[]'); return Array.isArray(list) && list.includes(kind); } catch { return false; } };
+export const agentMay = (row, kind) => { try { const list = JSON.parse(row.permissions || '[]'); return Array.isArray(list) && list.includes(kind); } catch { return false; } };
 
 /** The list of device features a piece of work needs, read once and failing closed: nothing is none, a string is one
  * name, a list of names is itself, and anything else is a name no device reports, so the chooser refuses instead of ignoring it. */

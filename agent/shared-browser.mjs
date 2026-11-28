@@ -346,7 +346,10 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
   async function takeover(botId, account = null) {
     checkAccount(account);
     const key = tabKey(account, botId);
-    if (driving && driving.key !== key) throw conflict('You are already driving another bot\'s tab. Hand it back first.');
+    // One thing may be driven at a time: another bot's tab, or the same bot's tab on another account.
+    if (driving && driving.key !== key) throw conflict(driving.botId === botId
+      ? 'You are already driving this bot\'s tab on another account. Hand it back first.'
+      : 'You are already driving another bot\'s tab. Hand it back first.');
     const first = !driving;
     if (first) { driving = {key, botId, account}; const lane = lanes.get(key); if (lane) lane.epoch++; notify(); }
     armIdle();
@@ -582,13 +585,14 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
         && driving?.key !== key && !lanes.has(key) && !opening.has(key) && watched?.key !== key);
       for (const [key] of idle) tabs.delete(key);
       const reaped = new Set(idle.map(([, entry]) => entry.account).filter(Boolean));
-      await Promise.all([...reaped].map(async account => { await saveSoon(live, account); savedAt.set(account, at); }));
+      // A save that fails stamps nothing (`saveJar` stamps on success only), so the next pass a minute later
+      // tries again instead of the account waiting the whole ten-minute interval on a broken disk.
+      await Promise.all([...reaped].map(async account => { await saveSoon(live, account); }));
       for (const [, entry] of idle) await bounded(live.closeTab(entry.tab));
       // 2. Save: each account context not saved in ten minutes.
       for (const account of [...contexts.keys()]) {
         if ((savedAt.get(account) ?? 0) + SAVE_MS > at) continue;
         await saveSoon(live, account);
-        savedAt.set(account, at);
       }
       // 3. Close: a context with no tab and no keeper, after it is saved. It comes back from its jar.
       const ids = jarIds();

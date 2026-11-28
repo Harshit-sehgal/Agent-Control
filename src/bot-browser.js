@@ -11,6 +11,7 @@
 import {startSweep} from './interval.js';
 import * as agent from './agent.js';
 import {browserRuntime} from './browser-runtime.js';
+import {browserLive} from './browser-live.js';
 import {fail} from '../shared/errors.js';
 import {addChatMessages} from '../shared/chats.js';
 import {browserAccountOf, browserDeviceOf, repointDevice} from '../shared/browser-accounts.js';
@@ -54,6 +55,18 @@ const ACCOUNT_NOT_PINNED = 'This bot\'s browser account is on a computer that is
 /** Said when a takeover would open an account bot's page in the server's browser, which holds no account. */
 const ACCOUNT_TAKEOVER = 'This bot signs in as a browser account, which lives on its computer. Take over from the bot\'s Computer view instead.';
 
+/** Said when the computer holding a bot's browser account is refused a task. `chooseDevice` says `not-pinned` both for a
+ * computer that is revoked, gone or quiet and for one that is paired and alive but was never granted browser access, so
+ * the sentence says which of the two it is: the owner is told the exact thing to fix, not sent re-pairing a healthy
+ * computer that only needs its grant. */
+function accountNotPinned(store, account) {
+  const row = typeof store?.get === 'function' && account?.deviceId
+    ? store.get('SELECT * FROM agents WHERE id=? AND revoked_at IS NULL', account.deviceId) : null;
+  if (row && agent.agentOnline(row) && !agent.agentMay(row, 'browser.capture'))
+    return 'This bot\'s browser account is on a computer that has not been granted browser access. Grant it in Settings → Local agents.';
+  return ACCOUNT_NOT_PINNED;
+}
+
 /** The lane a bot's pages queue on in the server's shared browser: its workspace and its id. The runtime is one
  * process for every workspace, and every workspace has a bot called `atlas`. */
 export const browserLane = (store, botId) => `${store?.dbPath || ''}\u0000${botId || ''}`;
@@ -79,7 +92,7 @@ export async function dispatchBrowserRequest(store, id, {actor = null, runtime =
   if (!here) {
     const chosen = agent.chooseDevice(store, {kind: request.kind, deviceId: pin, needs: wants});
     if (chosen.reason === 'agent-offline') fail(OFFLINE, 409);
-    if (chosen.reason === 'not-pinned' && account) fail(ACCOUNT_NOT_PINNED, 409);
+    if (chosen.reason === 'not-pinned' && account) fail(accountNotPinned(store, account), 409);
     if (chosen.reason === 'not-pinned') fail('This bot\'s computer is not available. Pair it again, or choose another computer on the bot\'s profile.', 409);
     if (chosen.reason === 'missing-feature') fail(agent.missingFeatureLine(chosen.feature), 409);
     agentId = chosen.agent?.id || null;
@@ -364,13 +377,15 @@ export function startBrowserExpiry(ws, intervalMs = 30000) {
 
 /** Revoke a computer and finish the pages it will never open. Revoking fails its queued and running work, and a run
  * waiting on one of those pages only carries on when its request is finished, so each page's request is told here:
- * the admin's revoke and a re-pair both come through this. */
-export async function revokeAgentFinishingPages(store, agentId, hooks = {}) {
+ * the admin's revoke and a re-pair both come through this. The live hub is told at once, so the revoked computer
+ * stops serving the live view the moment it is revoked, not when its last poll goes stale. */
+export async function revokeAgentFinishingPages(store, agentId, hooks = {}, hub = browserLive) {
   const pages = store.all(
     "SELECT id FROM agent_tasks WHERE agent_id=? AND kind IN ('browser.capture','browser.action') AND status IN ('queued','running')",
     agentId,
   ).map(task => task.id);
   const result = agent.revokeAgent(store, agentId);
+  hub.drop(agentId);
   for (const id of pages) {
     try { await onAgentTaskResult(store, id, hooks); }
     catch (error) { console.error('Browser revocation:', error.message); }
@@ -407,6 +422,8 @@ export async function finishReplacement(store, agentId, hooks = {}) {
     for (const id of old) agent.revokeAgent(store, id);
     for (const id of [agentId, ...listed]) store.run('DELETE FROM kv WHERE key=?', agent.replacesKey(id));
   });
+  // The retired computers stop serving the live view at once, not when their last poll goes stale.
+  for (const id of old) browserLive.drop(id);
   for (const id of pages) {
     try { await onAgentTaskResult(store, id, hooks); }
     catch (error) { console.error('Browser revocation:', error.message); }

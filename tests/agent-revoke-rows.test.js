@@ -47,3 +47,38 @@ test('a revoked computer is not read as holding an account any more', async t =>
   // The other computer's own report is what reads, so the revoked one's sign-in state cannot show on it.
   assert.deepEqual(agent.readAccountReports(store, other.agentId), []);
 });
+
+test('revoking tells the live hub at once: the computer stops serving the view before its poll goes stale', async t => {
+  const {store, agentId} = await rig(t);
+  const {browserLive, createLiveHub} = await import('../src/browser-live.js');
+  const {revokeAgentFinishingPages} = await import('../src/bot-browser.js');
+  // A private hub, as the routes would wire it, so the test sees only its own devices.
+  const hub = createLiveHub();
+  // The computer polls, so it is the workspace's live device and the one that polled last.
+  hub.agentSync('default', agentId, {});
+  hub.agentSync('other', agentId, {});
+  assert.equal(hub.agentLive('default', agentId), true);
+  assert.equal(hub.agentId('default'), agentId);
+  // The revoke path the route and a re-pair both come through, told the hub it serves.
+  await revokeAgentFinishingPages(store, agentId, {}, hub);
+  assert.equal(hub.agentLive('default', agentId), false, 'its space is gone, not waiting out the poll freshness');
+  assert.equal(hub.agentLive('other', agentId), false, 'in every workspace it polled in');
+  assert.equal(hub.agentId('default'), null, 'and it is no longer the computer that polled last');
+  // The process's own singleton is the hub the route passes when nobody names one, and the drop reaches it too.
+  browserLive.agentSync('default', agentId, {});
+  await revokeAgentFinishingPages(store, agentId);
+  assert.equal(browserLive.agentLive('default', agentId), false);
+  browserLive.close();
+  hub.close();
+});
+
+test('a refusal is answered in the view\'s own shape, and registers no viewer', async t => {
+  const {createLiveHub} = await import('../src/browser-live.js');
+  const hub = createLiveHub();
+  // Nobody has polled: the refusal says so through the same keys a real view uses.
+  const out = hub.refused('default', 'web', {agentId: null, notice: 'This bot\'s browser account is on a computer that is not available.'});
+  assert.deepEqual(out, {botId: 'web', agent: false, seq: 0, changed: false, notice: 'This bot\'s browser account is on a computer that is not available.'});
+  assert.equal(hub.agentId('default'), null, 'asking for a refused view creates nothing');
+  assert.throws(() => hub.refused('default', 'web', {agentId: null}), /needs its notice/);
+  hub.close();
+});

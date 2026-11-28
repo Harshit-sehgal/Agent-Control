@@ -87,3 +87,27 @@ test('a server-started run holds the lock through its drain, so a pair is refuse
   assert.equal(paired.status, 'taken', 'the pair goes once the run has drained');
   releaseLock(paired.lock);
 });
+
+test('a server-started run is refused while the previous one drains, and goes once it has', (t) => {
+  const d = dir(t), file = path.join(d, 'state.lock');
+  // The restarted server's previous child still drains: its tasks finish and report, and it holds the lock until they do.
+  const draining = takeLock(file, {pid: 808});
+  assert.equal(draining.status, 'taken');
+  // The new server starts its own run. `run` asks with `required: false`, which softens only a folder that cannot
+  // hold a lock — never a live holder — so the new run is refused with the "another agent process holds …" line,
+  // never run beside the drain against one config and one set of jars.
+  for (const ask of [808 + 101, 808 + 102]) assert.equal(takeLock(file, {pid: ask, alive: pid => pid === 808}).status, 'held', 'a second run waits out the drain');
+  // The drain refreshes as it finishes its last tasks: still alive, still refused.
+  refreshLock(draining.lock);
+  assert.equal(takeLock(file, {pid: 909, alive: pid => pid === 808}).status, 'held');
+  // The drain ends. The lock is given back and the new run takes it and goes.
+  releaseLock(draining.lock);
+  const started = takeLock(file, {pid: 909});
+  assert.equal(started.status, 'taken', 'the run goes once the drain has finished');
+  releaseLock(started.lock);
+  // And the refusal is a hard one: `run`'s `required: false` softens an unwritable folder only, so a held lock
+  // must fail the start, not fall through to running unlocked beside the holder.
+  const source = fs.readFileSync(new URL('../agent/agent.mjs', import.meta.url), 'utf8');
+  assert.match(source, /if \(got\.status === 'held'\) fail\(/, 'a held lock fails the start');
+  assert.match(source, /async function run\(\) \{[\s\S]{0,200}lockOrFail\(\{required: false\}\)/, 'run asks with required: false, which never softens a held lock');
+});

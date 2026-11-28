@@ -90,6 +90,17 @@ test('one bot on two accounts gets two tabs and two lanes; the same account and 
   await sb.handback('scout');
 });
 
+test('the owner holds one of a bot\'s two account tabs at a time, and the conflict names the account', async t => {
+  const {sb} = rig(t, {jars: memJars({[A]: [who('alice')], [B]: [who('bob')]})});
+  await sb.takeover('scout', A);
+  await assert.rejects(sb.takeover('scout', B), error => error.status === 409 && /already driving this bot's tab on another account/.test(error.message),
+    'the same bot on another account is still one-tab-at-a-time, and the sentence says why');
+  await sb.takeover('scout', A);
+  await sb.handback('scout');
+  await sb.takeover('scout', B);
+  await sb.handback('scout');
+});
+
 test('a stale context after the browser died is never used: the tab and context come back from the jar', async t => {
   const {sb, processes} = rig(t, {jars: memJars({[A]: [who('alice')]})});
   assert.equal((await sb.run('scout', {url: URL_, account: A})).text, 'alice');

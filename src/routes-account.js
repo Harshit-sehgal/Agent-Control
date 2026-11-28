@@ -8,6 +8,7 @@ import * as backup from './backup.js';
 import * as notifications from './notifications.js';
 import {deleteProvider} from './ai-providers.js';
 import {revokeAgentFinishingPages} from './bot-browser.js';
+import {browserLive} from './browser-live.js';
 import {resumeBrowserRun} from './coordination.js';
 import {DEFAULT_WORKSPACE, ROLES, clearCookie} from './auth.js';
 import {fail} from './http.js';
@@ -27,6 +28,8 @@ function clearWorkspaceAccount(store, {userId, email}) {
   store.run('DELETE FROM notifications WHERE user_id=?', userId);
   if (!email) return;
   const stamp = new Date().toISOString();
+  // The live hub is told before the rows go, so a device of this account stops serving the live view at once.
+  for (const {id} of store.all('SELECT id FROM agents WHERE paired_by=? AND revoked_at IS NULL', email)) browserLive.drop(id);
   store.run("UPDATE agents SET status='revoked', revoked_at=?, secret_enc=NULL WHERE paired_by=? AND revoked_at IS NULL", stamp, email);
   store.run(`UPDATE agent_tasks SET status='failed', error=?, lease_until=NULL, updated_at=?, completed_at=?
     WHERE status IN ('queued','running') AND agent_id IN (SELECT id FROM agents WHERE paired_by=?)`,

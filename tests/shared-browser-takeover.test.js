@@ -183,7 +183,7 @@ test('the owner holds one tab at a time, a hand back is idempotent, and a hand b
   t.after(() => sb.close());
   await sb.takeover('bot-a');
   await sb.takeover('bot-a');
-  await assert.rejects(sb.takeover('bot-b'), error => error.status === 409 && /already driving/.test(error.message));
+  await assert.rejects(sb.takeover('bot-b'), error => error.status === 409 && /already driving another bot's tab/.test(error.message));
   await sb.handback('bot-b');
   assert.equal(sb.owner(), 'bot-a');
   await sb.handback('bot-a');

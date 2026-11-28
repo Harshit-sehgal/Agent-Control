@@ -86,9 +86,10 @@ export function liveRoutes(router, {workspaces}) {
     const botId = botOf(c), {state, url, title, site} = entryOf(c, botId), line = lineOf(c, botId);
     // `features` is what the view needs to know whether to offer the masked Password and Code fields.
     const features = featuresOf(c, line.agentId), extra = {state, url, title, site, features};
-    // An account's tab is never cast by a computer that would ignore the account: nobody is asked to watch it.
+    // An account's tab is never cast by a computer that would ignore the account: nobody is asked to watch it. The
+    // refusal is answered in `view`'s own shape, so the two cannot drift apart.
     const refusal = accountRefusal(c, line);
-    if (refusal) return {botId, agent: hub.agentLive(c.actor.workspaceId, line.agentId), seq: 0, changed: false, notice: refusal, ...extra};
+    if (refusal) return {...hub.refused(c.actor.workspaceId, botId, {agentId: line.agentId, notice: refusal}), ...extra};
     return {...hub.view(c.actor.workspaceId, botId, {after: Number.isFinite(after) ? after : undefined, agentId: line.agentId, account: line.account}), ...extra};
   });
   router.add('POST', '/api/browser-live/:botId/input', 'admin', async c => {
