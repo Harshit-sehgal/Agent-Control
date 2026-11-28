@@ -99,4 +99,11 @@ export async function rawBody(req, limit = 64 * 1024) {
   for await (const chunk of req) { total += chunk.length; if (total > limit) fail('Request too large.', 413); chunks.push(chunk); }
   return Buffer.concat(chunks).toString('utf8');
 }
-export function safeJson(raw) { try { return JSON.parse(raw || '{}'); } catch { fail('Invalid JSON.', 400); } }
+export function safeJson(raw) {
+  let value;
+  try { value = JSON.parse(raw || '{}'); } catch { fail('Invalid JSON.', 400); }
+  // A literal `null`, a number or a string parses fine but breaks every reader that takes fields off it — a
+  // body-shape mistake must be a 400 said here, not a TypeError the dispatcher answers 500.
+  if (value === null || typeof value !== 'object') fail('Body must be a JSON object.', 400);
+  return value;
+}

@@ -23,6 +23,7 @@
 import {cleanText, validHttpUrl} from './core.js';
 import {fail} from './errors.js';
 import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js';
+import {profileFor, pageAction, mayAct, isActingPath} from './services.js';
 import {botSettings} from './bot-settings.js';
 import {controlFence} from './reply-blocks.js';
 import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js';
@@ -48,6 +49,8 @@ export const MAX_BROWSER_REQUESTS = 200;
 /** A request is open while it waits on the owner, a computer or a sign-in: it holds its run, so it is never pruned. */
 export const OPEN_REQUEST_STATUSES = ['pending', 'dispatched', 'signin'];
 export const STEP_OPS = ['navigate', 'click', 'type', 'waitFor', 'read', 'scroll'];
+/** The two read steps only a trusted skill run carries (spec §8.2, §11.4): a model's block cannot name them. */
+export const SKILL_STEP_OPS = ['find', 'save'];
 const INTERACTIVE = ['click', 'type'];
 // One fence grammar shared with every other control block (see bot-link.js):
 // the last block in a reply may be unclosed, and the strip path removes it.
@@ -168,8 +171,14 @@ export function plainMarkup(text) {
 /** Validate one request body into the agent task it becomes. A step targets an
  * element by `index` from the result's numbered list, or by `selector` when a
  * page is stable enough to name it. An index is what lets a second request act
- * on a page the model has only read once. */
-export function validateBrowserRequest(body) {
+ * on a page the model has only read once.
+ *
+ * `trusted` is the server's own flag, set only for the run of a skill it compiled from an owner-trusted record:
+ * it lets a step name its control by meaning (`by`, spec §11.4), adds the skill's two read steps (`find`, `save`),
+ * and carries `check` — the sentence the device reads on the page before the steps (a page that no longer fits is
+ * a broken skill: nothing acts on it) and again after them (that is the going-out evidence). No model text reaches
+ * this flag: a model's block is validated without it, where these fields are refused or dropped. */
+export function validateBrowserRequest(body, {trusted = false} = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) fail('A browser request must be an object.');
   const url = validHttpUrl(cleanText(body.url, 2000));
   if (!url) fail('A browser request needs a public http(s) url.');
@@ -177,7 +186,7 @@ export function validateBrowserRequest(body) {
   if (!Array.isArray(raw)) fail('Browser steps must be a list.');
   if (raw.length > MAX_STEPS) fail(`A browser request may have at most ${MAX_STEPS} steps.`);
   const steps = raw.map(step => {
-    if (!step || typeof step !== 'object' || !STEP_OPS.includes(step.op)) fail(`Each step needs an op: ${STEP_OPS.join(', ')}.`);
+    if (!step || typeof step !== 'object' || (!STEP_OPS.includes(step.op) && !(trusted && SKILL_STEP_OPS.includes(step.op)))) fail(`Each step needs an op: ${STEP_OPS.join(', ')}.`);
     const out = {op: step.op};
     if (step.op === 'scroll') {
       const times = Number(step.times);
@@ -185,13 +194,24 @@ export function validateBrowserRequest(body) {
     } else if (step.op === 'navigate') {
       out.url = validHttpUrl(cleanText(step.url, 2000));
       if (!out.url) fail('A navigate step needs a public http(s) url.');
+    } else if (step.op === 'find') {
+      out.by = cleanText(step.by, 200);
+      if (!out.by) fail('A find step needs the words it looks for.');
+      if (typeof step.save === 'string' && cleanText(step.save, 40)) out.save = cleanText(step.save, 40);
+    } else if (step.op === 'save') {
+      out.save = cleanText(step.save, 40);
+      if (!out.save) fail('A save step needs the name its text is kept under.');
     } else {
-      const index = Number(step.index);
-      if (Number.isInteger(index) && index >= 1 && index <= MAX_ELEMENT_INDEX) out.index = index;
+      const by = trusted ? cleanText(step.by, 200) : '';
+      if (by) out.by = by;
       else {
-        // A read with nothing named reads the whole page.
-        out.selector = cleanText(step.selector, 300) || (step.op === 'read' ? 'body' : '');
-        if (!out.selector) fail(`A ${step.op} step needs an index from the last result, or a CSS selector.`);
+        const index = Number(step.index);
+        if (Number.isInteger(index) && index >= 1 && index <= MAX_ELEMENT_INDEX) out.index = index;
+        else {
+          // A read with nothing named reads the whole page.
+          out.selector = cleanText(step.selector, 300) || (step.op === 'read' ? 'body' : '');
+          if (!out.selector) fail(`A ${step.op} step needs an index from the last result, or a CSS selector.`);
+        }
       }
     }
     if (step.op === 'type') out.text = cleanText(step.text, 2000);
@@ -202,7 +222,13 @@ export function validateBrowserRequest(body) {
   const find = cleanText(body.find, 200);
   // "part": the next part of a long page, which the last excerpt named. Part 1 is the page as it is first read.
   const part = Number(body.part);
-  return {kind: steps.length ? 'browser.action' : 'browser.capture', url, steps, ...(find ? {find} : {}), ...(Number.isInteger(part) && part >= 2 && part <= MAX_PAGE_PARTS ? {part} : {})};
+  // Seeing the page (spec §7.4): `look` asks for a JPEG of it, `images` for its main images, and `render` asks for a real
+  // browser even when the plain read would do. They are opt-in, sent per page, and the ceiling that allows a signed-in
+  // page is checked where the account is known, not here.
+  const check = trusted ? cleanText(body.check, 300) : '';
+  return {kind: steps.length ? 'browser.action' : 'browser.capture', url, steps, ...(find ? {find} : {}), ...(Number.isInteger(part) && part >= 2 && part <= MAX_PAGE_PARTS ? {part} : {}),
+    ...(body.look === true ? {look: true} : {}), ...(body.images === true ? {images: true} : {}), ...(body.render === true ? {render: true} : {}),
+    ...(trusted && body.skill === true ? {skill: true} : {}), ...(check ? {check} : {})};
 }
 
 /** Every browser block in a reply, validated. An invalid block is reported,
@@ -292,15 +318,43 @@ export function onSite(host, site) {
   return Boolean(h && s && (h === s || h.endsWith(`.${s}`)));
 }
 
+/** The path words that mean a page is the account's own, not its wall: a signed-in bot that opens a change-password form
+ * shows a password field too, and treating that as the wall would hold a healthy run (handoff §6.2). */
+const SIGNED_IN_PATH = /^\/(?:[\w-]+\/)*(?:settings?|account|profile|password|security|preferences|user|me)(?:\/|$)/i;
+
+/** A host a browser account's *site* may not be: a loopback, a LAN address, a single-label name (`router`, `nas`) or a
+ * `.local`/`.internal` name. Used where the app decides whether a keeper's reading is about an account's real site, not in
+ * `signinPage` itself: a page read still reports its own host, which is what the device tests against a local server. */
+export function localHost(host) {
+  const name = String(host ?? '').toLowerCase();
+  if (!name) return true;
+  if (name === 'localhost' || name.endsWith('.localhost')) return true;
+  if (name.endsWith('.local') || name.endsWith('.internal') || name.endsWith('.lan') || name.endsWith('.home')) return true;
+  if (!name.includes('.')) return true;
+  // An IPv4 or IPv6 literal, or a private range.
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(name)) {
+    const [a, b] = name.split('.').map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  if (name.includes(':')) return true;
+  return false;
+}
+
 /** The site to sign in to for a page result: `signinSite` of where the page ended, else, when the page shows a visible
- * password field (the snapshot lists only visible elements), the page's own host, else null. */
-export function signinPage(result) {
+ * password field (the snapshot lists only visible elements) and nothing says the account is signed in, the page's own
+ * host, else null. `signedIn` lets a caller that knows the page is a signed-in one say so. */
+export function signinPage(result, {signedIn = false} = {}) {
   const r = result && typeof result === 'object' ? result : {};
   const url = r.finalUrl || r.url;
   const site = signinSite(url);
   if (site) return site;
+  if (signedIn) return null;
   if (!(Array.isArray(r.elements) ? r.elements : []).some(e => e && e.tag === 'input' && e.type === 'password')) return null;
-  try { return new URL(url).hostname.toLowerCase() || null; } catch { return null; }
+  try {
+    const u = new URL(url);
+    if (SIGNED_IN_PATH.test(u.pathname)) return null;
+    return u.hostname.toLowerCase() || null;
+  } catch { return null; }
 }
 
 /** Page text the next bot turn can draft from: `limit` characters at most. `part` (from 1) reads a long page in
@@ -652,7 +706,20 @@ export function recordBrowserRequests(state, {bot, groupId, chatKey, output, dep
     if (no) { say(`${bot.name} asked to ${describe(item.request)}, but you declined that in this task, so it was not asked again.`); invalid.push(`the owner declined ${no.action === 'browser.use' ? 'opening' : no.action} ${hostOf(no.target)} in this task; do not ask for it again.`); continue; }
     // Per page: every site the request reaches that is not one of the run's private hosts asks, including one a
     // `navigate` step opens after a private first page.
-    const decision = decide(state, bot, needs, {readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
+    // A service profile can only narrow what a page visit may do (spec §11.1): if the page is on a service the owner
+    // defined, and the profile marks that action `never` or asks each time, the gate follows it. `mayAct` takes the
+    // gate's own answer and returns the stricter of the two, so a profile never widens anything.
+    const pageUrl = item.request?.url || item.request?.steps?.find(x => x?.op === 'navigate')?.url || '';
+    const profile = profileFor(state, pageUrl);
+    // An acting path is never a plain open, whatever the profile says about `update`: it goes through an ask (spec §11.4).
+    const acting = isActingPath(profile, pageUrl);
+    const decision0 = decide(state, bot, needs, {goalId: run?.goalId || null, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
+    const narrowed = profile
+      ? (acting ? 'ask' : mayAct(profile.actions?.[pageAction(profile, pageUrl)], {grant: decision0.verdict === 'allow' ? 'allow' : decision0.verdict === 'deny' ? 'deny' : 'ask'}))
+      : decision0.verdict;
+    const decision = narrowed === decision0.verdict ? decision0 : narrowed === 'deny'
+      ? {verdict: 'deny', message: `${profile.service} does not allow that, so it was not opened. Change it in Settings → Services.`}
+      : narrowed === 'ask' ? {verdict: 'ask', ...decision0, need: decision0.need} : {verdict: 'allow'};
     if (decision.verdict === 'deny') { say(`${bot.name} asked to ${describe(item.request)}. ${decision.message}`); continue; }
     // The owner's per-site daily limit (Settings → Limits): past it, nothing more opens on that site today.
     const site = siteOf(item.request.url);

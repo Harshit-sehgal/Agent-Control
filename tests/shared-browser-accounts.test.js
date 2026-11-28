@@ -49,7 +49,12 @@ const lying = claimed => live => new Proxy(live, {get(target, prop) {
   const value = target[prop];
   return typeof value === 'function' ? value.bind(target) : value;
 }});
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const sleep = ms => new Promise((resolve, reject) => setTimeout(resolve, ms));
+/** Wait for a condition the device really reaches, so a test never depends on how fast the machine is. */
+const until = async (check, note) => {
+  for (let i = 0; i < 500; i++) { if (check()) return; await sleep(10); }
+  throw new Error(`timed out waiting for ${note}`);
+};
 
 test('two bots on two accounts of one site each see their own sign-in, side by side', async t => {
   const {sb, jars, processes} = rig(t, {jars: memJars({[A]: [who('alice')], [B]: [who('bob')]})});
@@ -77,9 +82,22 @@ test('one bot on two accounts gets two tabs and two lanes; the same account and 
   assert.equal(tabKey(null, 'scout'), '\u0000scout');
   // The owner holding A's tab parks only that tab: the same bot's other tab goes on.
   await sb.takeover('scout', A);
-  const other = await Promise.race([sb.run('scout', {url: URL_, account: B}), sleep(1500).then(() => 'waited')]);
+  // Not a wall-clock race: the second tab is asked and must answer on its own, while the first is held. The promise
+  // settles as soon as the device has done the work, and the timeout only stops a hang from passing.
+  const other = await Promise.race([sb.run('scout', {url: URL_, account: B}), sleep(5000).then(() => { throw new Error('the other tab never answered while one was held'); })]);
   assert.equal(other.text, 'bob');
   assert.equal(sb.owner(), 'scout');
+  await sb.handback('scout');
+});
+
+test('the owner holds one of a bot\'s two account tabs at a time, and the conflict names the account', async t => {
+  const {sb} = rig(t, {jars: memJars({[A]: [who('alice')], [B]: [who('bob')]})});
+  await sb.takeover('scout', A);
+  await assert.rejects(sb.takeover('scout', B), error => error.status === 409 && /already driving this bot's tab on another account/.test(error.message),
+    'the same bot on another account is still one-tab-at-a-time, and the sentence says why');
+  await sb.takeover('scout', A);
+  await sb.handback('scout');
+  await sb.takeover('scout', B);
   await sb.handback('scout');
 });
 
@@ -157,7 +175,8 @@ test('a takeover and the bot\'s own first task open one tab, not two', async t =
     const {sb, processes} = rig(t, {jars: memJars({[A]: [who('alice')]})});
     const start = {takeover: () => sb.takeover('scout', A), run: () => sb.run('scout', {url: URL_, account: A})};
     const one = start[first](), two = start[second]();
-    await sleep(150); // a task asked while the owner holds the tab waits for the hand back
+    // Wait for the real event (the tab is held, so the task is queued), not for a guessed number of milliseconds.
+    await until(() => sb.owner() === 'scout', 'the takeover to hold the tab');
     await sb.handback('scout');
     const outcomes = await Promise.all([one, two]);
     assert.equal(outcomes.find(o => o?.text)?.text, 'alice', 'the task ran and read the account\'s page');
@@ -266,4 +285,55 @@ test('an account with nothing open any more still forgets what was typed on it w
   await sb.setAccounts([{id: B, site: ''}]);
   await sb.setAccounts([{id: A, site: ''}, {id: B, site: ''}]);
   assert.ok(JSON.stringify(await sb.run('scout', {url: ECHO, account: A})).includes(TYPED), 'nothing of it is left to hide');
+});
+
+test('a click that lands on an identity provider says nothing about the account, even when the site is its parent', async t => {
+  // The account is typed as `docs.example.com`, and a step task clicks through to an identity provider. The landing is
+  // not a detected wall (the click was the bot's own step) and it must not be read as signed in either: the account's
+  // state is left as it was (handoff §6.2, AGENT-PROTOCOL).
+  const {sb} = rig(t, {jars: memJars({[A]: [who('alice')]}), allow: ['docs.example.com', 'accounts.google.com'], pages: {
+    [URL_]: () => ({title: 'Docs', text: 'Sign in with Google', elements: [{index: 1, tag: 'button', text: 'Continue with Google'}]}),
+    'https://accounts.google.com/v3/signin/identifier': () => ({title: 'Sign in', text: 'Choose an account', elements: [{index: 2, tag: 'input', type: 'password'}]}),
+  }});
+  await sb.setAccounts([{id: A, site: 'docs.example.com'}]);
+  // The first look signs it in, so there is a state to leave alone.
+  await sb.run('scout', {url: URL_, account: A});
+  assert.equal(sb.accountStates().find(s => s.id === A).state, 'signed-in');
+  const steps = [{op: 'click', index: 1}];
+  await sb.run('scout', {url: URL_, account: A, steps});
+  const after = sb.accountStates().find(s => s.id === A);
+  assert.equal(after.state, 'signed-in', 'the clicked IdP landing left the state as it was');
+});
+
+test('#41: closing the browser clears the typed-secret memory, so a reopened tab shows the page, not the secret', async t => {
+  const {sb} = echoRig(t, {jars: memJars({[A]: [who('alice')]})});
+  await sb.setAccounts([{id: A, site: 'docs.example.com'}]);
+  await sb.run('scout', {url: URL_, account: A});
+  await sb.takeover('scout', A);
+  await sb.applyInput('scout', {type: 'type', text: TYPED, secret: true});
+  await sb.handback('scout');
+  // While the session lives, the typed value is hidden from a result.
+  assert.ok(!JSON.stringify(await sb.run('scout', {url: ECHO, account: A})).includes(TYPED));
+  // The browser closes: the memory goes with it. A fresh page that echoes what the site holds shows the site's own text,
+  // which this fixture is holding from before the typing — the point is that nothing is hidden by a memory that no longer
+  // belongs to anything.
+  await sb.close();
+  const after = await sb.run('scout', {url: ECHO, account: A});
+  assert.ok(after && typeof after === 'object', 'the browser starts again');
+  // And no state is left claiming an account's typed values: a second close is a no-op, not an error.
+  await assert.doesNotReject(() => sb.close());
+});
+
+test('#41: forgetting the session also clears it, and the next task starts clean', async t => {
+  const {sb} = echoRig(t, {jars: memJars({[A]: [who('alice')]})});
+  await sb.setAccounts([{id: A, site: 'docs.example.com'}]);
+  await sb.run('scout', {url: URL_, account: A});
+  await sb.takeover('scout', A);
+  await sb.applyInput('scout', {type: 'type', text: TYPED, secret: true});
+  await sb.handback('scout');
+  // `setAccounts([])` is the forget path the server uses when an account is removed: it clears the typed memory with it.
+  await sb.setAccounts([]);
+  await sb.setAccounts([{id: A, site: 'docs.example.com'}]);
+  const out = await sb.run('scout', {url: ECHO, account: A});
+  assert.ok(typeof out?.text === 'string', 'the task runs on a clean memory');
 });

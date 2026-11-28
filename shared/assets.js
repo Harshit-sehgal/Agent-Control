@@ -23,6 +23,8 @@ export const ASSETS = [
   'coordination.js', 'chats.js', 'attachments.js', 'group-simulator.js', 'locks.js', 'ai-presets.js', 'run-follow.js', 'setup.js', 'schedules.js', 'limits.js', 'usage.js',
   // Message search, the daily briefing and task templates (pure; the conversation and shell import them).
   'message-search.js', 'briefing.js', 'templates.js', 'watches.js',
+  // Goals, records and the outbox: the pure rules Phase 4 adds, so the Pages demo runs the same ones (spec §13.2).
+  'goals.js', 'records-rules.js', 'outbox.js', 'playbook-rules.js', 'ui-goal.js', 'blueprints.js', 'services.js', 'free-changes.js', 'goal-templates.js', 'intake.js',
   // Static pages and install assets.
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
 ];

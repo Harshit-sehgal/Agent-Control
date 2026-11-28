@@ -25,6 +25,8 @@ import {startSweep} from './interval.js';
 export const WATCH_MS = 5 * 60000;
 export const AGENT_GRACE_MS = 15 * 60000;
 export const QUEUE_LAG_MS = 15 * 60000;
+/** The same grace for a goal's outbox and timers (spec §13.3). */
+const GOAL_LAG_MS = 15 * 60000;
 export const BACKUP_STALE_MS = 36 * 3600000;
 export const ALERTS_KEY = 'health_alerts';
 const BACKUP_FILE = /^agent-control-.*\.tgz\.enc$/;
@@ -34,7 +36,7 @@ const clock = iso => new Date(iso).toISOString().slice(11, 16);
 
 /** The problems in one workspace right now, from plain facts. Pure.
  * `backup`: undefined when no backup folder is watched, else `{readable, newest}` (newest is ms or null). */
-export function healthIssues({agents = [], tasks = [], schedulesPaused = false, backup, now = Date.now()} = {}) {
+export function healthIssues({agents = [], tasks = [], goals = [], outboxItems = [], schedulesPaused = false, backup, now = Date.now()} = {}) {
   const issues = [];
   // Only a schedule due soon waits on a computer; a running one already has what it needs or will fail and say so.
   const due = tasks.filter(t => t?.kind === 'bot-task' && t.status === 'queued' && Date.parse(t.runAt) <= now + AGENT_GRACE_MS).length;
@@ -52,6 +54,34 @@ export function healthIssues({agents = [], tasks = [], schedulesPaused = false, 
     if (late) issues.push({key: 'queue-behind', urgent: true, title: 'Background work is running late',
       body: `${plural(late, 'background task')} ${late === 1 ? 'is' : 'are'} more than ${QUEUE_LAG_MS / 60000} minutes late. If this does not clear, restart the server.`});
   }
+  // A goal's outbox: an item stuck `sending` (the app died mid-send), and an `unknown` one the owner has not looked at,
+  // which may or may not have gone out (spec §8.2, §13.3). A paused goal's own items are held, not late.
+  const activeGoals = new Map((goals || []).filter(g => g && g.status !== 'paused' && g.status !== 'archived').map(g => [g.id, g]));
+  for (const item of outboxItems || []) {
+    if (!item || !activeGoals.has(item.goalId)) continue;
+    const since = Date.parse(item.updatedAt || item.createdAt || '');
+    if (item.status === 'sending' && Number.isFinite(since) && now - since > GOAL_LAG_MS) {
+      issues.push({key: `outbox-sending:${item.id}`, urgent: true, title: 'An outbox item is stuck being sent',
+        body: `"${String(item.title || 'An item').slice(0, 80)}" has been sending for more than ${GOAL_LAG_MS / 60000} minutes. It may have gone out; check before sending it again.`});
+    }
+    // An item that may have gone out stays worth saying until the owner has seen it.
+    if (item.status === 'unknown' && !item.seenByOwnerAt) {
+      issues.push({key: `outbox-unknown:${item.id}`, urgent: false, title: 'An outbox item may not have gone out',
+        body: `"${String(item.title || 'An item').slice(0, 80)}" was being sent when the app stopped, so it may or may not have gone out. It was not tried again; check, then send it again or drop it.`});
+    }
+  }
+  // A timer more than 15 minutes past due while nothing holds it: the queue is not reaching it.
+  for (const task of tasks || []) {
+    if (task?.kind !== 'timer' || task.status !== 'queued') continue;
+    // The kill switch holds every acting kind, timers included, so a held one is not late.
+    if (schedulesPaused) continue;
+    if (!activeGoals.has(task.payload?.goalId)) continue;
+    const due = Date.parse(task.runAt);
+    if (Number.isFinite(due) && now - due > GOAL_LAG_MS) {
+      issues.push({key: `timer-late:${task.id}`, urgent: false, title: 'A timer is late',
+        body: `A timer for "${String(task.payload?.timer?.label || 'a goal').slice(0, 60)}" was due ${clock(task.runAt)} UTC and has not fired. If this does not clear, restart the server.`});
+    }
+  }
   if (backup && !backup.readable) {
     issues.push({key: 'backup-stale', urgent: false, title: 'The backup folder cannot be read',
       body: 'The server cannot list the backup folder named in HEALTH_BACKUP_DIR, so it cannot tell whether nightly backups run. Check that the folder is mounted and readable by the app.'});
@@ -66,7 +96,7 @@ export function healthIssues({agents = [], tasks = [], schedulesPaused = false, 
 /** The said problems that are no longer issues only because nothing is waiting on them right now, so their "back"
  * notice would be false: a computer still quiet when no schedule is due soon, and late work the kill switch holds.
  * And the said problems that can never clear: a computer removed or forgotten, dropped without a notice. Pure. */
-export function heldKeys({agents = [], schedulesPaused = false, now = Date.now()} = {}) {
+export function heldKeys({agents = [], tasks = [], goals = [], outboxItems = [], schedulesPaused = false, now = Date.now()} = {}) {
   const hold = new Set(), present = new Set();
   for (const agent of agents) {
     if (agent.revokedAt) continue;
@@ -75,6 +105,14 @@ export function heldKeys({agents = [], schedulesPaused = false, now = Date.now()
     if (agent.lastSeenAt && Number.isFinite(seen) && now - seen > AGENT_GRACE_MS) hold.add(`agent-offline:${agent.id}`);
   }
   if (schedulesPaused) hold.add('queue-behind');
+  // A paused goal holds its own outbox alerts, and the switch holds a timer it is holding: neither is a fault to clear.
+  const paused = new Set((goals || []).filter(g => g && (g.status === 'paused' || g.status === 'archived')).map(g => g.id));
+  for (const item of outboxItems || []) if (item?.goalId && paused.has(item.goalId)) { hold.add(`outbox-sending:${item.id}`); hold.add(`outbox-unknown:${item.id}`); }
+  if (schedulesPaused) {
+    for (const item of outboxItems || []) { hold.add(`outbox-sending:${item?.id}`); hold.add(`outbox-unknown:${item?.id}`); }
+    // And it holds the timers it is holding, so their "late" alert is held rather than cleared.
+    for (const task of tasks || []) if (task?.kind === 'timer') hold.add(`timer-late:${task.id}`);
+  }
   return {hold, gone: key => key.startsWith('agent-offline:') && !present.has(key)};
 }
 
@@ -110,7 +148,13 @@ async function factsOf(ws, workspaceId, now, backupDir) {
   const agents = (ws.all?.('SELECT id, name, last_seen_at, revoked_at FROM agents WHERE workspace_id=?', workspaceId) || [])
     .map(a => ({id: a.id, name: a.name, lastSeenAt: a.last_seen_at, revokedAt: a.revoked_at}));
   const backup = backupDir && workspaceId === DEFAULT_WORKSPACE ? await readBackupFolder(backupDir) : undefined;
-  return {agents, tasks: state.tasks || [], schedulesPaused: state.schedulesPaused === true, backup, now};
+  // A goal's outbox is its own table, not the state document, so it is read here rather than from `state`.
+  let outboxItems = [];
+  try {
+    outboxItems = (ws.all?.("SELECT id, goal_id, status, updated_at, created_at, payload FROM outbox_items WHERE status IN ('sending','unknown')") || [])
+      .map(i => ({id: i.id, goalId: i.goal_id, status: i.status, updatedAt: i.updated_at, createdAt: i.created_at, title: (() => { try { return JSON.parse(i.payload || '{}')?.title || ''; } catch { return ''; } })()}));
+  } catch { outboxItems = []; /* an older database without the table */ }
+  return {agents, tasks: state.tasks || [], goals: state.goals || [], outboxItems, schedulesPaused: state.schedulesPaused === true, backup, now};
 }
 
 function savedKeys(ws) {

@@ -450,7 +450,29 @@ const MIGRATIONS = [
   // v15: browser accounts (shared/browser-accounts.js, kv `browser_accounts`). Nothing is converted: a bot with an
   // account must never run on the default profile, and migrate() refuses a database from a newer build, so a
   // downgraded build cannot open this one and run account bots with someone else's sign-in.
-  {to: 15, up() {}}];
+  {to: 15, up() {}},
+  // v16: a goal's records and notes (shared/records-rules.js, src/records.js). Its own table, like `attachments`, so
+  // the rows never sit in the state document or the snapshot. `collection` is the blueprint's collection name, `data`
+  // is the row as JSON with its outside marks, and `goal_id` scopes the 20,000-row cap and the delete-on-archive.
+  {to: 16, up(db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS records (
+      goal_id TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL,
+      data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      PRIMARY KEY (goal_id, collection, id));
+      CREATE INDEX IF NOT EXISTS records_goal ON records(goal_id, collection, updated_at);`);
+  }},
+  // v17: the outbox (shared/outbox.js, src/outbox.js). An item waits for hours or days, so it gets its own table rather
+  // than a JSON blob rewritten on every change. `payload` is the account, the call and every parameter, as JSON;
+  // `payload_hash` is what an approval covers, so an edit after approval fails the check at send time.
+  {to: 17, up(db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS outbox_items (
+      id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, lane TEXT, account TEXT,
+      payload TEXT NOT NULL, payload_hash TEXT NOT NULL, status TEXT NOT NULL,
+      fire_at TEXT, timer_id TEXT, approval TEXT, result TEXT, error TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, scheduled_at TEXT, sent_at TEXT);
+      CREATE INDEX IF NOT EXISTS outbox_goal ON outbox_items(goal_id, status, fire_at);
+      CREATE INDEX IF NOT EXISTS outbox_lane ON outbox_items(lane, status, scheduled_at);`);
+  }}];
 /** Current schema version, derived from the migration list so it cannot drift.
  * Tests and operators read it. */
 export const SCHEMA_DB_VERSION = MIGRATIONS.length;
@@ -535,13 +557,21 @@ export class SqliteStore {
    * workflow document, so `pruneState()` never sees them: a consumed pairing
    * code and a finished agent task would otherwise be kept forever. Deleting a
    * finished task also drops its idempotency key, which is why the window is
-   * generous (a duplicate request that late is not a real retry). */
-  pruneAgentRows({now = Date.now(), pairingMs = 24 * 3600000, taskMs = 30 * 86400000} = {}) {
+   * generous (a duplicate request that late is not a real retry). A re-pair
+   * record (`agent_replaces:<id>`) whose computer never beat within the window
+   * is dropped with it: the move it described is abandoned, and the old pairing
+   * it would have retired keeps working. */
+  pruneAgentRows({now = Date.now(), pairingMs = 24 * 3600000, taskMs = 30 * 86400000, replacesMs = 7 * 86400000} = {}) {
     const pairing = this.db.prepare('DELETE FROM pairing_codes WHERE (consumed_at IS NOT NULL AND consumed_at < ?) OR (consumed_at IS NULL AND expires_at < ?)')
       .run(new Date(now - pairingMs).toISOString(), new Date(now - pairingMs).toISOString());
     const tasks = this.db.prepare("DELETE FROM agent_tasks WHERE status IN ('done','failed') AND COALESCE(completed_at, updated_at, created_at) < ?")
       .run(new Date(now - taskMs).toISOString());
-    return {pairingCodes: Number(pairing.changes || 0), agentTasks: Number(tasks.changes || 0)};
+    // `agent_replaces:` is 15 characters, so the key's remainder names the computer that would have taken over.
+    // A record whose computer is gone, or whose pairing is older than the window, can never be finished.
+    const replaces = this.db.prepare(
+      "DELETE FROM kv WHERE substr(key, 1, 15) = 'agent_replaces:' AND substr(key, 16) NOT IN (SELECT id FROM agents WHERE paired_at >= ?)",
+    ).run(new Date(now - replacesMs).toISOString());
+    return {pairingCodes: Number(pairing.changes || 0), agentTasks: Number(tasks.changes || 0), replacements: Number(replaces.changes || 0)};
   }
   /** Rebuild the workflow document from SQL and fold in a newer legacy JSON
    * export when one exists (operator restore, or the old dev data dir). */
@@ -622,6 +652,14 @@ export class SqliteStore {
       browserAccounts: (() => { try { return JSON.parse(this.kvGet('browser_accounts') || '[]'); } catch { return []; } })(),
       // The open sign-in card of each browser account, `{accountId: askId}` (shared/asks.js). It names asks and requests, so it is not backed up.
       signinPending: (() => { try { const v = JSON.parse(this.kvGet('signin_pending') || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })(),
+      // Goals (shared/goals.js): one per group, with its brief, ceilings and blueprint. Their records and notes are
+      // in the `records` table, and their outbox items in `outbox_items`; neither is part of this document.
+      goals: (() => { try { const v = JSON.parse(this.kvGet('goals') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
+      // Service profiles and their skills (shared/services.js): what each service allows and the steps the team learned.
+      services: (() => { try { const v = JSON.parse(this.kvGet('services') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
+      // Goal templates (shared/goal-templates.js): the owner's saved ones beside the built-ins. A separate kind from the
+      // message templates, because a goal template is a blueprint, not a message.
+      goalTemplates: (() => { try { const v = JSON.parse(this.kvGet('goal_templates') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })(),
       memory: readMemory(kind => this.db.prepare('SELECT key, doc FROM memory WHERE kind=? ORDER BY rowid').all(kind)),
     };
     const cfg = this.db.prepare('SELECT * FROM settings WHERE id=1').get();
@@ -731,6 +769,9 @@ export class SqliteStore {
       kv('watches', JSON.stringify(state.watches || []));
       kv('browser_accounts', JSON.stringify(state.browserAccounts || []));
       kv('signin_pending', JSON.stringify(state.signinPending || {}));
+      kv('goals', JSON.stringify(state.goals || []));
+      kv('services', JSON.stringify(state.services || []));
+      kv('goal_templates', JSON.stringify(state.goalTemplates || []));
       const retention = state.settings?.retention ? JSON.stringify(state.settings.retention) : null;
       if (this.kvWritten.get('\0settings') !== String(retention)) {
         this.stmt('INSERT INTO settings (id,retention) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET retention=excluded.retention').run(retention);

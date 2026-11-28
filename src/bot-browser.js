@@ -11,6 +11,7 @@
 import {startSweep} from './interval.js';
 import * as agent from './agent.js';
 import {browserRuntime} from './browser-runtime.js';
+import {browserLive} from './browser-live.js';
 import {fail} from '../shared/errors.js';
 import {addChatMessages} from '../shared/chats.js';
 import {browserAccountOf, browserDeviceOf, repointDevice} from '../shared/browser-accounts.js';
@@ -54,6 +55,18 @@ const ACCOUNT_NOT_PINNED = 'This bot\'s browser account is on a computer that is
 /** Said when a takeover would open an account bot's page in the server's browser, which holds no account. */
 const ACCOUNT_TAKEOVER = 'This bot signs in as a browser account, which lives on its computer. Take over from the bot\'s Computer view instead.';
 
+/** Said when the computer holding a bot's browser account is refused a task. `chooseDevice` says `not-pinned` both for a
+ * computer that is revoked, gone or quiet and for one that is paired and alive but was never granted browser access, so
+ * the sentence says which of the two it is: the owner is told the exact thing to fix, not sent re-pairing a healthy
+ * computer that only needs its grant. */
+function accountNotPinned(store, account) {
+  const row = typeof store?.get === 'function' && account?.deviceId
+    ? store.get('SELECT * FROM agents WHERE id=? AND revoked_at IS NULL', account.deviceId) : null;
+  if (row && agent.agentOnline(row) && !agent.agentMay(row, 'browser.capture'))
+    return 'This bot\'s browser account is on a computer that has not been granted browser access. Grant it in Settings → Local agents.';
+  return ACCOUNT_NOT_PINNED;
+}
+
 /** The lane a bot's pages queue on in the server's shared browser: its workspace and its id. The runtime is one
  * process for every workspace, and every workspace has a bot called `atlas`. */
 export const browserLane = (store, botId) => `${store?.dbPath || ''}\u0000${botId || ''}`;
@@ -61,7 +74,11 @@ export const browserLane = (store, botId) => `${store?.dbPath || ''}\u0000${botI
 /** Send a pending request to a local agent, or run it here. A request with no
  * capable agent stays pending, so pairing one and approving again still works. */
 export async function dispatchBrowserRequest(store, id, {actor = null, runtime = browserRuntime, needs: asked = []} = {}) {
-  const needs = agent.normalizeNeeds(asked);
+  // A request row can carry its own needs (an outbox skill run names `skill-run-v1` at creation), and a later
+  // re-dispatch (a sign-in release, an answer) must keep them: a computer that ignores the `check` never runs one.
+  // Each side is read once by the one rule (`normalizeNeeds`), then merged, so a non-list stays refused, not dropped.
+  const row = (store.read().browserRequests || []).find(r => r.id === id);
+  const needs = [...new Set([...agent.normalizeNeeds(row?.needs), ...agent.normalizeNeeds(asked)])];
   const request = (store.read().browserRequests || []).find(r => r.id === id);
   if (!request) fail('Browser request not found.', 404);
   if (request.status !== 'pending') fail('This browser request is no longer waiting.', 409);
@@ -79,7 +96,7 @@ export async function dispatchBrowserRequest(store, id, {actor = null, runtime =
   if (!here) {
     const chosen = agent.chooseDevice(store, {kind: request.kind, deviceId: pin, needs: wants});
     if (chosen.reason === 'agent-offline') fail(OFFLINE, 409);
-    if (chosen.reason === 'not-pinned' && account) fail(ACCOUNT_NOT_PINNED, 409);
+    if (chosen.reason === 'not-pinned' && account) fail(accountNotPinned(store, account), 409);
     if (chosen.reason === 'not-pinned') fail('This bot\'s computer is not available. Pair it again, or choose another computer on the bot\'s profile.', 409);
     if (chosen.reason === 'missing-feature') fail(agent.missingFeatureLine(chosen.feature), 409);
     agentId = chosen.agent?.id || null;
@@ -121,7 +138,7 @@ export async function dispatchBrowserRequest(store, id, {actor = null, runtime =
       const now = browserAccountOf(s, request.botId);
       if (now.missing) fail(ACCOUNT_GONE, 409);
       if (now.account?.id !== account?.id || now.account?.deviceId !== account?.deviceId) fail('This bot\'s browser account changed. Approve again.', 409);
-      const {task} = agent.enqueueAgentTask(store, agentId, {kind: request.kind, payload: {url: request.url, steps: request.steps, botId: request.botId}, approved: approvedOf(request), ...(account ? {account: account.id} : {}), idempotencyKey: current.signinHolds ? `browser:${id}:${current.signinHolds}` : `browser:${id}`, createdBy: actor || `bot:${request.botId}`});
+      const {task} = agent.enqueueAgentTask(store, agentId, {kind: request.kind, payload: {url: request.url, steps: request.steps, botId: request.botId, ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {})}, approved: approvedOf(request), ...(account ? {account: account.id} : {}), idempotencyKey: current.signinHolds ? `browser:${id}:${current.signinHolds}` : `browser:${id}`, createdBy: actor || `bot:${request.botId}`});
       taskId = task.id;
       current.agentTaskIds = [task.id]; current.notAfter = Date.now() + BROWSER_WAIT_MS; current.updatedAt = stamp();
       activity(s, 'agent', `Sent ${current.botName}'s browser request to a local agent.`, {requestId: id, taskId: task.id});
@@ -211,17 +228,36 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
     // A held request waits for the owner: a late or repeated report for the task it was sent as changes nothing.
     if (!live || ['done', 'failed', 'denied', 'signin'].includes(live.status)) return null;
     // The account's sign-in wall is not a page: the request is held, its run parks on the account's card and the
-    // bot hears nothing until the owner has signed in (or the card lapses).
-    if (ok && !tookOver) { held = holdForSignin(s, live, result); if (held) return live; }
+    // bot hears nothing until the owner has signed in (or the card lapses). An outbox item held here must remember
+    // whether its steps had already acted when the wall came: the wall's own words are dropped with the result, and
+    // a later Not now settles the item as `failed` or `unknown` from this one flag (spec §8.2).
+    if (ok && !tookOver) {
+      held = holdForSignin(s, live, result);
+      if (held) {
+        if (live.outboxId) live.outboxRan = Array.isArray(result?.actions) && result.actions.some(a => a && a.ok && (a.op === 'click' || a.op === 'type'));
+        return live;
+      }
+    }
     live.status = ok ? 'done' : 'failed'; live.updatedAt = stamp(); live.error = ok ? null : cleanText(error, 300);
     live.result = ok && result && typeof result === 'object' ? {title: cleanText(result.title, 200) || null, finalUrl: cleanText(result.finalUrl || result.url, 2000) || null, text: cleanText(text, 4000), page: captured || null} : null;
     // A watch's page is compared by code on the watch sweep's next pass (src/watches.js): it is said in no chat and
-    // handed to no bot, so a watched page never reaches a model turn.
-    if (!live.watchId) say(s, live.chatKey, text);
+    // handed to no bot, so a watched page never reaches a model turn. An outbox item's page is settled by `outbox.js`
+    // with one line for the goal: the page text itself goes to no chat and no bot (spec §8.2).
+    if (!live.watchId && !live.outboxId) say(s, live.chatKey, text);
     return live;
   });
   if (held) { if (held.fresh) notifySignin(store, held.ask, done.botName || request.botName); return done; }
   if (done?.watchId) return done;
+  // The page behind an outbox item: the item settles on the skill's own proof, not on this page's words. `outboxRan`
+  // carries a step that landed on an earlier attempt whose result was lost (a sign-in hold that failed on re-send),
+  // so a landed click is `unknown`, never a resendable `failed` (spec §8.2).
+  if (done?.outboxId) {
+    try {
+      const {settleFromBrowser} = await import('./outbox.js');
+      await settleFromBrowser(store, done, {ok, result, error, ran: done.outboxRan === true});
+    } catch (error) { console.error('Outbox settle:', error.message); }
+    return done;
+  }
   // The continued turn is one round deeper; recordBrowserRequests refuses to
   // open another page once a chain reaches MAX_BROWSER_DEPTH.
   if (done?.runId) {
@@ -236,7 +272,11 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
   if (ok && done?.status === 'done' && continueRun) {
     const peers = (store.read().browserRequests || []).filter(r => r.chatKey === done.chatKey && !r.runId);
     if (peers.some(r => r.id !== done.id && ['pending', 'dispatched'].includes(r.status))) return done;
-    const capturedAll = peers.filter(r => r.status === 'done').map(r => r.result?.page).filter(Boolean).join('\n\n---\n\n') || captured || text;
+    // These are the chat's *other* done pages. The request whose result has just arrived is excluded by id, so its page
+    // reaches the turn once, as `captured`: joining every done peer, this one included, handed page 1 twice (handoff
+    // §6.2 #36). It was only hidden before by `captured` carrying a title line the stored page does not.
+    const others = peers.filter(r => r.id !== done.id && r.status === 'done').map(r => r.result?.page).filter(Boolean);
+    const capturedAll = [...others, captured || text].filter(Boolean).join('\n\n---\n\n');
     const host = store.read().groups.find(g => g.id === done.groupId), own = host?.bots.some(b => b.id === done.botId);
     const follow = `${own ? '' : `@${done.botName} `}Here is the page you asked for. Continue the task with it.`;
     // The agent POST times out at 15s. A 1:1 model turn can take minutes, so
@@ -304,13 +344,25 @@ export async function handBackTakeover(store, sessionId, {workspaceId, runtime =
 
 /** Fail every page a device was sent and will not deliver: its computer has stopped being seen, or the
  * page is past its deadline. The task is failed first, so a device that wakes later is not handed it, and
- * the request then finishes like any failed page, which lets a run that waited on it carry on. Returns
- * how many pages were failed. */
+ * the request then finishes like any failed page, which lets a run that waited on it carry on. A page whose
+ * task already ended but whose request was never told — the server crashed between a replacement's revoke
+ * and its page finish, or between a task's last write and the request's — is settled from the task's own
+ * row here, so a result that already exists is never left waiting for a report that already happened.
+ * Returns how many pages were settled. */
 export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now()) {
   if (typeof store.get !== 'function') return 0;
   let expired = 0;
   for (const request of (store.read().browserRequests || []).filter(r => r.status === 'dispatched' && r.via === 'agent')) {
-    for (const taskId of request.agentTaskIds || []) {
+    const ids = request.agentTaskIds || [];
+    const rows = ids.map(id => store.get('SELECT status FROM agent_tasks WHERE id=?', id));
+    // Every task of this request has already ended: the outcome is in its row, so the page is settled from it (the
+    // newest one, the same row a report would have been read from). One task still queued or running means the
+    // device may still be asked below, so nothing is settled here.
+    if (ids.length && rows.every(row => row && ['done', 'failed'].includes(row.status))) {
+      if (await onAgentTaskResult(store, ids[ids.length - 1], hooks)) expired++;
+      continue;
+    }
+    for (const taskId of ids) {
       const task = store.get('SELECT agent_id,status FROM agent_tasks WHERE id=?', taskId);
       if (!task || !['queued', 'running'].includes(task.status)) continue;
       const device = store.get('SELECT last_seen_at,paired_at,revoked_at FROM agents WHERE id=?', task.agent_id);
@@ -318,8 +370,38 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
         : Number.isFinite(request.notAfter) && nowMs > request.notAfter ? 'Your computer did not open the page in time.' : null;
       if (!reason) continue;
       agent.failAgentTasks(store, [taskId], reason);
+      // A request an outbox item is waiting on may have reached the page before the app again lost it, so the item becomes
+      // `unknown` rather than `failed`: it is never resent, and the owner is told to check (spec §8.2).
+      if (request.outboxId) {
+        try {
+          const {settleUnknown} = await import('./outbox.js');
+          await settleUnknown(store, request.outboxId, {now: nowMs, reason: `${reason} It may have gone out.`});
+        } catch { /* the item was dropped meanwhile: nothing to settle */ }
+      }
       if (await onAgentTaskResult(store, taskId, hooks)) expired++;
     }
+    // A dispatched page with no task behind it (a crash between the claim and the enqueue) has nothing to report
+    // and never will: past the same ten-minute deadline it is failed like a page a device did not open in time.
+    if (!ids.length) {
+      const deadline = Number.isFinite(request.notAfter) ? request.notAfter : Date.parse(request.updatedAt) + BROWSER_WAIT_MS;
+      if (nowMs > deadline) {
+        await finishBrowserRequest(store, request, {ok: false, error: 'Your computer did not open the page in time.'}, hooks);
+        expired++;
+      }
+    }
+  }
+  // A denied page that an item waits on (a sign-in answered Not now, a bot removed) never reports: settle the item,
+  // so nothing sits `sending` on a request that will not run. Steps that had already acted when the wall came are
+  // remembered on the row (`outboxRan`), so the item says "may have gone out" rather than claiming nothing did.
+  // `settleFromBrowser` is a no-op once the item settled, so this pass costs nothing after the first look.
+  for (const request of (store.read().browserRequests || []).filter(r => r.outboxId && r.status === 'denied')) {
+    try {
+      const {settleFromBrowser} = await import('./outbox.js');
+      const stopped = request.outboxRan === true
+        ? 'The sign-in wall came after the steps had already acted, and the card closed without a sign-in.'
+        : 'The page was stopped before it ran.';
+      await settleFromBrowser(store, request, {ok: false, ran: request.outboxRan === true, error: stopped});
+    } catch { /* settled meanwhile, or the item is gone */ }
   }
   return expired;
 }
@@ -331,13 +413,15 @@ export function startBrowserExpiry(ws, intervalMs = 30000) {
 
 /** Revoke a computer and finish the pages it will never open. Revoking fails its queued and running work, and a run
  * waiting on one of those pages only carries on when its request is finished, so each page's request is told here:
- * the admin's revoke and a re-pair both come through this. */
-export async function revokeAgentFinishingPages(store, agentId, hooks = {}) {
+ * the admin's revoke and a re-pair both come through this. The live hub is told at once, so the revoked computer
+ * stops serving the live view the moment it is revoked, not when its last poll goes stale. */
+export async function revokeAgentFinishingPages(store, agentId, hooks = {}, hub = browserLive) {
   const pages = store.all(
     "SELECT id FROM agent_tasks WHERE agent_id=? AND kind IN ('browser.capture','browser.action') AND status IN ('queued','running')",
     agentId,
   ).map(task => task.id);
   const result = agent.revokeAgent(store, agentId);
+  hub.drop(agentId);
   for (const id of pages) {
     try { await onAgentTaskResult(store, id, hooks); }
     catch (error) { console.error('Browser revocation:', error.message); }
@@ -346,19 +430,25 @@ export async function revokeAgentFinishingPages(store, agentId, hooks = {}) {
 }
 
 /** On a re-paired computer's heartbeat, before anything reads which computer holds what: move the accounts and bot
- * pins of the pairings it proved it replaces (`agent.pendingReplacement`), then retire them. Only pairings of its
- * workspace that are still live count, so one the owner removed meanwhile keeps its accounts where they are. The move
- * comes first and both steps are idempotent: a failure anywhere leaves the record, the beat fails (so the computer is
- * sent no list it would wipe jars by), and the next beat finishes. The revoke and the record's removal are one write. */
+ * pins of the pairings it proved it replaces (`agent.pendingReplacement`), then retire them. The record is the proof
+ * the computer gave at pairing, so an old row the owner removed in between still hands its accounts over: removing
+ * the old computer between the pair and the first beat must not strand them on a row nothing beats as. An old row of
+ * another workspace counts for nothing; the move comes first and both steps are idempotent: a failure anywhere
+ * leaves the record, the beat fails (so the computer is sent no list it would wipe jars by), and the next beat
+ * finishes. The revoke and the record's removal are one write. */
 export async function finishReplacement(store, agentId, hooks = {}) {
   const listed = agent.pendingReplacement(store, agentId);
   if (!listed.length) return 0;
   const me = store.get('SELECT workspace_id FROM agents WHERE id=?', agentId);
-  const old = listed.filter(id => id !== agentId && store.get('SELECT 1 AS x FROM agents WHERE id=? AND workspace_id=? AND revoked_at IS NULL', id, me?.workspace_id));
+  const old = listed.filter(id => id !== agentId && store.get('SELECT 1 AS x FROM agents WHERE id=? AND workspace_id=?', id, me?.workspace_id));
   if (old.length) {
     await store.update(s => {
       for (const id of old) repointDevice(s, id, agentId);
-      activity(s, 'agent', 'A local agent was replaced by a computer that proved it was the same one. Its pages in flight were failed, and its accounts moved.', {agentId: old[old.length - 1]});
+      // A beat that retries after a failure between this write and the revoke below must not say the same
+      // replacement twice: the move is idempotent, so the line is too.
+      const gone = old[old.length - 1];
+      if (!(s.events || []).some(e => e.type === 'agent' && e.meta?.agentId === gone && /was replaced by a computer that proved/.test(e.message)))
+        activity(s, 'agent', 'A local agent was replaced by a computer that proved it was the same one. Its pages in flight were failed, and its accounts moved.', {agentId: gone});
     });
   }
   const pages = old.length ? store.all(
@@ -368,6 +458,8 @@ export async function finishReplacement(store, agentId, hooks = {}) {
     for (const id of old) agent.revokeAgent(store, id);
     for (const id of [agentId, ...listed]) store.run('DELETE FROM kv WHERE key=?', agent.replacesKey(id));
   });
+  // The retired computers stop serving the live view at once, not when their last poll goes stale.
+  for (const id of old) browserLive.drop(id);
   for (const id of pages) {
     try { await onAgentTaskResult(store, id, hooks); }
     catch (error) { console.error('Browser revocation:', error.message); }

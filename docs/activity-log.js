@@ -15,10 +15,10 @@
  * for a held send. Entries are only ever added: the cap and retention remove old
  * ones, and no route edits one. Pure and browser-safe, like the other shared modules.
  */
-import {fail} from './errors.js?v=c6f1335acc';
-import {cleanText} from './core.js?v=c6f1335acc';
+import {fail} from './errors.js?v=71265c8022';
+import {cleanText} from './core.js?v=71265c8022';
 
-export const ACTIVITY_KINDS = ['outside', 'perm', 'bots'];
+export const ACTIVITY_KINDS = ['outside', 'perm', 'bots', 'goal'];
 export const ACTIVITY_FILTERS = [...ACTIVITY_KINDS, 'all'];
 /** The four filter chips, default (All) first, in the words the screen shows. */
 export const ACTIVITY_CHIPS = [
@@ -26,6 +26,7 @@ export const ACTIVITY_CHIPS = [
   {filter: 'outside', label: 'Sent outside'},
   {filter: 'perm', label: 'Permissions'},
   {filter: 'bots', label: 'Bots'},
+  {filter: 'goal', label: 'Goals'},
 ];
 /** The newest entries kept in a workspace; retention removes older ones by age too. */
 export const MAX_ACTIVITY = 5000;
@@ -34,7 +35,7 @@ export const MAX_PAGE = 200;
 
 const iso = () => new Date().toISOString();
 
-/** Append one entry. Returns it. A kind that is not one of the three, or no text, is refused. */
+/** Append one entry. Returns it. A kind that is not one of the four, or no text, is refused. */
 export function logActivity(state, {botId = null, kind, text, threadId = null, undoUntil = null, now = iso(), makeId = () => crypto.randomUUID()} = {}) {
   if (!ACTIVITY_KINDS.includes(kind)) fail(`Activity kind must be one of: ${ACTIVITY_KINDS.join(', ')}.`);
   const sentence = cleanText(typeof text === 'string' ? text : '', 400);

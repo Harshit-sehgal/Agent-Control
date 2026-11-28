@@ -31,6 +31,7 @@ import {failAgentTasks} from './agent.js';
 import {fail, requireSecureSecret} from './http.js';
 import {reply, allows} from './router.js';
 import {peek} from './sqlite-store.js';
+import {goalOfBot} from '../shared/goals.js';
 
 /** Deny waiting pages (clear chat, remove bot) then drop the agent jobs those
  * pages had already been sent as, so the device is not still asked to open them. */
@@ -128,7 +129,13 @@ async function runOneBotInner(store, {botId, input, page = '', browserDepth = 0}
   // `groupId` is null and that step is skipped.
   // Its model calls count on the bot's day and on the run record (src/usage.js).
   let used = null;
-  const turn = await withLimitLine(store, bot, async () => { const metered = await meterTurn(store, {}, () => runBotTurn(store, {bot, envelope, executor: executeCustomBot, config, peers: roster, configFor: peerId => resolveConfig(store, peerId), memoryForPeer: (mate, mateConfig) => memoryFor(store, {bot: mate, config: mateConfig, chatKey: bot.id}), handoffAllowed: botSettings(bot).canHandoff, groupId: group?.id ?? null, chatKey: bot.id})); used = metered.total; return metered.value; });
+  // The 1:1 chat's turn belongs to the goal whose group this bot works in, when it has one, so its calls count there.
+  const turnGoal = goalOfBot(store.read(), bot.id);
+  const turn = await withLimitLine(store, bot, async () => {
+    const metered = await meterTurn(store, turnGoal ? {goalId: turnGoal.id} : {}, () => runBotTurn(store, {bot, envelope, executor: executeCustomBot, config, peers: roster, configFor: peerId => resolveConfig(store, peerId), memoryForPeer: (mate, mateConfig) => memoryFor(store, {bot: mate, config: mateConfig, chatKey: bot.id}), handoffAllowed: botSettings(bot).canHandoff, groupId: group?.id ?? null, chatKey: bot.id}));
+    used = metered.total;
+    return metered.value;
+  });
   const raw = turn.output;
   const lines = turn.lines;
   const groupId = group?.id;
@@ -183,12 +190,24 @@ function assertAccountPin(c, settings) {
   if (!(c.store.read().browserAccounts || []).some(a => a.id === id)) fail("That browser account does not exist. Choose one in Settings → Local agents, or use the computer's own browser.");
 }
 
+/** Which connected apps a bot may use is the owner's choice, and only connections that exist (spec §5.4). A body with no
+ * `connections` key is not asked anything; `validateBotSettings` has already shaped the list. */
+function assertConnectionPin(c, settings) {
+  if (!settings || typeof settings !== 'object' || !Object.hasOwn(settings, 'connections')) return;
+  if (!allows(c.actor.role, 'owner')) fail('Only the owner can choose which connected apps a bot may use.', 403);
+  const list = settings.connections;
+  if (!Array.isArray(list)) return;
+  const have = new Set((c.store.read().connectors || []).map(x => x.id));
+  const gone = list.filter(id => !have.has(id));
+  if (gone.length) fail(`That connection does not exist: ${gone.join(', ')}. Choose one in Settings → Connectors.`);
+}
+
 export function groupRoutes(router) {
   router.add('POST', '/api/groups', 'member', async c => { const b = await c.body(); return reply(201, await c.store.update(s => wf.addGroup(s, b))); });
-  router.add('POST', '/api/groups/:group/bots', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); return reply(201, await c.store.update(s => wf.addBot(s, c.params.group, b))); });
+  router.add('POST', '/api/groups/:group/bots', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return reply(201, await c.store.update(s => wf.addBot(s, c.params.group, b))); });
   // Lasting bot profile edits go to the store so they survive a reload and are
   // shared by every device, instead of living only in browser localStorage.
-  router.add('PATCH', '/api/groups/:group/bots/:bot', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); return c.store.update(s => wf.updateBot(s, c.params.group, c.params.bot, b)); });
+  router.add('PATCH', '/api/groups/:group/bots/:bot', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return c.store.update(s => wf.updateBot(s, c.params.group, c.params.bot, b)); });
   router.add('DELETE', '/api/groups/:group/bots/:bot', 'member', c => failDeniedAgentTasks(c.store, s => wf.removeBot(s, c.params.group, c.params.bot)));
   router.add('PATCH', '/api/groups/:group', 'member', async c => { const b = await c.body(); return c.store.update(s => wf.updateGroup(s, c.params.group, b)); });
   router.add('DELETE', '/api/groups/:group', 'admin', c => failDeniedAgentTasks(c.store, s => wf.removeGroup(s, c.params.group)));

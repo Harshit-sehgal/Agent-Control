@@ -7,7 +7,8 @@
  */
 import {addChatMessages} from '../shared/chats.js';
 import {primaryOf} from '../shared/company.js';
-import {askText} from '../shared/asks.js';
+import {askText, isSigninAsk} from '../shared/asks.js';
+import {parseQuietHours, inQuietHours} from '../shared/quiet-hours.js';
 
 export const askLineId = ask => `ask-${ask.id}`.slice(0, 64);
 
@@ -56,11 +57,24 @@ export function addAskLine(state, key, ask, bot, runId = null) {
 
 /** Where tapping a sign-in notice opens: the bot's chat, or `#chat/team-<groupId>`, which the app resolves to the
  * thread, or to the lead's chat for any other team chat (a schedule's, the primary group's). */
-export const signinRoute = chatKey => (String(chatKey || '').startsWith('team-') ? `#chat/${chatKey}` : `#bot/${chatKey}`);
+export const signinRoute = chatKey => {
+  // A chat key is a server-made id, but it can carry characters a raw route would break (`team-th-1.2`, a key with a space).
+  // Each segment is percent-encoded, so the route opens the chat whatever the id holds (handoff §6.2 #38).
+  const key = String(chatKey || '');
+  // `encodeURIComponent` leaves `(` and `)` as they are, and neither is in a route's set, so those are encoded too.
+  const encoded = encodeURIComponent(key).replace(/\(/g, '%28').replace(/\)/g, '%29');
+  return key.startsWith('team-') ? `#chat/${encoded}` : `#bot/${encoded}`;
+};
 
 /** Push the one notice for a new sign-in card. Quiet (never urgent): the owner signs in when they next pick up the
- * phone. Fire and forget, like `notifyAsks`. */
-export function notifySignin(store, ask, botName = 'A bot') {
+ * phone. Fire and forget, like `notifyAsks`.
+ *
+ * A push inside QUIET_HOURS would be dropped by the sender (`src/push.js`), and the card would then wait silently
+ * until it lapsed. So no attempt is made there, and the hourly ask sweep (`expirePendingAsks` in `src/ask-runs.js`)
+ * pushes each card made in those hours once the window ends, stamping `latePushAt` so it never repeats. Both read the
+ * same window from the environment; `now` is only overridden by tests. */
+export function notifySignin(store, ask, botName = 'A bot', {now = new Date(), hours = process.env.QUIET_HOURS, zone = process.env.QUIET_HOURS_TZ || ''} = {}) {
+  if (inQuietHours(parseQuietHours(hours), now, zone)) return false;
   Promise.resolve()
     .then(() => store.notify?.({
       title: `Sign in to ${ask.site}`,
@@ -69,4 +83,5 @@ export function notifySignin(store, ask, botName = 'A bot') {
       meta: {askId: ask.id, accountId: ask.accountId},
     }))
     .catch(error => console.error('Sign-in notification:', error.message));
+  return true;
 }

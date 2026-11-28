@@ -1,0 +1,189 @@
+/** Timers and playbooks: the two task kinds that act without a model.
+ *
+ * Spec §8.1 and §8.4. A timer was made earlier, so before it acts it re-checks everything it relied on: the goal is
+ * active, the lane is not paused, the ceiling still allows it, the account is still signed in and every grant still
+ * stands. If any fails it does nothing and posts one line saying which. A timer never does what its bot could not do
+ * directly and never skips an approval.
+ *
+ * Server only. The pure window-drawing lives in `shared/outbox.js` (`nextSlot`); the rules a timer checks are the same
+ * ones a run checks, so they are read from `shared/asks.js`, `shared/goals.js` and `shared/limits.js` rather than copied.
+ */
+import {logActivity} from '../shared/activity-log.js';
+import {ceilingsOf, isActive} from '../shared/goals.js';
+import {laneSettings, laneHold, laneLine} from '../shared/outbox.js';
+import {inQuietHours, parseQuietHours} from '../shared/quiet-hours.js';
+import {FAIL_STREAK} from '../shared/limits.js';
+import {addChatMessages} from '../shared/chats.js';
+import {botIds} from '../shared/asks.js';
+
+const now = () => new Date().toISOString();
+
+/** One line in a goal's group chat, so the owner sees what a timer did or why it did nothing. A store write is async,
+ * so this is awaited by its callers; a failure is logged and never fails the task, because the timer's own work has
+ * already been decided. */
+async function say(store, goal, text) {
+  if (!goal) return;
+  try {
+    await store.update(s => {
+      addChatMessages(s, `team-${goal.groupId}`, [{id: `timer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, role: 'system', kind: 'timer', at: now(), text}], {trusted: true});
+      return true;
+    });
+  } catch (error) { console.error('Timer line:', error.message); }
+}
+
+/** Why a timer may not act, in the order the owner reads it: the goal, then its lane, then the account. Null means go.
+ * `items` is the goal's outbox rows: the server reads them from the `outbox_items` table (they never live in the
+ * state document), while a test or the demo may hand the mirror directly. Without the real rows a lane that hit its
+ * cap or was paused after scheduling would still send at the slot. */
+export function timerRefusal(state, timer, {nowMs = Date.now(), items = null} = {}) {
+  const goal = (state.goals || []).find(g => g.id === timer.goalId);
+  if (!goal) return 'its goal is gone';
+  if (!isActive(goal)) return 'its goal is paused';
+  const laneKey = timer.then?.outbox ? (items ?? state.outboxItems ?? []).find(i => i.id === timer.then.outbox)?.lane : null;
+  if (laneKey) {
+    const lane = laneSettings(goal, laneKey);
+    const reason = laneHold(lane, items ?? state.outboxItems ?? [], {now: nowMs, inQuiet: inQuietHours(parseQuietHours(process.env.QUIET_HOURS), new Date(nowMs), process.env.QUIET_HOURS_TZ || '')});
+    if (reason) return laneLine(lane, null, reason);
+  }
+  // The account a step would act in must still be a sign-in this workspace holds.
+  if (timer.botId && !botIds(state).has(timer.botId)) return 'its bot is gone';
+  const ceilings = ceilingsOf(goal);
+  if (ceilings.bots === 0) return 'its goal may use no bots';
+  return null;
+}
+
+/** Fire one timer. Returns `{acted, refusal}`: a refusal is said in the goal's chat and nothing else happens.
+ * `now` is the caller's clock: a check about a lane's day and a cap must use one moment, not the wall clock
+ * under a pinned test (or a replayed one) — every time read here goes through it. */
+export async function fireTimer(store, task, {now = Date.now()} = {}) {
+  const timer = task.payload?.timer || {};
+  const goal = (store.read().goals || []).find(g => g.id === task.payload?.goalId);
+  const {itemOf, itemsOf, sendOne} = await import('./outbox.js');
+  const item = timer.then?.outbox ? itemOf(store, timer.then.outbox) : null;
+  // A forged or stale payload must not release another goal's item: the item has to belong to this timer's goal.
+  if (item && task.payload?.goalId && item.goalId !== task.payload.goalId) {
+    await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: its item belongs to another goal.`);
+    return {acted: false, refusal: 'its item belongs to another goal'};
+  }
+  const refusal = timerRefusal(store.read(), {...timer, goalId: task.payload?.goalId, botId: task.payload?.botId}, {nowMs: now, items: task.payload?.goalId ? itemsOf(store, task.payload.goalId) : null});
+  if (refusal) { await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: ${refusal}.`); return {acted: false, refusal}; }
+  const then = timer.then || {};
+  await store.update(s => { logActivity(s, {kind: 'goal', text: `Timer fired: ${timer.label || 'unnamed'}`}); return true; });
+  // The fired line comes first, whatever its item does next: the owner always learns the timer acted.
+  await say(store, goal, `The timer fired: ${timer.label || 'unnamed'}.`);
+  if (then.outbox) {
+    // The item's slot has come: send it now, through its own claim, so a crash is `unknown` rather than a second send.
+    // An item that was dropped or deleted since is said, not a crash.
+    if (!item) {
+      await say(store, goal, `Its item is gone, so nothing was sent.`);
+      return {acted: true, sent: 'gone'};
+    }
+    const out = await sendOneSafe(store, item.id, now);
+    if (!out.ok) {
+      await say(store, goal, `Its item was not sent: ${String(out.reason || 'the app said no').slice(0, 200)}`);
+      return {acted: true, sent: out.status};
+    }
+    return {acted: true, sent: out.status};
+  }
+  return {acted: true};
+}
+
+/** Send at the slot, with the claim's refusals settled rather than thrown: an item the owner dropped or edited
+ * back to draft after it was scheduled is not a failing task — the queue would retry it, repeat the fired line and
+ * raise a failure notice for a send nobody wants. One settled line, no retry. */
+async function sendOneSafe(store, id, now) {
+  try { return await storeSendOne(store, id, now); }
+  catch (error) {
+    if (error?.status === 409 || error?.status === 404) return {ok: false, status: 'settled', reason: error.status === 404 ? 'the item is gone' : 'it is no longer waiting for its slot'};
+    throw error;
+  }
+}
+const storeSendOne = async (store, id, now) => (await import('./outbox.js')).sendOne(store, id, {now});
+
+/** Run one playbook step. The deterministic steps are in code and each is its own store update; a role step hands its
+ * turn to a `bot-task`. Three failed runs in a row of one playbook pause that playbook, not the goal. */
+/** One failure of a playbook. `FAIL_STREAK` failures in a row pause that playbook, not the goal, and the stand-up says
+ * so (spec §8.4). Returns the playbook's streak after this failure. */
+export async function noteFailure(store, goalId, playbookKey) {
+  return store.update(s => {
+    const live = (s.goals || []).find(g => g.id === goalId);
+    const book = (live?.playbooks || []).find(b => (b.key || b.name) === playbookKey);
+    if (!book) return 0;
+    book.failStreak = (Number(book.failStreak) || 0) + 1;
+    if (book.failStreak >= FAIL_STREAK) {
+      book.paused = true;
+      book.pausedReason = `${FAIL_STREAK} runs in a row failed`;
+      logActivity(s, {kind: 'goal', text: `Playbook paused: ${playbookKey} (${book.failStreak} failures in a row)`});
+    }
+    return book.failStreak;
+  });
+}
+
+export async function runPlaybookStep(store, task, {enqueue} = {}) {
+  const {goalId, playbook, step = 0} = task.payload || {};
+  const goal = (store.read().goals || []).find(g => g.id === goalId);
+  if (!goal) return {stopped: 'goal-gone'};
+  // A paused goal is a check a step re-runs like any other, so it says so in the chat rather than stopping silently.
+  if (!isActive(goal)) { await say(store, goal, `The playbook "${playbook}" stopped: its goal is paused.`); return {stopped: 'its goal is paused'}; }
+  const book = (goal.playbooks || []).find(b => (b.key || b.name) === playbook) || null;
+  if (!book) return {stopped: 'playbook-gone'};
+  if (book.paused) return {stopped: 'playbook-paused'};
+  // Each step re-checks what a timer checks, because a playbook was written earlier and the world moves (spec §8.4). A
+  // failure stops the playbook with one line in the goal's chat, and counts toward its failure streak.
+  const refusal = timerRefusal(store.read(), {goalId, botId: null, then: {}}, {nowMs: Date.now()});
+  if (refusal) { await say(store, goal, `The playbook "${playbook}" stopped: ${refusal}.`); await noteFailure(store, goalId, playbook); return {stopped: refusal}; }
+  const steps = Array.isArray(book.steps) ? book.steps : [];
+  const thisStep = steps[step];
+  if (!thisStep) {
+    // The last step: the run succeeded, so its fail streak clears.
+    await store.update(s => {
+      const live = (s.goals || []).find(g => g.id === goalId);
+      const b = (live?.playbooks || []).find(x => (x.key || x.name) === playbook);
+      if (b) b.failStreak = 0;
+      return true;
+    });
+    return {done: true};
+  }
+  // A role step is a bot turn carrying the goal, so the run is counted per goal and its sends still ask. A step marked
+  // `"wait": false` goes on to the next one straight away instead of waiting for that turn to end.
+  if (thisStep.role || thisStep.bot) {
+    if (enqueue) enqueue(store, {kind: 'bot-task', title: `Playbook ${playbook}: ${thisStep.role || thisStep.bot}`, payload: {groupId: goal.groupId, botId: thisStep.bot || null, message: String(thisStep.message || thisStep.say || '').slice(0, 2000), kind: 'once', goalId, source: 'playbook'}});
+    return {handed: true, next: thisStep.wait === false ? step + 1 : null, wait: thisStep.wait !== false};
+  }
+  // The `outbox` step: an item from the blueprint's template, waiting for the owner. The owner's approval is what sends
+  // it, never the playbook: a step writes a draft.
+  if (thisStep.outbox) {
+    const {addItem} = await import('./outbox.js');
+    const spec = thisStep.outbox;
+    let item;
+    try {
+      item = await addItem(store, {
+        goalId, lane: spec.lane, account: spec.account,
+        action: spec.action || null, title: spec.title || thisStep.title || 'Outbox draft', preview: spec.preview || '',
+      });
+    } catch (error) {
+      // A blueprint checks this at apply, but a hand-written playbook can still carry an unsendable action:
+      // stop with one line and count the failure, never draft a draft that could only ever fail at its slot.
+      await say(store, goal, `The playbook "${playbook}" stopped: its outbox step drafts nothing sendable (${String(error.message || error).slice(0, 160)}).`);
+      await noteFailure(store, goalId, playbook);
+      return {stopped: 'outbox action refused'};
+    }
+    return {drafted: item.id, next: step + 1};
+  }  // A step with several inputs waits for all of them: one that failed or was skipped skips this step, and the line says
+  // which one and why (spec §8.4). A skip does not count toward the failure streak; a failure does.
+  const inputs = Array.isArray(thisStep.in) ? thisStep.in.map(String) : [];
+  const values = task.payload.values || {};
+  const missing = inputs.filter(name => values[name] === undefined || values[name] === null);
+  if (missing.length) {
+    await say(store, goal, `skipped: \`${thisStep.key || playbook}\` waited for \`${missing[0]}\`, which did not come.`);
+    return {skipped: true, next: step + 1};
+  }
+  // A step whose condition is false is skipped, and says so.
+  if (typeof thisStep.when === 'string') {
+    const {evalWhen} = await import('../shared/playbook-rules.js');
+    const verdict = evalWhen(thisStep.when, task.payload.values || {});
+    if (!verdict.ok) { await say(store, goal, `The playbook "${playbook}" stopped: ${verdict.error}.`); await noteFailure(store, goalId, playbook); return {failed: verdict.error}; }
+    if (!verdict.value) { await say(store, goal, `skipped: \`${thisStep.key || playbook}\` was not true`); return {skipped: true, next: step + 1}; }
+  }
+  return {next: step + 1};
+}

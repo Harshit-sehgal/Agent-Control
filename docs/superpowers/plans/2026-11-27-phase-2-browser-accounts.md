@@ -68,6 +68,8 @@
 - `ACCOUNT_GONE` (409): `This bot's browser account no longer exists. Choose another on the bot's Edit page, or clear it.`
 - `ACCOUNT_ON_SERVER` (409): `This bot signs in as a browser account, which lives on a computer, and this install opens pages only on the server (BROWSER_RUNTIME=server). Set BROWSER_RUNTIME=auto, or clear the bot's account on its Edit page.`
 - `ACCOUNT_NOT_PINNED` (409): `This bot's browser account is on a computer that is not available. Pair it again, or move the account to another computer in Settings → Local agents.`
+- `ACCOUNT_NOT_GRANTED` (409, said instead of `ACCOUNT_NOT_PINNED` when the computer is paired, alive and reporting its features but was never granted browser access): `This bot's browser account is on a computer that has not been granted browser access. Grant it in Settings → Local agents.`
+- Account changed between the claim and the enqueue (409, the re-check inside dispatch): `This bot's browser account changed. Approve again.`
 - `ACCOUNT_TAKEOVER` (409): `This bot signs in as a browser account, which lives on its computer. Take over from the bot's Computer view instead.`
 - Bot setting shape: `A browser account must be an account's id, or empty for the computer's own browser.`
 - Non-owner (403): `Only the owner can choose which browser account a bot signs in as.`

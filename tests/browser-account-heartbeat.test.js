@@ -18,6 +18,7 @@ import {browserAccountRoutes} from '../src/routes-browser-accounts.js';
 import {exportBackup, importBackup} from '../src/backup.js';
 import {DEVICE_FEATURES} from '../shared/device-features.js';
 import {askLineId} from '../src/ask-cards.js';
+import {createSigninAsk} from '../shared/asks.js';
 
 const A = '0b6f1c2e-4d5a-4b8c-9e1f-2a3b4c5d6e7f', B = '1c7a2d3f-5e6b-4c9d-8f2a-3b4c5d6e7f80';
 const acct = (id, deviceId, name = `Account ${id.slice(0, 4)}`) => ({id, name, site: 'crm.example.com', deviceId, storage: 'cookies'});
@@ -242,16 +243,71 @@ test('a re-pair whose move fails on the first beat answers an error, lists nothi
   assert.ok(revoked(d1.agentId));
 });
 
-test('an old computer the owner removed before the new one beat gives nothing to the new one', async t => {
+test('an old computer the owner removed before the new one beat still hands its accounts to the one that proved it', async t => {
+  const {store, pair, newCode, beatAs, device: d1} = await harness(t);
+  await store.update(s => {
+    s.browserAccounts = [acct(A, d1.agentId)];
+    s.groups.push({id: 'g-t', name: 'Team', bots: [{id: 'pinned', name: 'Pinned', settings: {device: d1.agentId}}]});
+  });
+  const pins = () => Object.fromEntries(store.read().groups.flatMap(g => g.bots).filter(b => b.id === 'pinned').map(b => [b.id, b.settings?.device]));
+  const code = newCode();
+  const d2 = (await pair({code, name: 'Laptop again', previous: {agentId: d1.agentId, proof: proofOf(d1.secret, code)}})).body;
+  // The owner removes the old computer between the pair and the first beat. The new one proved it is the same
+  // machine, so its accounts and pins follow the proof instead of sitting on a row nothing beats as.
+  agent.revokeAgent(store, d1.agentId);
+  const beat = await beatAs(d2, {});
+  assert.equal(beat.status, 200);
+  assert.deepEqual(beat.body.accounts, [{id: A, site: 'crm.example.com'}], 'the accounts now name the new computer');
+  assert.deepEqual(store.read().browserAccounts.map(a => a.deviceId), [d2.agentId]);
+  assert.equal(pins().pinned, d2.agentId, 'and so does the bot pin');
+  assert.equal(store.kvGet(agent.replacesKey(d2.agentId)), null, 'the finished record is gone');
+  // A second pair whose old computer was removed *before* the pair is still refused: the proof names a live row.
+  agent.revokeAgent(store, d2.agentId);
+  const again = newCode();
+  const refused = await pair({code: again, name: 'Laptop', previous: {agentId: d2.agentId, proof: proofOf(d2.secret, again)}});
+  assert.equal(refused.body.replaced, false, 'a proof against a revoked computer is not taken');
+});
+
+test('a beat that retries after the move says the replacement once, not twice', async t => {
   const {store, pair, newCode, beatAs, device: d1} = await harness(t);
   await store.update(s => { s.browserAccounts = [acct(A, d1.agentId)]; });
   const code = newCode();
   const d2 = (await pair({code, name: 'Laptop', previous: {agentId: d1.agentId, proof: proofOf(d1.secret, code)}})).body;
-  agent.revokeAgent(store, d1.agentId);
-  const beat = await beatAs(d2, {});
-  assert.equal(beat.status, 200);
-  assert.deepEqual(beat.body.accounts, [], 'the removed computer\'s accounts stay where the owner left them');
-  assert.deepEqual(store.read().browserAccounts.map(a => a.deviceId), [d1.agentId]);
+  // The move lands, but retiring the old computer fails; the next beat runs the whole move again.
+  const run = store.run.bind(store);
+  store.run = (sql, ...args) => { if (/UPDATE agents SET revoked_at/.test(sql)) { store.run = run; throw new Error('disk full'); } return run(sql, ...args); };
+  const failed = await beatAs(d2, {});
+  assert.ok(failed.status >= 500, 'the beat fails');
+  const once = store.read().events.filter(e => /was replaced by a computer that proved/.test(e.message));
+  assert.equal(once.length, 1, 'the first move said it once');
+  const run2 = store.run.bind(store);
+  store.run = (sql, ...args) => { if (/UPDATE agents SET revoked_at/.test(sql)) { store.run = run2; throw new Error('disk full'); } return run2(sql, ...args); };
+  assert.ok((await beatAs(d2, {})).status >= 500, 'the next beat fails the same way');
+  assert.equal(store.read().events.filter(e => /was replaced by a computer that proved/.test(e.message)).length, 1, 'the retry did not say it again');
+  store.run = run;
+  assert.equal((await beatAs(d2, {})).status, 200, 'the third beat finishes');
+  assert.equal(store.read().events.filter(e => /was replaced by a computer that proved/.test(e.message)).length, 1, 'still one line');
+});
+
+test('a replacement that keeps failing reads as a computer gone quiet, not one that is online with no work', async t => {
+  const {store, pair, newCode, beatAs, device: d1} = await harness(t);
+  await store.update(s => { s.browserAccounts = [acct(A, d1.agentId)]; });
+  const code = newCode();
+  const d2 = (await pair({code, name: 'Laptop', previous: {agentId: d1.agentId, proof: proofOf(d1.secret, code)}})).body;
+  const seen = () => store.get('SELECT last_seen_at FROM agents WHERE id=?', d2.agentId)?.last_seen_at;
+  const before = seen();
+  // The move write keeps failing: every beat fails before the computer is marked seen.
+  const update = store.update.bind(store);
+  store.update = () => Promise.reject(new Error('disk full'));
+  const first = await beatAs(d2, {});
+  assert.ok(first.status >= 500, `the beat fails (${first.status})`);
+  store.update = update;
+  assert.equal(seen(), before, 'a failed replacement does not mark the computer seen');
+  // The beat that finally works marks it seen and hands it its accounts.
+  const done = await beatAs(d2, {});
+  assert.equal(done.status, 200);
+  assert.notEqual(seen(), before, 'the working beat does');
+  assert.deepEqual(done.body.accounts, [{id: A, site: 'crm.example.com'}]);
 });
 
 test('a wrong proof, or an old computer in another workspace, pairs a new computer and moves nothing', async t => {
@@ -362,6 +418,27 @@ async function withBot(t, extra = {}) {
 }
 const report = state => ({accounts: [{id: A, state}]});
 
+test('a Not now stamps the account signed out, so the next beat is not a fresh fall', async t => {
+  const {store, beat, sent, deviceId} = await withBot(t);
+  const {answerSigninFlow} = await import('../src/ask-runs.js');
+  await beat(report('signed-in'));
+  // The wall held a page: the card was made in the run's path, not by the keeper, so the report still says signed-in.
+  const card = await store.update(s => createSigninAsk(s, {botId: 'web', runId: null, chatKey: 'web', account: s.browserAccounts[0], now: new Date().toISOString()}));
+  await answerSigninFlow(store, card.id, {signedIn: false});
+  assert.deepEqual(agent.readAccountReports(store, deviceId).map(r => r.state), ['signed-out'], 'Not now stamps the finding the card was about');
+  // The beat that first carries the sign-out up is not a fresh fall: no second card, no second push.
+  await beat(report('signed-out'));
+  await tick();
+  assert.equal(signinCards(store).length, 1, 'the answered card is the only one');
+  assert.equal(signinCards(store)[0].status, 'declined');
+  assert.equal(sent.length, 0, 'and nothing is pushed for the echo');
+  // A real sign-in, then a genuine sign-out, still makes its card: the stamp does not silence the account.
+  await beat(report('signed-in'));
+  await beat(report('signed-out'));
+  await tick();
+  assert.equal(signinCards(store).filter(c => c.status === 'pending').length, 1, 'the next real fall is said');
+});
+
 test('an account that goes from signed in to signed out on a beat posts one card and one quiet push', async t => {
   const {store, beat, sent} = await withBot(t);
   await beat(report('signed-in'));
@@ -412,14 +489,23 @@ test('a first report of signed out, a new account or one after a restore, posts 
   await tick();
   assert.deepEqual(signinCards(store), [], 'the first report is signed out, so there is no change to tell');
   assert.equal(sent.length, 0);
-  // A restore drops every report, so the account's next report is a first one again.
+  // A restore drops every report, so the account's next report is a first one again. This is a real restore of a real
+  // export, not a hand-cleared key: the drop has to come from `importBackup` itself (handoff §6.2 #40).
   await beat(report('signed-in'));
-  store.kvSet(`agent_accounts:${deviceId}`, JSON.stringify([]));
-  await store.update(s => { s.asks = []; });
-  await beat(report('signed-out'));
-  await tick();
-  assert.deepEqual(signinCards(store), []);
-  assert.equal(sent.length, 0);
+  assert.equal(agent.readAccountReports(store, deviceId).length, 1, 'the account has a report before the restore');
+  const document = JSON.parse(JSON.stringify(exportBackup(store)));
+  store.transaction(() => {
+    for (const table of ['users', 'agents', 'group_runs', 'group_messages', 'agent_tasks']) store.run(`DELETE FROM ${table}`);
+  });
+  importBackup(store, document, {force: true});
+  assert.deepEqual(agent.readAccountReports(store, deviceId), [], 'the restore dropped every account report');
+  // With no report, the next signed-out finding is a first one, not a fall — which is what decides whether the keeper
+  // posts a card. Checked at the seam that makes the decision, with the account adopted back onto the restored device.
+  await store.update(s => { s.browserAccounts = [acct(A, deviceId, 'Sales CRM')]; });
+  assert.deepEqual(agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-out'}]), [], 'a first finding after a restore is not a fall');
+  // And a fall from a real signed-in finding still is, so the rule did not just stop telling anyone.
+  agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-in'}]);
+  assert.deepEqual(agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-out'}]), [A], 'a real fall is still told');
 });
 
 test('a restored jar found lost after a restart posts the card: unknown, then signed out', async t => {
@@ -460,7 +546,7 @@ test('a card that cannot be posted does not fail the beat', async t => {
   assert.equal(out.status, 200, 'the beat goes through');
   assert.ok(out.body.accounts, 'with its account list in the reply');
   assert.equal(signinCards(store).length, 1, 'the card was made; only its push failed');
-  assert.equal(sent.length, 0);
+  assert.deepEqual(sent, [], 'the notifier was called and threw, so nothing was delivered');
   assert.ok(logged.some(l => /push down/.test(l)), 'and the failure is logged');
 
   // The write that makes the card itself fails: logged as `Sign-in card:`, the beat still answers.

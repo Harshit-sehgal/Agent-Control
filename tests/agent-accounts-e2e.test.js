@@ -46,7 +46,7 @@ function agentIn(dir, env) {
 async function serverIn(dir) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, ['src/server.js'], {cwd: root, env: {...process.env, AGENT_SKIP_DOTENV: '1', AI_API_KEY: '', OPENAI_API_KEY: '', AI_BASE_URL: '', DASHBOARD_PASSWORD: 'test-password-1234', HOST: '127.0.0.1', PORT: String(port), DATA_FILE: path.join(dir, 'state.json')}, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(process.execPath, ['src/server.js'], {cwd: root, env: {...process.env, AGENT_SKIP_DOTENV: '1', LOCAL_AGENT: '0', AI_API_KEY: '', OPENAI_API_KEY: '', AI_BASE_URL: '', DASHBOARD_PASSWORD: 'test-password-1234', HOST: '127.0.0.1', PORT: String(port), DATA_FILE: path.join(dir, 'state.json')}, stdio: ['ignore', 'pipe', 'pipe']});
   const send = async (method, url, body, cookieHeader) => {
     const res = await fetch(base + url, {method, headers: {'Content-Type': 'application/json', ...(cookieHeader ? {Cookie: cookieHeader} : {})}, body: body === undefined ? undefined : JSON.stringify(body)});
     return {status: res.status, body: await res.json().catch(() => null), cookie: res.headers.get('set-cookie')};

@@ -33,6 +33,23 @@ browser tasks, and accounts, workspaces and backup.
   thread.
 
 ### Added
+- **A goal can send through the browser.** An outbox item may now name a
+  trusted skill — `{"skill": {"id": "reply", "version": 1, "params": {"sku": "AB-12"}}}` —
+  instead of only a connector call. At its lane's slot the app opens the skill's
+  page on the owner's own computer, through the browser account the item was
+  approved for, and runs the saved steps. Before any step the device reads the
+  skill's **check** sentence on the page; a page that no longer fits the skill
+  acts on nothing and the item fails with one line. After the last step it reads
+  the same sentence again, and only that second reading makes the item **sent** —
+  a step that ran without its proof is **unknown**, never resent, exactly like a
+  send whose reply was lost. Steps name their control by meaning (words, not a
+  position), so a small site change does not break a saved skill. None of it is
+  sayable from model text: `by`/`find`/`save`/`check` exist only on a run the
+  server compiled from a skill **you** trusted, and only a computer reporting the
+  new `skill-run-v1` feature is sent one. Drafts and blueprints refuse an action
+  that could never send before it can be approved. (`shared/services.js`,
+  `shared/outbox.js`, `src/outbox.js`, `src/bot-browser.js`, `agent/browser.mjs`,
+  `agent/shared-browser.mjs`.)
 - **Hold a reply for more.** Touch and hold a bot reply (right-click on a
   computer, or the menu key) for a popover at it: 👍 / 👎 (👎 asks what was
   wrong), Ask about this (your words under a quote of the reply, or of the part
@@ -539,6 +556,21 @@ Bots that work together, with settings you control.
   instead of marking the mail sent.
 
 ### Fixed
+- **Not now is answered once.** Tapping Not now on a sign-in card no longer
+  invites a second card seconds later: the answer stamps the account's own
+  report signed-out, so the computer's next beat (still carrying the older
+  finding) is not read as a fresh sign-out. The next real fall after a sign-in
+  is still said.
+- **A sent outbox item writes its record.** The `sent` collection row was
+  written against the state document where the function needs the database, so
+  every connector send silently logged a complaint and wrote nothing; a sent
+  item now really lands in its goal's `sent` collection, and a browser send
+  writes its row outside-marked.
+- **A lane check and its firing share one clock.** `fireTimer` read the wall
+  clock inside checks the caller had already made against its own moment, so a
+  pinned or replayed firing could disagree with its own refusal; the clock is
+  now passed through, and a browser item that fails to dispatch settles its
+  item and its page row instead of leaving either waiting.
 - A bot that asks for a page pauses that same run until the result is back. The
   next bot no longer runs as if the page had arrived, and the result is not
   queued as a new run (which 409'd while the first run was still going).

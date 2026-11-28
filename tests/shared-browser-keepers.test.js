@@ -122,6 +122,28 @@ test('a context is saved every ten minutes, and one with no tab and no keeper is
   assert.equal(r.fake().called('Target.createBrowserContext').length, 2);
 });
 
+test('a jar save that fails is retried a minute later, not ten, and a good save is not repeated', async t => {
+  const store = memJars({[A]: [SID]});
+  const attempts = [];
+  let failing = 2;   // the first two saves fail, the third lands
+  const jars = {...store, save(id, cookies) { attempts.push(id); if (failing > 0) { failing--; throw new Error('disk full'); } store.save(id, cookies); }};
+  const r = rig(t, {jars});
+  const {sb} = r;
+  await sb.run('scout', {url: HOME, account: A});   // the save after the task fails: nothing is stamped
+  assert.equal(attempts.length, 1);
+  await sb.takeover('scout', A);                    // a driven tab is never reaped, so its context keeps being saved
+  r.advance(SAVE_MS);
+  await sb.sweep();                                 // ten minutes up: the save is tried again, and fails again
+  assert.equal(attempts.length, 2, 'the ten-minute save ran');
+  r.advance(MIN);
+  await sb.sweep();                                 // one minute later the failed save is retried, and lands
+  assert.equal(attempts.length, 3, 'a failed save waits a minute, not the whole interval');
+  r.advance(MIN);
+  await sb.sweep();
+  assert.equal(attempts.length, 3, 'a save that landed is not repeated the next minute');
+  await sb.handback('scout');
+});
+
 test('a signed-in account keeps one keeper, checked every 30 minutes; a sign-in page marks it signed out', async t => {
   const r = rig(t, {jars: memJars({[A]: [SID]})});
   const {sb, site} = r;

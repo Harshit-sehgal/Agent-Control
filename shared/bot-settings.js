@@ -65,8 +65,13 @@ export const BOT_DEFAULTS = Object.freeze({
    * browser. Only the owner sets it (src/routes-groups.js); no model text can (it is not in BOT_SETTABLE or
    * buildCreatedBot). */
   browserAccount: null,
+  /** The connected apps this bot may use, as connector ids, or null for "any this workspace has". Only the owner sets it
+   * (spec §5.4); a model's block and a new bot never carry it. An empty list means this bot may use none. */
+  connections: null,
 });
 export const DEVICE_ID = /^[A-Za-z0-9-]{1,64}$/;
+/** A connector id: the slug `newConnectorId` makes, or the old `google`. */
+export const CONNECTOR_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** A browser account's id: a UUID the server made. The device accepts nothing else before it builds a path. */
 export const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const BROWSER_APPROVALS = ['ask', 'auto'];
@@ -159,6 +164,14 @@ export function validateBotSettings(body, current = {}) {
   if (body.browserAccount !== undefined) {
     if (body.browserAccount !== null && body.browserAccount !== '' && !(typeof body.browserAccount === 'string' && ACCOUNT_ID.test(body.browserAccount))) fail("A browser account must be an account's id, or empty for the computer's own browser.");
     next.browserAccount = body.browserAccount || null;
+  }
+  // Which connected apps this bot may use (spec §5.4). A list of connector ids, or null for any. A model's text can never
+  // name one: only this owner-only setting does.
+  if (body.connections !== undefined) {
+    if (body.connections === null) next.connections = null;
+    else if (Array.isArray(body.connections)) {
+      next.connections = [...new Set(body.connections.filter(id => typeof id === 'string' && CONNECTOR_ID.test(id)))].slice(0, 20);
+    }
   }
   return next;
 }

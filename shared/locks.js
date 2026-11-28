@@ -9,9 +9,11 @@
  */
 const fail = (message, status = 409) => { throw Object.assign(new Error(message), {status}); };
 
-export function withLocalLock(name, fn) {
+export async function withLocalLock(name, fn) {
   const lockName = `agent-control:${name}`;
   if (typeof globalThis.navigator?.locks?.request !== 'function') {
+    // `async`, so this is a rejected promise like every other failure here: a caller that chains `.then(..., onError)` sees
+    // it, where a synchronous throw would slip past the chain.
     fail('This browser cannot safely coordinate updates across tabs. Use a browser with Web Locks enabled.', 503);
   }
   // Never reject inside the Web Locks callback: Node 24's LockManager keeps

@@ -231,6 +231,7 @@ export function mountChrome() {
     <div class="ch-bar">
       <div class="ch-res" id="ch-res" hidden></div>
       ${write ? `<button type="button" class="ch-thread" data-action="new-thread" aria-label="New thread" title="New thread">${newThreadIcon(21)}<span id="ch-badge"></span></button>` : ''}
+      ${write && !isStaticDemo() ? `<button type="button" class="ch-thread" data-action="new-goal" aria-label="Start a goal" title="Start a goal">${icon('target', 21)}</button>` : ''}
       <label class="ch-find">${icon('search', 20)}<input id="sq" type="search" placeholder="Search" aria-label="Search bots, threads and messages" autocomplete="off"></label>
     </div>`;
 }
@@ -354,6 +355,11 @@ export const shellActions = {
   'open-settings': () => go({settings: ''}),
   'new-bot': () => go({newBot: true}),
   'new-thread': () => go({newThread: true}),
+  // A goal from one sentence (spec §4.1): intake drafts it, and the card it returns is applied through the ordinary goal
+  // routes. The form is one field, because intake is what asks the rest.
+  'new-goal': () => openSheet(`<form id="intake-form"><label class="fld"><span class="fld-l">What should the team do?</span><input name="sentence" maxlength="4000" placeholder="find 20 qualified leads a week on crm.example.com" required></label>
+    <p class="fld-hint">One sentence. You will see a card naming the services, their rules and the team before anything is made.</p>
+    <button type="submit" class="btn primary">Draft it</button></form>`, {title: 'Start a goal', label: 'Start a goal'}),
   'back-to-list': () => back({home: true}),
   'home-section': b => switchSection(b.dataset.section, b.dataset.section === 'threads' ? 1 : -1),
   'rail-section': b => { if (SECTIONS.includes(b.dataset.section)) { store.section = b.dataset.section; renderRail(); } },

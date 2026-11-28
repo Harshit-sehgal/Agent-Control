@@ -37,7 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {startBrowserSession, ACTION_OPS, MAX_ACTIONS} from './browser.mjs';
 import {FOCUSED_IS_SECRET_JS, TAG_FOCUSED_SECRET_JS, CLEAR_SECRETS_ON_HANDBACK_JS, rememberTyped, scrubTyped} from './page-secrets.mjs';
-import {hostAllowed, hostOf} from '../shared/bot-browser.js';
+import {hostAllowed, hostOf, isSigninHost} from '../shared/bot-browser.js';
 import {accountWall, onSite, stepsAct} from '../shared/browser-accounts.js';
 import {cleanInput, KEYS, VIEWPORT} from './live-input.mjs';
 import {ACCOUNT_ID} from '../shared/bot-settings.js';
@@ -265,8 +265,9 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
   };
 
   /** Run one page read or action list on this bot's tab (in its account's context, if it names one). A browser
-   * that died under it is noticed by `ensure` on the next task. */
-  async function run(botId, {url, steps = [], approved = [], account = null}) {
+   * that died under it is noticed by `ensure` on the next task. `check` is a skill run's own sentence, read on
+   * the page before the steps and again after them (`capture`); nothing else passes it. */
+  async function run(botId, {url, steps = [], approved = [], account = null, check = null}) {
     // A host nobody allowed, or an account this device cannot hold, costs no process and no place in the queue.
     checkAccount(account);
     if (!hostAllowed(url, allowed())) throw new Error(`Refusing to open ${url}: its host is not in AGENT_BROWSER_ALLOWLIST.`);
@@ -294,7 +295,7 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
       };
       // The last point before the result leaves the device: what the owner typed in secret is hidden from all of it.
       try {
-        const result = scrubTyped(await live.capture(url, {allow: allowed(), steps, approved, tab, timeoutMs, settleMs, onPage: remember, gate}), typed);
+        const result = scrubTyped(await live.capture(url, {allow: allowed(), steps, approved, tab, timeoutMs, settleMs, onPage: remember, gate, check}), typed);
         // A page the owner left the tab on is no finding about the account.
         if (account && !result?.tookOver) noteResult(account, url, result, stepsAct(steps));
         return result;
@@ -318,9 +319,13 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
   function noteResult(account, url, result, clicked) {
     const site = listed?.get(account)?.site;
     if (!site) return;
+    const landing = hostOf(result?.finalUrl || result?.url);
     let found;
     if (accountWall(site, url, result, {clicked})) found = 'signed-out';
-    else if (onSite(hostOf(result?.finalUrl || result?.url), site)) found = 'signed-in';
+    // A click or a type that ended on an identity provider says nothing about the account, even when the IdP host is on
+    // the account's own site (`google.com` and `accounts.google.com`): leave the state as it was (AGENT-PROTOCOL).
+    else if (clicked && isSigninHost(landing)) return;
+    else if (onSite(landing, site)) found = 'signed-in';
     else return;
     const first = restoredPending.delete(account), before = states.get(account);
     // `lost`: the jar was put back and the first look at the site found a sign-in page, so the site keeps its sign-in outside cookies.
@@ -342,7 +347,10 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
   async function takeover(botId, account = null) {
     checkAccount(account);
     const key = tabKey(account, botId);
-    if (driving && driving.key !== key) throw conflict('You are already driving another bot\'s tab. Hand it back first.');
+    // One thing may be driven at a time: another bot's tab, or the same bot's tab on another account.
+    if (driving && driving.key !== key) throw conflict(driving.botId === botId
+      ? 'You are already driving this bot\'s tab on another account. Hand it back first.'
+      : 'You are already driving another bot\'s tab. Hand it back first.');
     const first = !driving;
     if (first) { driving = {key, botId, account}; const lane = lanes.get(key); if (lane) lane.epoch++; notify(); }
     armIdle();
@@ -578,13 +586,14 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
         && driving?.key !== key && !lanes.has(key) && !opening.has(key) && watched?.key !== key);
       for (const [key] of idle) tabs.delete(key);
       const reaped = new Set(idle.map(([, entry]) => entry.account).filter(Boolean));
-      await Promise.all([...reaped].map(async account => { await saveSoon(live, account); savedAt.set(account, at); }));
+      // A save that fails stamps nothing (`saveJar` stamps on success only), so the next pass a minute later
+      // tries again instead of the account waiting the whole ten-minute interval on a broken disk.
+      await Promise.all([...reaped].map(async account => { await saveSoon(live, account); }));
       for (const [, entry] of idle) await bounded(live.closeTab(entry.tab));
       // 2. Save: each account context not saved in ten minutes.
       for (const account of [...contexts.keys()]) {
         if ((savedAt.get(account) ?? 0) + SAVE_MS > at) continue;
         await saveSoon(live, account);
-        savedAt.set(account, at);
       }
       // 3. Close: a context with no tab and no keeper, after it is saved. It comes back from its jar.
       const ids = jarIds();
@@ -650,6 +659,9 @@ export function taskAccount(payload, agentId = null) {
  * browser; `botId` in the payload picks the tab. */
 export async function runBrowserTask(task, {shared, allow, env = process.env, agentId = null}) {
   const payload = task.payload || {};
+  // `KEEPER` is the shared browser's own tab. A task naming it would drive the keeper, so the id is reserved.
+  if (payload.botId === KEEPER) throw new Error('That bot id is reserved by this app.');
+
   const account = taskAccount(payload, agentId);
   const target = String(payload.url || '');
   if (!hostAllowed(target, allow)) {
@@ -661,10 +673,16 @@ export async function runBrowserTask(task, {shared, allow, env = process.env, ag
     if (!steps.length) throw new Error('browser.action needs at least one step.');
     const bad = steps.find(step => !step || !ACTION_OPS.includes(step.op));
     if (bad) throw new Error(`Unsupported action "${String(bad?.op)}". Allowed: ${ACTION_OPS.join(', ')}.`);
+    // Steps that name a control by words, the skill's read steps, and the `check` belong to a saved skill run
+    // only: the server sets that mark from an owner-trusted record, and an ordinary request cannot carry them.
+    const smuggled = steps.find(step => (step.by || step.op === 'find' || step.op === 'save') && payload.skill !== true);
+    if (smuggled) throw new Error('Steps that name a control by words run only in a saved skill.');
+    if (payload.check && payload.skill !== true) throw new Error('A page check runs only in a saved skill.');
     // Interaction needs the real browser; the fetch fallback cannot click or type.
     if (env.AGENT_BROWSER !== '1') throw new Error('browser.action needs a real browser: set AGENT_BROWSER=1 on this device.');
   }
   // `approved` is what the server cleared (never the model): the browser refuses any other risky control.
   const approved = Array.isArray(payload.approved) ? payload.approved.filter(a => typeof a === 'string') : [];
-  return shared.run(typeof payload.botId === 'string' && payload.botId ? payload.botId : ANONYMOUS_BOT, {url: target, steps, approved, account});
+  const check = typeof payload.check === 'string' && payload.check.trim() ? payload.check.slice(0, 300) : null;
+  return shared.run(typeof payload.botId === 'string' && payload.botId ? payload.botId : ANONYMOUS_BOT, {url: target, steps, approved, account, check});
 }

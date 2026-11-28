@@ -21,7 +21,13 @@ export function runBelongsToChat(run, chatKey) {
  * the row that holds them. */
 export function needsYou(state, group) {
   if (!state || !group) return 0;
-  return (state.groupRuns || []).filter(r => r.groupId === group.id && r.status === 'awaiting_checkpoint').length;
+  const checkpoints = (state.groupRuns || []).filter(r => r.groupId === group.id && r.status === 'awaiting_checkpoint').length;
+  // A goal's outbox needs the owner too (spec §13.1): a draft waits for approval, and an `unknown` item waits to be
+  // checked. A `scheduled` or `sent` one does not: it is already the owner's decision.
+  const goal = (state.goals || []).find(g => g.groupId === group.id) || null;
+  if (!goal) return checkpoints;
+  const outbox = (state.outboxItems || []).filter(i => i.goalId === goal.id && (i.status === 'draft' || i.status === 'unknown')).length;
+  return checkpoints + outbox;
 }
 
 /** Pending browser requests in one chat that no ask covers (one made before asks existed). Dispatched and

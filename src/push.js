@@ -17,8 +17,11 @@ import {parseQuietHours, inQuietHours} from '../shared/quiet-hours.js';
 
 const RECORD_SIZE = 4096;
 const MAX_PER_USER = 10;
-/** Where a notice opens in the app: a hash route and nothing else. */
-const ROUTE = /^#[A-Za-z0-9/_-]{1,200}$/;
+/** Where a notice opens in the app: a hash route and nothing else. The characters are the ones a route may carry, which
+ * includes what a server-made id can contain — a group id with a dot in it (`team-th-1.2`) is a real chat, and its notice
+ * used to be dropped silently because `.` was not allowed (handoff §6.2 #38). Encoded characters (`%E2%80%A6`) are allowed
+ * because a route is percent-encoded before it is put here. */
+const ROUTE = /^#[A-Za-z0-9/_.~%-]{1,200}$/;
 const now = () => new Date().toISOString();
 const b64 = value => Buffer.from(String(value || ''), 'base64url');
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };

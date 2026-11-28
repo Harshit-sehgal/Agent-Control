@@ -6,8 +6,8 @@
  * These transitions are pure and mirror `workflow.js`: the Node worker and the
  * browser-local demo both run them, so the two backends cannot drift.
  */
-import {activity, cleanText} from './core.js?v=c6f1335acc';
-import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=c6f1335acc';
+import {activity, cleanText} from './core.js?v=71265c8022';
+import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=71265c8022';
 
 export const MAX_ATTEMPTS_DEFAULT = 5;
 
@@ -70,6 +70,31 @@ const PAYLOAD_KINDS = {
   },
   'group-run': body => ({groupId: cleanText(body.groupId, 64), message: cleanText(body.message, 4000), directBotId: cleanText(body.directBotId, 64) || null}),
   'agent-job': body => ({action: cleanText(body.action, 64), params: body.params && typeof body.params === 'object' ? body.params : {}, agentId: cleanText(body.agentId, 64) || null}),
+  // A timer fires with no model (spec §8.1): a stored `at`, drawn once, and what it releases.
+  timer: body => {
+    const goalId = cleanText(body.goalId, 64);
+    if (!goalId) fail('A timer needs the goal it belongs to.');
+    const botId = cleanText(body.botId, 64) || null;
+    const timer = body.timer && typeof body.timer === 'object' ? body.timer : {};
+    const at = Number.isFinite(Number(timer.at)) ? Number(timer.at) : null;
+    if (!at) fail('A timer needs the moment it fires.');
+    const then = timer.then && typeof timer.then === 'object' ? timer.then : {};
+    const shape = ['outbox', 'playbook', 'wake', 'device'].filter(k => typeof then[k] === 'string');
+    if (!shape.length) fail('A timer needs something to release.');
+    // `nextAt` is what `enqueueTask` stamps as the row's `runAt`, so the queue looks at this task only when its
+    // slot has come. Without it every scheduled item would run the moment it was scheduled — a batch of five
+    // would burst, not chain "5 to 15 minutes apart" (spec §8.3), and a lane's cap re-check would have nothing
+    // to space out.
+    return {goalId, botId, nextAt: new Date(at).toISOString(), timer: {at, label: cleanText(timer.label, 200), then: Object.fromEntries(shape.map(k => [k, cleanText(then[k], 200)]))}};
+  },
+  // A playbook runs fixed steps in code (spec §8.4), and hands a role step its turn.
+  playbook: body => {
+    const goalId = cleanText(body.goalId, 64);
+    if (!goalId) fail('A playbook needs the goal it belongs to.');
+    const playbook = cleanText(body.playbook, 64);
+    if (!playbook) fail('A playbook task needs the playbook it runs.');
+    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0};
+  },
   notification: body => ({
     notificationId: cleanText(body.notificationId, 64) || null,
     channel: ['in_app', 'webhook', 'email', 'push'].includes(body.channel) ? body.channel : 'in_app',
@@ -80,6 +105,11 @@ const PAYLOAD_KINDS = {
     urgent: body.urgent === true,
   }),
 };
+
+/** The task kinds that act on their own, with no owner tap and no model turn in front of them. The kill switch holds
+ * every one of them, in all five places it is read (`enqueueTask`, `claimTasks`, `requeue`, `pauseAllSchedules`,
+ * `resumeAllSchedules`), so a new kind cannot be added to the queue and quietly escape the switch (spec §8.1, §17). */
+export const SELF_ACTING_KINDS = ['bot-task', 'timer', 'playbook'];
 
 export function fail(message, status = 400) {
   throw Object.assign(new Error(message), {status});
@@ -146,7 +176,7 @@ export function enqueueTask(state, body = {}) {
   const kind = cleanText(body.kind, 64);
   const payload = buildPayload(kind, body.payload || body);
   // A schedule made while the kill switch is on starts held. The marker lives in the payload, the one part of a row the store keeps whole.
-  const held = kind === 'bot-task' && state.schedulesPaused === true;
+  const held = SELF_ACTING_KINDS.includes(kind) && state.schedulesPaused === true;
   if (held) payload.pausedBy = 'switch';
   const idempotencyKey = body.idempotencyKey ? cleanText(body.idempotencyKey, 120) : null;
   if (kind === 'bot-task') {
@@ -221,7 +251,7 @@ export function claimTasks(state, {workerId, now = Date.now(), limit = 5, leaseM
     if (claimed.length >= limit) break;
     if (task.status !== 'queued') continue;
     // The kill switch holds every schedule, including one a hand resume or an older build left queued.
-    if (task.kind === 'bot-task' && state.schedulesPaused === true) continue;
+    if (SELF_ACTING_KINDS.includes(task.kind) && state.schedulesPaused === true) continue;
     if (Date.parse(task.runAt) > now) continue;
     if (task.leaseUntil && Date.parse(task.leaseUntil) > now) continue;
     task.status = 'running';
@@ -238,7 +268,7 @@ export function claimTasks(state, {workerId, now = Date.now(), limit = 5, leaseM
  * the owner stopped everything, its retry, a crashed worker's lease) waits as paused by the switch, so the
  * switch's Resume brings it back and nothing new starts before then. */
 function requeue(state, task) {
-  if (task.kind === 'bot-task' && state.schedulesPaused === true) {
+  if (SELF_ACTING_KINDS.includes(task.kind) && state.schedulesPaused === true) {
     task.status = 'paused';
     task.payload = {...(task.payload || {}), pausedBy: 'switch'};
   } else {
@@ -460,7 +490,7 @@ export function pauseAllSchedules(state) {
   let count = 0;
   const stamp = new Date().toISOString();
   for (const task of state.tasks) {
-    if (task.kind !== 'bot-task' || task.status !== 'queued') continue;
+    if (!SELF_ACTING_KINDS.includes(task.kind) || task.status !== 'queued') continue;
     task.status = 'paused';
     task.payload = {...task.payload, pausedBy: 'switch'};
     task.updatedAt = stamp;
@@ -475,7 +505,7 @@ export function resumeAllSchedules(state, now = Date.now()) {
   state.schedulesPaused = false;
   let count = 0;
   for (const task of state.tasks) {
-    if (task.kind !== 'bot-task' || task.status !== 'paused' || task.payload?.pausedBy !== 'switch') continue;
+    if (!SELF_ACTING_KINDS.includes(task.kind) || task.status !== 'paused' || task.payload?.pausedBy !== 'switch') continue;
     const planned = Date.parse(task.runAt);
     task.status = 'queued';
     task.payload = {...task.payload, pausedBy: null};

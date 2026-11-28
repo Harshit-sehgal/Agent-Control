@@ -69,7 +69,7 @@ export const ASK_EXPIRY_MS = 24 * 3600000;
 export const MAX_SETTLED_ASKS = 500;
 
 const iso = () => new Date().toISOString();
-const botIds = state => new Set((state.groups || []).flatMap(g => (g.bots || []).map(b => b.id)));
+export const botIds = state => new Set((state.groups || []).flatMap(g => (g.bots || []).map(b => b.id)));
 
 /** The actions whose grant is for one site: a page, and a Send, Post or Delete click on it. */
 const PER_ORIGIN = ['browser.use', 'send', 'post', 'delete'];
@@ -211,7 +211,18 @@ const settled = ask => ask.status !== 'pending';
 /** What Hands-off lets through with no rule: a send, a post, a connector write. Never a payment or a delete. */
 export const handsOffCovers = action => action === 'send' || action === 'post' || connectorOf(action)?.[2] === 'write';
 
-export function verdict(state, bot, action, target = '', {readPrivate = false, outside = false, tainted = false, now = iso()} = {}) {
+/** A goal's own answer on sending without asking (spec §8.2). A goal sends only if its ceilings say so, whatever the
+ * workspace's Hands-off switch says; the default is off. A Deny is unaffected, and a payment or a delete always asks.
+ * Returns `allow`, `ask`, or null when a goal says nothing about this action. */
+function goalCeiling(state, goalId, action) {
+  if (!goalId) return null;
+  const goal = (state?.goals || []).find(g => g.id === goalId);
+  if (!goal) return null;
+  if (!handsOffCovers(action)) return null;
+  return goal.ceilings?.sendWithoutAsking === true ? 'allow' : 'ask';
+}
+
+export function verdict(state, bot, action, target = '', {readPrivate = false, outside = false, tainted = false, goalId = null, now = iso()} = {}) {
   if (isBasicKit(action)) return {verdict: 'allow', scope: ''};
   if (!isAskAction(action)) return {verdict: 'deny', scope: '', message: `${bot?.name || 'This bot'} cannot do that.`};
   // `target` may be the page URL or the origin itself; a connector's is its account.
@@ -221,6 +232,10 @@ export function verdict(state, bot, action, target = '', {readPrivate = false, o
   // A payment Deny with no site covers every site; otherwise the site's own grant, then the every-site one.
   const everywhere = action === 'spend' && scope ? grantFor(state, bot?.id, action, '', now) : null;
   const choice = (umbrella && grantFor(state, bot?.id, umbrella, scope, now) === 'deny') || everywhere === 'deny' ? 'deny' : grantFor(state, bot?.id, action, scope, now) ?? everywhere;
+  // A goal's ceilings decide sending without asking, above a chat grant and above Hands-off. A Deny still wins, and a
+  // payment or a delete is not something a ceiling covers.
+  const goalSay = goalCeiling(state, goalId, action);
+  if (goalSay && choice !== 'deny') return {verdict: goalSay, scope};
   if (choice === 'always') return {verdict: 'allow', scope};
   if (choice === 'deny') {
     const name = bot?.name || 'this bot';
@@ -446,11 +461,27 @@ export function createSigninAsk(state, {botId, runId = null, chatKey = null, acc
 
 /** The account's open sign-in card, or null. An entry whose ask is gone or settled, or whose bot left the roster, is
  * dropped from the map here, so a stale one never blocks a new card. */
+/** The bot that signs in as an account, if any: the first in roster order whose owner-only `browserAccount` names it. */
+function signsInAs(state, accountId) {
+  for (const group of state.groups || []) for (const bot of group.bots || []) if (bot.settings?.browserAccount === accountId) return bot;
+  return null;
+}
+
+/** The account's open sign-in card, or null.
+ *
+ * A card belongs to its account, not to the bot that happened to make it: when that bot is deleted, another bot that
+ * signs in as the same account takes it over, so the pages held on the card still find it and Hand back still answers
+ * it. Only when no bot signs in as the account any more is the card dropped (and `signin_pending` cleaned up). */
 export function openSigninAsk(state, accountId) {
   const map = state.signinPending;
   if (!map || typeof map !== 'object' || !(accountId in map)) return null;
   const ask = (state.asks || []).find(a => a.id === map[accountId]);
-  if (ask && isSigninAsk(ask) && ask.status === 'pending' && botIds(state).has(ask.botId)) return ask;
+  if (ask && isSigninAsk(ask) && ask.status === 'pending') {
+    if (botIds(state).has(ask.botId)) return ask;
+    // The bot that made it is gone: hand the card to another bot that still signs in as this account.
+    const next = signsInAs(state, accountId);
+    if (next) { ask.botId = next.id; return ask; }
+  }
   delete map[accountId];
   return null;
 }
@@ -526,6 +557,17 @@ export function orphanAsks(state, match, now = iso()) {
 export function lapseOrphans(state, now = iso()) {
   const parkedIds = new Set((state.groupRuns || []).filter(r => r.status === 'awaiting_ask').map(r => r.id));
   orphanAsks(state, ask => ask.runId && !parkedIds.has(ask.runId), now);
+}
+
+/** Runs parked on questions that are all answered, or that no longer exist. A run reaches `awaiting_ask` with its asks
+ * in the same store write; if the write that should carry it on afterwards fails, the status stays and nothing else
+ * looks at it: `markInterrupted` skips `awaiting_ask` and `orphanAsks` only walks the asks. The ask sweep retries these,
+ * so a failed resume is a delay, not a run parked for ever (handoff §6.2). */
+export function orphanedRuns(state) {
+  return (state.groupRuns || []).filter(run => {
+    if (run.status !== 'awaiting_ask') return false;
+    return !(run.askIds || []).some(id => (state.asks || []).some(ask => ask.id === id && ask.status === 'pending'));
+  });
 }
 
 /** Every ask still waiting on the owner, newest first: the "Needs you" list. */

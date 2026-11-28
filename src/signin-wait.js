@@ -7,7 +7,7 @@
  * The state functions are pure over the workspace state; `noticeSignins` is the one that writes a store. */
 import {randomUUID} from 'node:crypto';
 import {accountWall, browserAccountOf, stepsAct} from '../shared/browser-accounts.js';
-import {createSigninAsk, openSigninAsk, isSigninAsk, signinDeclined} from '../shared/asks.js';
+import {createSigninAsk, openSigninAsk, isSigninAsk, signinDeclined, botIds} from '../shared/asks.js';
 import {botSettings} from '../shared/bot-settings.js';
 import {addAskCards, addAskLine, notifySignin} from './ask-cards.js';
 
@@ -62,10 +62,13 @@ export function holdForSignin(state, request, result, {now = stamp(), makeId = r
  * with `resumeAfterAsks`, which also waits for any other ask or page that run has open). `openIds` are the requests
  * with no run, made ready, for the caller to send. A held request whose run is no longer parked on the card (stopped,
  * deleted) is denied either way, so nothing is sent for a run nobody waits on. */
-export function releaseSignin(state, askId, {signedIn = false, now = stamp()} = {}) {
+export function releaseSignin(state, askId, {signedIn = false, now = stamp(), byBotId = null} = {}) {
   const ask = (state.asks || []).find(a => a.id === askId);
   if (!ask || !isSigninAsk(ask)) return null;
   if (ask.status === 'pending') {
+    // A card whose maker was deleted is answered as a bot that signs in as the account, and keeps that name, so the
+    // card reads as answered by a bot that exists.
+    if (byBotId && byBotId !== ask.botId && botIds(state).has(byBotId)) ask.botId = byBotId;
     Object.assign(ask, signedIn ? {status: 'allowed', scope: 'once'} : {status: 'declined', scope: null}, {answeredAt: now});
     delete ask.expiresAt;
   }
