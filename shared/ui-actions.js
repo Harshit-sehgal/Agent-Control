@@ -89,7 +89,48 @@ export const actions = {
 };
 
 /** Submit handlers by form id. */
+/** Intake: one sentence becomes a goal. The route drafts it and checks it against the real services and ceilings; this creates
+ * the goal from the draft and applies its blueprint through the ordinary owner routes, so the same rules decide as always. */
+async function intakeGoal(form, values) {
+  const out = await api('/api/goals/intake', 'POST', {sentence: values.sentence});
+  if (!out?.ok) throw new Error(out?.problems?.[0] || 'That sentence could not be drafted.');
+  // A goal needs a group. The first plain group is used when the workspace has one; otherwise the primary's.
+  const state = store.state;
+  const group = (state.groups || []).find(g => !(state.goals || []).some(x => x.groupId === g.id)) || (state.groups || [])[0];
+  if (!group) throw new Error('There is no group to hold the goal yet.');
+  const made = await api('/api/goals', 'POST', {groupId: group.id, title: out.restated.replace(/\.$/, ''), brief: out.restated, ceilings: out.ceilings});
+  const goalId = made?.goal?.id;
+  if (goalId) {
+    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: out.blueprint});
+    if (check?.ok) await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: out.blueprint, hash: check.hash});
+  }
+  await sync();
+  closeSheet();
+  if (goalId) go({goal: goalId});
+  toast(`Goal created. ${out.assumed.length} default${out.assumed.length === 1 ? '' : 's'} assumed; nothing sends without you.`);
+}
+
 export const forms = {
+  'intake-form': (form, values) => intakeGoal(form, values),
+  // Installing a goal template (spec §10.3): its blanks are filled, its blueprint is checked, and the same Apply takes it.
+  'template-install-form': async (form, values) => {
+    const name = form.dataset.template;
+    const filled = await api(`/api/goal-templates/${encodeURIComponent(name)}/fill`, 'POST', {values});
+    if (!filled?.blueprint) throw new Error(filled?.problems?.[0] || 'That template could not be filled.');
+    const state = store.state;
+    const group = (state.groups || []).find(g => !(state.goals || []).some(x => x.groupId === g.id)) || (state.groups || [])[0];
+    if (!group) throw new Error('There is no group to hold the goal yet.');
+    const made = await api('/api/goals', 'POST', {groupId: group.id, title: filled.title || name, brief: `Installed from the ${name} template.`});
+    const goalId = made?.goal?.id;
+    if (goalId) {
+      const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: filled.blueprint});
+      if (check?.ok) await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: filled.blueprint, hash: check.hash});
+    }
+    await sync();
+    closeSheet();
+    if (goalId) go({goal: goalId});
+    toast('Template installed. Nothing sends without you.');
+  },
   'chat-form': async form => {
     // A file still on its way would be left behind; Send waits for it instead.
     if (attachBusy()) { toast('Still attaching. Send again in a moment.'); return; }

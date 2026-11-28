@@ -9,7 +9,7 @@ import {laneSettings, batchCard, answerItem} from './outbox.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js';
 import {ceilingsOf} from './goals.js';
 import {intake} from './intake.js';
-import {BUILT_IN_GOAL_TEMPLATES} from './goal-templates.js';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js';
 import {publicProfile} from './services.js';
 import {addTemplate, removeTemplate} from './templates.js';
 import {initialState, cleanText} from './core.js';
@@ -398,6 +398,23 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   const memoryPath = path.split('?')[0], memoryQuery = new URLSearchParams(path.split('?')[1] || '');
   const bookOf = from => { const bot = from?.bot || memoryQuery.get('bot'), model = from?.model || memoryQuery.get('model'); return bot ? (bot === COMPANY_KEY ? COMPANY_KEY : botKey(bot)) : model || null; };
   if (memoryPath === '/api/memory' && method === 'GET') { const bot = memoryQuery.get('bot'); return publicMemory(state, {bot: bot && bot !== COMPANY_KEY ? bot : null}); }
+  // Switching a rule off and editing one: the same rules `PATCH /api/memory/rules/:id` applies on the server.
+  if ((m = path.match(/^\/api\/memory\/rules\/([A-Za-z0-9_-]+)$/)) && (method === 'PATCH' || method === 'DELETE')) {
+    const book = bookOf(body);
+    if (!book) throw Object.assign(new Error('Which bot keeps this rule?'), {status: 400});
+    if (method === 'DELETE') { removeRule(state, book, m[1]); save(state); return {ok: true}; }
+    // The same two cases the server's PATCH has: `{enabled}` turns a rule off or on, `{text}` edits it.
+    if (typeof body.enabled === 'boolean' && body.text === undefined) {
+      const rule = setRuleEnabled(state, book, m[1], body.enabled);
+      if (!rule) throw Object.assign(new Error('Rule not found.'), {status: 404});
+      save(state);
+      return {ok: true, rule: {id: rule.id, text: rule.text, source: rule.source, enabled: rule.enabled !== false}};
+    }
+    const rule = editRule(state, book, m[1], cleanText(body.text, 240));
+    if (!rule) throw Object.assign(new Error('That bot already keeps that line.'), {status: 409});
+    save(state);
+    return {ok: true, rule: {id: rule.id, text: rule.text, source: rule.source}};
+  }
   if (path === '/api/memory/rules' && method === 'POST') {
     const book = bookOf(body);
     if (!book) throw Object.assign(new Error('Which bot should keep this rule?'), {status: 400});
@@ -481,6 +498,28 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   if (path === '/api/goals/intake' && method === 'POST') return intake(body.sentence, {services: state.services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});
   if (path === '/api/goal-templates' && method === 'GET') return {builtIn: BUILT_IN_GOAL_TEMPLATES.map(t => ({name: t.name, title: t.title, about: t.about, blanks: t.blanks, powers: t.powers})), saved: state.goalTemplates || []};
   if (path === '/api/services' && method === 'GET') return {services: (state.services || []).map(publicProfile)};
+  // A service's rules summary confirmed, and a template installed: both pure, both the demo's own state.
+  if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/confirm$/)) && method === 'POST') {
+    const found = (state.services || []).find(x => x.service === m[1]);
+    if (!found) throw Object.assign(new Error('That service is not defined.'), {status: 404});
+    found.rules = {...found.rules, confirmedByOwner: true, confirmedAt: new Date().toISOString()};
+    save(state);
+    return {service: publicProfile(found)};
+  }
+  if ((m = path.match(/^\/api\/goal-templates\/([A-Za-z0-9_-]+)\/fill$/)) && method === 'POST') {
+    const template = BUILT_IN_GOAL_TEMPLATES.find(t => t.name === m[1]) || (state.goalTemplates || []).find(t => t.name === m[1]);
+    if (!template) throw Object.assign(new Error('That template is not one this app has.'), {status: 404});
+    const filled = fillTemplate(template, body.values || {});
+    if (!filled.ok) throw Object.assign(new Error(filled.problems[0]), {status: 400});
+    return {blueprint: filled.blueprint, powers: template.powers || [], title: template.title};
+  }
+  // Event triggers need a signed webhook and a vault secret, so the demo says so rather than pretending: the panel shows its
+  // list empty, and a write answers with the one sentence.
+  // Written as two flat branches, so a reader (and the route-parity test) sees each path it answers.
+  if ((m = path.match(/^\/api\/triggers$/)) || (m = path.match(/^\/api\/triggers\/[A-Za-z0-9_-]+$/)) || (m = path.match(/^\/api\/triggers\/[A-Za-z0-9_-]+\/rotate$/))) {
+    if (method === 'GET') return {triggers: []};
+    throw Object.assign(new Error('Event triggers need the server: their secret has to be signed on the other side.'), {status: 409});
+  }
   // The kill switch, the same two routes the server serves: every waiting schedule pauses, or only what it paused resumes.
   if ((path === '/api/automation/pause-all' || path === '/api/automation/resume-all') && method === 'POST') {
     const paused = path.endsWith('pause-all');

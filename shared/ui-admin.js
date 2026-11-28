@@ -8,6 +8,8 @@
 import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js';
 import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js';
 import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js';
+import {templateRows} from './ui-goal.js';
+import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js';
 import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js';
 import {pushStatus, enablePush, disablePush} from './ui-push.js';
 import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js';
@@ -592,9 +594,39 @@ function autoLoadModels(provider) {
   setTimeout(() => adminActions['ai-load-models']({dataset: {id: provider.id}, closest: () => null}, {reload: async () => {}}, {quiet: true}).catch(() => {}), 0);
 }
 
+/** The service profiles: each service's rules summary, the actions it allows, and whether the owner has confirmed the
+ * rules. A profile's `allowed` can only narrow what the asks and grants already allow, so this page cannot widen anything. */
+async function servicesPanel() {
+  const res = await api('/api/services').catch(() => null);
+  if (!res) return '';
+  const rows = (res.services || []).map(p => entry('key', esc(p.service),
+    `${(p.domains || []).join(', ')} · ${Object.keys(p.actions || {}).length} action${Object.keys(p.actions || {}).length === 1 ? '' : 's'}`,
+    tag(p.rules?.confirmedByOwner ? 'Rules confirmed' : 'Rules unconfirmed', p.rules?.confirmedByOwner ? 'good' : 'warn'),
+    acts(btn('Confirm rules', 'service-confirm', {id: p.service, small: true})))).join('');
+  const installs = `<div class="ad-lbl">Start a goal from a template</div><div class="ad-acts">${BUILT_IN_NAMES.map(n => btn(n, 'goal-template', {id: n, small: true})).join('')}</div>`;
+  return group('Services', (rows || note('No service profiles yet. A goal can add one, and its actions ask until you confirm its rules.')) + installs);
+}
+
+/** The event triggers a workspace has: each one's name, its signed webhook address, and Rotate or Delete. The secret comes
+ * back once, when a trigger is made, and is never shown again. */
+async function triggersPanel() {
+  const res = await api('/api/triggers').catch(() => null);
+  if (!res) return '';
+  const rows = (res.triggers || []).map(t => entry('key', esc(t.name || t.id),
+    `${esc(t.url || '')}${t.lastAt ? ` · last fired ${esc(String(t.lastAt).slice(0, 16).replace('T', ' '))}` : ' · never fired'}`,
+    tag(t.enabled === false ? 'Off' : 'On', t.enabled === false ? 'warn' : 'good'),
+    acts(btn('Rotate secret', 'trigger-rotate', {id: t.id, small: true}) + btn('Delete', 'trigger-delete', {kind: 'danger', id: t.id, small: true, data: {name: t.name || t.id}})))).join('');
+  const form = `<form id="trigger-form">${group('New event trigger', `<div class="ad-pad">${field('Name', textInput('name', {placeholder: 'New order', maxlength: 80}))}</div>
+    <p class="cn-testing">A signed webhook: another app posts to it, and a run starts with the body as outside data. Every send it asks for waits for you.</p>
+    <div class="ad-foot">${btn('Create trigger', null, {kind: 'primary', type: 'submit'})}</div>`)}</form>`;
+  return group('Event triggers', (rows || note('No triggers yet.')) + form);
+}
+
 /** Fetches what the page needs and returns its body HTML (no page header). Throws on API error. */
 export async function adminPage(kind) {
-  if (kind === 'connectors') return connectorsPanel(await loadConnectors());
+  // Connectors and event triggers are the two ways work comes in from outside, so they share one page: the connectors, then
+  // the signed webhooks a trigger makes. The trigger routes had no UI at all before this, so nothing could make one.
+  if (kind === 'connectors') return `${connectorsPanel(await loadConnectors())}${await servicesPanel()}${await triggersPanel()}`;
   if (kind === 'ai') {
     const res = await api('/api/ai');
     // The browser-only demo has no providers to manage and says so.
@@ -643,6 +675,36 @@ function enterWorkspace() {
 /** data-action handlers: (button, ctx) => Promise. ctx = {reload: () => Promise} re-renders the current admin page. */
 export const adminActions = {
   ...connectActions,
+  // A trigger's secret comes back once, when it is made or rotated, so it is shown in a toast that says so rather than in a
+  // field the page would have to keep.
+  // Confirming a service's rules summary: the one tap that turns an action's default from asking into a real rule.
+  // The goal templates: a sheet with each built-in's blanks, and one submit that installs it through the Apply path.
+  'goal-template': async button => {
+    const res = await api('/api/goal-templates').catch(() => null);
+    const rows = templateRows(res);
+    const one = rows.find(t => t.name === button.dataset.id);
+    if (!one) throw new Error('That template is not one this app has.');
+    openSheet(`<form id="template-install-form" data-template="${esc(one.name)}">
+      ${one.blanks.map(b => `<label class="fld"><span class="fld-l">${esc(b.label)}</span><input name="values.${esc(b.key)}" placeholder="${esc(b.placeholder || '')}" required></label>`).join('')}
+      <p class="fld-hint">${esc((one.powers || []).join(' · '))}</p>
+      <button type="submit" class="btn primary">Install</button></form>`, {title: `Install "${one.title}"`, label: 'Install a template'});
+  },
+  'service-confirm': async (button, ctx) => {
+    await api(`/api/services/${encodeURIComponent(button.dataset.id)}/confirm`, 'POST', {});
+    await ctx.reload();
+    toast('Rules confirmed.');
+  },
+  'trigger-rotate': async (button, ctx) => {
+    const out = await api(`/api/triggers/${encodeURIComponent(button.dataset.id)}/rotate`, 'POST');
+    await ctx.reload();
+    if (out?.secret) toast(`New secret. Update the sender now; it is not shown again.`);
+  },
+  'trigger-delete': async (button, ctx) => {
+    const ok = await confirmSheet({title: 'Delete this trigger?', body: `"${esc(button.dataset.name || '')}" stops accepting events. The sender's posts will be refused.`, confirm: 'Delete'});
+    if (!ok) return;
+    await api(`/api/triggers/${encodeURIComponent(button.dataset.id)}`, 'DELETE');
+    await ctx.reload();
+  },
   'notifications-read-all': async (button, ctx) => {
     const snap = await api('/api/notifications');
     const ids = (snap.notifications || []).filter(n => n.status !== 'read').map(n => n.id);
@@ -894,6 +956,12 @@ export const adminActions = {
 /** form submit handlers keyed by form id: (form, values, ctx). `values` = Object.fromEntries(new FormData(form)). */
 export const adminForms = {
   ...connectForms,
+  // A new event trigger: its secret comes back once, so it is shown in the toast and never fetched again.
+  'trigger-form': async (form, values, ctx) => {
+    const made = await api('/api/triggers', 'POST', {name: values.name});
+    await ctx.reload();
+    if (made?.secret) toast(`Trigger created. Its secret, shown once: ${made.secret}`);
+  },
   'workspace-form': async (form, values) => {
     const created = await api('/api/workspaces', 'POST', {name: values.name});
     await api('/api/workspaces/switch', 'POST', {id: created.id});

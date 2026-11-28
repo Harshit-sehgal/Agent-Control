@@ -39,23 +39,26 @@ for (const file of UI) for (const m of read(file).matchAll(/api\(`(\/api\/[^`]+)
 }
 
 const demo = read('shared/local-api.js');
-// Every path the demo knows: its literal `path === '/api/…'` branches, and the source of every `path.match(/^\/api\/…$/)`.
+/** Every path the demo answers, as a shape. `shape()` normalises `${…}`, `:param` and `([a-z0-9-]+)` to one segment, so a
+ * regex source and a template literal compare equal. */
 const served = new Set();
+// A literal branch: `path === '/api/goals'`, `live === '/api/browser-accounts'`, or a `path.match` alternative list.
 for (const m of demo.matchAll(/['"`](\/api\/[^'"`\s]*)['"`]/g)) served.add(shape(m[1]));
-// `path.match(/^\/api\/asks\/([a-z0-9-]+)$/)`: take the source between the delimiters. A branch with an alternation
-// (`(pause|resume)`) serves each of its words, so it is split before shaping.
-for (const m of demo.matchAll(/\.match\(\/(\^[^\n]*?)\/(?:[gimsuy]*)\)/g)) {
+// A regex branch: `path.match(/^\/api\/asks\/([a-z0-9-]+)$/)` — read the source between the delimiters as raw text.
+// A branch may be `path.match(/…/)` or `/…/.test(path)`: both carry the same source between their delimiters.
+const REGEX_BRANCHES = [/path\.match\(\s*\/(\^[^\n]*?)\/[a-z]*\s*\)/g, /\/(\^\\\/api[^\n]*?)\/[a-z]*\.test\(/g];
+for (const branch of REGEX_BRANCHES) for (const m of demo.matchAll(branch)) {
+  // A `.test(path)` source arrives with its slashes escaped; `shape()` unescapes them either way.
   const source = m[1];
   const alt = /\(([a-z]+(?:\|[a-z]+)+)\)/.exec(source);
   if (alt) for (const word of alt[1].split('|')) served.add(shape(source.replace(alt[0], word)));
   else served.add(shape(source));
 }
-const servedNormal = new Set([...served].map(s => s.replace(/\$$/, '')));
 
 /** Is this call's shape covered by a served shape (same segments, each either literal or `*`)? */
 function covered(call) {
   const want = call.split('/').filter(Boolean);
-  for (const have of servedNormal) {
+  for (const have of served) {
     const got = have.split('/').filter(Boolean);
     if (got.length !== want.length) continue;
     if (got.every((seg, i) => seg === want[i] || seg === '*' || want[i] === '*')) return true;

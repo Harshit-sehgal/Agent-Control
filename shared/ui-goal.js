@@ -151,6 +151,18 @@ export function recordCollections(view) {
   return [...Object.keys(view?.records || {}).filter(k => k !== NOTES), ...(view?.records?.[NOTES] ? [NOTES] : [])];
 }
 
+/** The goal templates the install sheet offers: the four built-ins, each with its blanks, so one card installs it
+ * (spec §10.3). A caller passes what `GET /api/goal-templates` returned. */
+export function templateRows(templates) {
+  return (templates?.builtIn || []).map(t => ({
+    name: t.name,
+    title: t.title,
+    about: t.about,
+    blanks: t.blanks || [],
+    powers: t.powers || [],
+  }));
+}
+
 /** The blueprint's kept versions, newest first, each restorable in one tap (spec §13.1, §10.2 step 6). */
 export function versionRows(view) {
   const versions = Array.isArray(view?.goal?.versions) ? view.goal.versions : [];

@@ -47,3 +47,14 @@ test('every API path a handler calls is registered by the server, or is the demo
   }
   assert.deepEqual(missing, [], 'a handler calling a route nothing serves is a dead control');
 });
+
+test('every server route the settings pages need has a control that calls it', () => {
+  // Triggers had routes and no UI at all: nothing in the app could make one. This pins that the surfaces the owner needs are
+  // reachable, by checking the routes that must appear somewhere in a UI module against what the UI actually calls.
+  const ui = ['shared/ui-admin.js', 'shared/ui-settings.js', 'shared/ui-conversation.js', 'shared/ui-profile.js', 'shared/ui-connect.js', 'shared/ui-goal.js', 'shared/ui-actions.js', 'shared/ui-shell.js', 'shared/app.js']
+    .filter(f => fs.existsSync(path.join(root, f))).map(read).join('\n');
+  // A route may be called through a template (`/api/automation/${paused ? … }`), so its literal prefix is what to look for.
+  for (const route of ['/api/triggers', '/api/automation/', '/api/goals/intake', '/api/services', '/api/goal-templates']) {
+    assert.ok(ui.includes(route), `${route} has no UI control`);
+  }
+});

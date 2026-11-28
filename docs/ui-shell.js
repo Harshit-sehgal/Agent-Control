@@ -5,15 +5,15 @@
  * Home is the Chats layout only. On a phone it is two sections, Bots and Threads,
  * switched by swiping; on a laptop the sidebar holds both and the chat opens on the
  * right. The lists come from ui-company.js (pure); this file is markup and events. */
-import {botRows, threadRows} from './ui-company.js?v=f79095baf1';
-import {face} from './ui-face.js?v=f79095baf1';
-import {esc, icon, stamp} from './ui-kit.js?v=f79095baf1';
-import {pauseBanner} from './ui-asks.js?v=f79095baf1';
-import {searchMessages, snippetHtml} from './message-search.js?v=f79095baf1';
-import {store, go, back, groups, findBot, canWrite, isAdmin, loadLocal, saveLocal, isStaticDemo, seenChats, api} from './ui-store.js?v=f79095baf1';
-import {setupChecklist} from './ui-profile-model.js?v=f79095baf1';
-import {shortcutRows} from './ui-model.js?v=f79095baf1';
-import {openSheet, sheetOpen} from './ui-dialogs.js?v=f79095baf1';
+import {botRows, threadRows} from './ui-company.js?v=f5b4940752';
+import {face} from './ui-face.js?v=f5b4940752';
+import {esc, icon, stamp} from './ui-kit.js?v=f5b4940752';
+import {pauseBanner} from './ui-asks.js?v=f5b4940752';
+import {searchMessages, snippetHtml} from './message-search.js?v=f5b4940752';
+import {store, go, back, groups, findBot, canWrite, isAdmin, loadLocal, saveLocal, isStaticDemo, seenChats, api} from './ui-store.js?v=f5b4940752';
+import {setupChecklist} from './ui-profile-model.js?v=f5b4940752';
+import {shortcutRows} from './ui-model.js?v=f5b4940752';
+import {openSheet, sheetOpen} from './ui-dialogs.js?v=f5b4940752';
 
 const el = id => document.getElementById(id);
 const DESK = '(min-width:1024px)';
@@ -231,6 +231,7 @@ export function mountChrome() {
     <div class="ch-bar">
       <div class="ch-res" id="ch-res" hidden></div>
       ${write ? `<button type="button" class="ch-thread" data-action="new-thread" aria-label="New thread" title="New thread">${newThreadIcon(21)}<span id="ch-badge"></span></button>` : ''}
+      ${write && !isStaticDemo() ? `<button type="button" class="ch-thread" data-action="new-goal" aria-label="Start a goal" title="Start a goal">${icon('target', 21)}</button>` : ''}
       <label class="ch-find">${icon('search', 20)}<input id="sq" type="search" placeholder="Search" aria-label="Search bots, threads and messages" autocomplete="off"></label>
     </div>`;
 }
@@ -354,6 +355,11 @@ export const shellActions = {
   'open-settings': () => go({settings: ''}),
   'new-bot': () => go({newBot: true}),
   'new-thread': () => go({newThread: true}),
+  // A goal from one sentence (spec §4.1): intake drafts it, and the card it returns is applied through the ordinary goal
+  // routes. The form is one field, because intake is what asks the rest.
+  'new-goal': () => openSheet(`<form id="intake-form"><label class="fld"><span class="fld-l">What should the team do?</span><input name="sentence" maxlength="4000" placeholder="find 20 qualified leads a week on crm.example.com" required></label>
+    <p class="fld-hint">One sentence. You will see a card naming the services, their rules and the team before anything is made.</p>
+    <button type="submit" class="btn primary">Draft it</button></form>`, {title: 'Start a goal', label: 'Start a goal'}),
   'back-to-list': () => back({home: true}),
   'home-section': b => switchSection(b.dataset.section, b.dataset.section === 'threads' ? 1 : -1),
   'rail-section': b => { if (SECTIONS.includes(b.dataset.section)) { store.section = b.dataset.section; renderRail(); } },
