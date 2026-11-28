@@ -14,7 +14,7 @@ import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js
 import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js';
 import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js';
 import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js';
-import {toast, confirmSheet, openSheet, closeSheet} from './ui-dialogs.js';
+import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js';
 import {sendChat} from './ui-chat.js';
 import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js';
 import {
@@ -423,6 +423,38 @@ export const profileActions = {
   'profile-back': b => go(profileBackRoute(b.dataset.id, fromThread), {replace: true}),
   'profile-up': b => go({profile: b.dataset.id}, {replace: true}),
   'profile-sub': b => go({profile: b.dataset.id, sub: b.dataset.sub}),
+  // A goal's ceiling, changed from its own page. A number is sent as a whole number (a `minutes` row is converted back
+  // to milliseconds, which is what the store keeps), a switch as a boolean.
+  'ceiling-change': async b => {
+    const kind = b.dataset.kind;
+    const max = b.dataset.max === '' || b.dataset.max === undefined ? null : Number(b.dataset.max);
+    const raw = await askSheet(`Change ${b.dataset.label}`, {sub: kind === 'minutes' ? 'Minutes between sends' : 'A whole number, 1 or more', value: String(b.dataset.value ?? ''), ...(max !== null ? {sub: `A whole number from 1 to ${max}`} : {})});
+    if (raw === null) return;
+    const n = Number(String(raw).trim());
+    if (!Number.isInteger(n) || n < 1 || (max !== null && n > max)) throw new Error(max !== null ? `Choose a whole number from 1 to ${max}.` : 'Choose a whole number from 1.');
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/ceilings`, 'POST', {[b.dataset.name]: kind === 'minutes' ? n * 60000 : n});
+    await sync();
+    changed();
+  },
+  'ceiling-toggle': async b => {
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/ceilings`, 'POST', {[b.dataset.name]: b.dataset.verb === 'on'});
+    await sync();
+    changed();
+  },
+  // The stand-up, on demand: the same run the daily timer starts, with its one line in the group chat.
+  'goal-standup': async b => {
+    const out = await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/standup`, 'POST', {});
+    await sync();
+    changed();
+    toast(out?.line ? String(out.line).slice(0, 200) : 'The stand-up ran.');
+  },
+  // A free change's Undo: the owner's one tap, and the server refuses it when the owner has applied over the field since.
+  'free-change-undo': async b => {
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/free-changes/${encodeURIComponent(b.dataset.id)}/undo`, 'POST', {});
+    await sync();
+    changed();
+    toast('Put back.');
+  },
   'schedule-stop': async b => { await api(`/api/tasks/${encodeURIComponent(b.dataset.task)}`, 'DELETE'); await sync(); refillSchedule(b.dataset.id); toast('Stopped.'); },
   'schedule-pause': async b => { await api(`/api/tasks/${encodeURIComponent(b.dataset.task)}/pause`, 'POST'); await sync(); refillSchedule(b.dataset.id); toast('Paused.'); },
   'schedule-resume': async b => { await api(`/api/tasks/${encodeURIComponent(b.dataset.task)}/resume`, 'POST'); await sync(); refillSchedule(b.dataset.id); toast('Resumed.'); },
@@ -565,9 +597,14 @@ export function goalPage(route) {
   if (!view) return `<section class="pg goal">${bar(back)}<div class="pg-body"><p class="pr-note">That goal is no longer here.</p></div></section>`;
   const {goal, ceilings, budget, bots} = view;
   const state = goal.status === 'active' ? 'Running' : goal.status === 'paused' ? 'Paused' : 'Archived';
+  // Every ceiling is the owner's to change here: an editable row offers Change (or On/Off for a switch), and each
+  // carries its backstop, so the form can refuse a value past it before the server does (spec §8, §9).
   const ceiling = ceilingRows(goal).map(row => `<li class="gl-row" data-ceiling="${esc(row.name)}">
       <span class="gl-name">${esc(row.label)}</span>
       <span class="gl-value">${row.kind === 'switch' ? (row.value ? 'On' : 'Off') : row.kind === 'minutes' ? esc(`${row.shown ?? Math.round(Number(row.value) / 60000)} min`) : row.kind === 'quiet' ? (row.value ? esc('Set') : 'None') : esc(String(row.value ?? '—'))}${row.max !== undefined ? `<small> of ${esc(String(row.max))}</small>` : ''}</span>
+      <span class="gl-acts">${row.kind === 'switch'
+        ? `<button class="mini" data-action="ceiling-toggle" data-goal="${esc(goal.id)}" data-name="${esc(row.name)}" data-verb="${row.value ? 'off' : 'on'}">${row.value ? 'Turn off' : 'Turn on'}</button>`
+        : `<button class="mini" data-action="ceiling-change" data-goal="${esc(goal.id)}" data-name="${esc(row.name)}" data-label="${esc(row.label)}" data-kind="${esc(row.kind)}" data-value="${esc(String(row.value ?? ''))}" data-max="${row.max !== undefined ? esc(String(row.max)) : ''}">Change</button>`}</span>
     </li>`).join('');
   const outbox = outboxRows(view).map(row => `<li class="gl-row ${row.canApprove ? 'waiting' : ''}" data-item="${esc(row.id)}">
       <span class="gl-name">${esc(row.title)}</span>
@@ -602,7 +639,12 @@ export function goalPage(route) {
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
     <h3 class="gl-h3">Records</h3>${recordBlock}
     <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
-    <p class="pr-note gl-standup">The stand-up runs daily under its own key. ${esc(GOAL_CONTROLS.standup)}</p>
+    <h3 class="gl-h3">Free changes</h3><ul class="gl-list">${(view.freeChanges || []).map(c => `<li class="gl-row" data-free-change="${esc(c.id)}">
+      <span class="gl-name">${esc(c.what)}</span><span class="gl-value">${esc(c.when)}</span>
+      <span class="gl-acts">${c.undo ? `<button class="mini" data-action="free-change-undo" data-id="${esc(c.id)}" data-goal="${esc(goal.id)}">Undo</button>` : ''}</span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">None yet.</span></li>'}</ul>
+    <p class="pr-note gl-standup">The stand-up runs daily under its own key. ${esc(GOAL_CONTROLS.standup)}
+      <button class="mini" data-action="goal-standup" data-goal="${esc(goal.id)}">Run it now</button></p>
   </div></section>`;
 }
 

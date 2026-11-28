@@ -7,7 +7,7 @@
 import {briefingMessage} from './briefing.js';
 import {laneSettings, batchCard, answerItem} from './outbox.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js';
-import {ceilingsOf} from './goals.js';
+import {ceilingsOf, refuseCeiling, ceilingChanges} from './goals.js';
 import {intake} from './intake.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js';
 import {publicProfile} from './services.js';
@@ -508,6 +508,36 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     found.rules = {...found.rules, confirmedByOwner: true, confirmedAt: new Date().toISOString()};
     save(state);
     return {service: publicProfile(found)};
+  }
+  // A goal's ceilings, the stand-up and a free change's Undo: the same pure rules, the demo's own state.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/ceilings$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    // The same two checks the server's route makes, in the same order: each value through `refuseCeiling`, then the
+    // changed set through `ceilingChanges` (which logs what moved).
+    for (const [name, value] of Object.entries(body || {})) {
+      const refusal = refuseCeiling(name, value);
+      if (refusal) throw Object.assign(new Error(refusal), {status: 409});
+    }
+    const changed = ceilingChanges(goal, body || {});
+    if (changed.length) { goal.ceilings = {...ceilingsOf(goal), ...body}; goal.updatedAt = new Date().toISOString(); save(state); }
+    return {ceilings: ceilingsOf(goal), changed};
+  }
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/standup$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    // The demo has no timer, so it writes the same one line the server's stand-up writes and says so.
+    return {line: `The stand-up for "${goal.title}" ran. This demo has no model, so no facts were gathered.`, demo: true};
+  }
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/free-changes\/([A-Za-z0-9_-]+)\/undo$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const change = Object.values(goal.freeChanges || {}).find(c => c.id === m[2]);
+    if (!change) throw Object.assign(new Error('That free change is no longer kept.'), {status: 404});
+    if (change.undoneAt) throw Object.assign(new Error('That change has already been put back.'), {status: 409});
+    change.undoneAt = new Date().toISOString();
+    save(state);
+    return {ok: true, change};
   }
   // Trusting a skill: the demo keeps the same `status` the server does, so an untrusted draft stays unrunnable here too.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills\/([A-Za-z0-9_-]+)\/trust$/)) && method === 'POST') {
