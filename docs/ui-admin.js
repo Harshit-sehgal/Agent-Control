@@ -5,19 +5,19 @@
  *
  * The look is Settings and Connectors: a titled card (`.st-g`, `.cd`), rows with a switch or a small
  * button on the right, a segmented pill for a choice of few, and one primary action per card. */
-import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=acd5b22d1f';
-import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=acd5b22d1f';
-import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=acd5b22d1f';
-import {templateRows} from './ui-goal.js?v=acd5b22d1f';
-import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=acd5b22d1f';
-import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=acd5b22d1f';
-import {pushStatus, enablePush, disablePush} from './ui-push.js?v=acd5b22d1f';
-import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=acd5b22d1f';
-import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=acd5b22d1f';
-import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=acd5b22d1f';
-import {updateNeeded} from './device-features.js?v=acd5b22d1f';
-import {accountRows, accountComputers} from './ui-profile-model.js?v=acd5b22d1f';
-import {parsePrices, pricesText} from './usage.js?v=acd5b22d1f';
+import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=640bb7ea73';
+import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=640bb7ea73';
+import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=640bb7ea73';
+import {templateRows} from './ui-goal.js?v=640bb7ea73';
+import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=640bb7ea73';
+import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=640bb7ea73';
+import {pushStatus, enablePush, disablePush} from './ui-push.js?v=640bb7ea73';
+import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=640bb7ea73';
+import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=640bb7ea73';
+import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=640bb7ea73';
+import {updateNeeded} from './device-features.js?v=640bb7ea73';
+import {accountRows, accountComputers} from './ui-profile-model.js?v=640bb7ea73';
+import {parsePrices, pricesText} from './usage.js?v=640bb7ea73';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
 export const ADMIN_PAGES = {notifications: true, workspaces: true, team: true, agents: true, data: true, connectors: true, ai: true};

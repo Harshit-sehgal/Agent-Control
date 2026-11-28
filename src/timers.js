@@ -49,11 +49,13 @@ export function timerRefusal(state, timer, {nowMs = Date.now()} = {}) {
   return null;
 }
 
-/** Fire one timer. Returns `{acted, refusal}`: a refusal is said in the goal's chat and nothing else happens. */
-export async function fireTimer(store, task) {
+/** Fire one timer. Returns `{acted, refusal}`: a refusal is said in the goal's chat and nothing else happens.
+ * `now` is the caller's clock: a check about a lane's day and a cap must use one moment, not the wall clock
+ * under a pinned test (or a replayed one) — every time read here goes through it. */
+export async function fireTimer(store, task, {now = Date.now()} = {}) {
   const timer = task.payload?.timer || {};
   const goal = (store.read().goals || []).find(g => g.id === task.payload?.goalId);
-  const refusal = timerRefusal(store.read(), {...timer, goalId: task.payload?.goalId, botId: task.payload?.botId});
+  const refusal = timerRefusal(store.read(), {...timer, goalId: task.payload?.goalId, botId: task.payload?.botId}, {nowMs: now});
   if (refusal) { await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: ${refusal}.`); return {acted: false, refusal}; }
   const then = timer.then || {};
   await store.update(s => { logActivity(s, {kind: 'goal', text: `Timer fired: ${timer.label || 'unnamed'}`}); return true; });
@@ -67,12 +69,12 @@ export async function fireTimer(store, task) {
       await say(store, goal, `Its item is gone, so nothing was sent.`);
       return {acted: true, sent: 'gone'};
     }
-    const out = await sendOne(store, then.outbox);
+    const out = await sendOne(store, then.outbox, {now});
     if (!out.ok) {
       await say(store, goal, `Its item was not sent: ${String(out.reason || 'the app said no').slice(0, 200)}`);
       return {acted: true, sent: out.status};
     }
-    return {acted: true, sent: 'sent'};
+    return {acted: true, sent: out.status};
   }
   return {acted: true};
 }
@@ -132,13 +134,21 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
   if (thisStep.outbox) {
     const {addItem} = await import('./outbox.js');
     const spec = thisStep.outbox;
-    const item = await addItem(store, {
-      goalId, lane: spec.lane, account: spec.account,
-      action: spec.action || null, title: spec.title || thisStep.title || 'Outbox draft', preview: spec.preview || '',
-    });
+    let item;
+    try {
+      item = await addItem(store, {
+        goalId, lane: spec.lane, account: spec.account,
+        action: spec.action || null, title: spec.title || thisStep.title || 'Outbox draft', preview: spec.preview || '',
+      });
+    } catch (error) {
+      // A blueprint checks this at apply, but a hand-written playbook can still carry an unsendable action:
+      // stop with one line and count the failure, never draft a draft that could only ever fail at its slot.
+      await say(store, goal, `The playbook "${playbook}" stopped: its outbox step drafts nothing sendable (${String(error.message || error).slice(0, 160)}).`);
+      await noteFailure(store, goalId, playbook);
+      return {stopped: 'outbox action refused'};
+    }
     return {drafted: item.id, next: step + 1};
-  }
-  // A step with several inputs waits for all of them: one that failed or was skipped skips this step, and the line says
+  }  // A step with several inputs waits for all of them: one that failed or was skipped skips this step, and the line says
   // which one and why (spec §8.4). A skip does not count toward the failure streak; a failure does.
   const inputs = Array.isArray(thisStep.in) ? thisStep.in.map(String) : [];
   const values = task.payload.values || {};

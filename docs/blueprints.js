@@ -8,8 +8,9 @@
  *   applies through the card; a model's block cannot widen what a bot may do.
  * - **Only the owner's Apply changes the team.** In Phase 7 every change is a card; the sorting below only classifies.
  */
-import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=acd5b22d1f';
-import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=acd5b22d1f';
+import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=640bb7ea73';
+import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=640bb7ea73';
+import {itemActionProblem} from './outbox.js?v=640bb7ea73';
 
 /** The newest versions kept per goal, oldest dropped first (spec §9.4). */
 export const MAX_VERSIONS = 50;
@@ -123,6 +124,11 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
       if (step?.role && !keys.has(step.role)) add(`The playbook \`${book.key}\` has a step for the role \`${step.role}\`, and no such role exists.`);
       if (!step?.role && !step?.record && !step?.read && !step?.call && !step?.outbox && !step?.timer && !step?.notify && !step?.think) {
         add(`The playbook \`${book.key}\` has a step that does nothing: name a role, record, read, call, outbox, timer, notify or think.`);
+      }
+      // An outbox step drafts an item the owner will approve; an action that could never send must not apply.
+      if (step?.outbox) {
+        const problem = itemActionProblem(step.outbox.action);
+        if (problem) add(`The playbook \`${book.key}\` drafts an item that could never send: ${problem}`);
       }
     }
     if (!list(book.steps).length) add(`The playbook \`${book.key}\` has no steps.`);

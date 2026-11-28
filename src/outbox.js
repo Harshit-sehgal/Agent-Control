@@ -12,10 +12,11 @@
 import crypto from 'node:crypto';
 import {fail} from './http.js';
 import {logActivity} from '../shared/activity-log.js';
+import {addChatMessages} from '../shared/chats.js';
 import * as recordsModuleImport from './records.js';
 import {
   ITEM_STATUSES, OPEN_STATUSES, draftItem, answerItem as answerRules, laneSettings, nextSlot, laneHold,
-  settleOnStart, settleRestored, ITEM_REFUSALS,
+  settleOnStart, settleRestored, ITEM_REFUSALS, failedLine, itemActionProblem,
 } from '../shared/outbox.js';
 import {isActive} from '../shared/goals.js';
 
@@ -84,10 +85,13 @@ const write = (store, item) => store.run(
   item.createdAt, item.updatedAt, item.scheduledAt ?? null, item.sentAt ?? null,
 );
 
-/** Add one draft. Its hash covers what it will send, so anything the owner edits afterwards changes the hash. */
+/** Add one draft. Its hash covers what it will send, so anything the owner edits afterwards changes the hash.
+ * The action is checked at once: an item that could never send must not sit waiting for an approval. */
 export async function addItem(store, body, {now: at = NOW(), makeId = () => crypto.randomUUID()} = {}) {
   needsStore(store);
   const goal = goalOf(store, body.goalId);
+  const problem = itemActionProblem(body.action);
+  if (problem) fail(problem, 400);
   const item = draftItem({goalId: goal.id, lane: body.lane, account: body.account, action: body.action, title: body.title, preview: body.preview, status: body.status, now: at, makeId});
   item.payloadHash = payloadHash(item);
   write(store, item);
@@ -220,9 +224,11 @@ export async function pendingTimers(store, goalId) {
 /** Send one approved item, now. Claimed `sending` before the call, so a crash is `unknown` rather than a second send;
  * the payload hash is checked again, so what goes out is what the owner approved; `sent` needs the call's own result.
  *
- * A connector item runs through the same `useConnector` a chat call uses. A browser or skill item waits for Phase 8: it
- * fails closed with one line rather than improvising a page. `use` is injected so a test never reaches a network. */
-export async function sendOne(store, id, {now: at = Date.now(), use = null, deviceId = null} = {}) {
+ * A connector item runs through the same `useConnector` a chat call uses. A browser item runs a trusted skill (spec
+ * §8.2): `sendSkillItem` compiles the plan, opens the page through the browser machinery under the item's id, and the
+ * item stays `sending` until that page reports back (`settleFromBrowser` here, the timeout in `expireBrowserTasks`).
+ * `use` and `dispatch` are injected so a test never reaches a network or a device. */
+export async function sendOne(store, id, {now: at = Date.now(), use = null, deviceId = null, dispatch = null} = {}) {
   needsStore(store);
   const item = itemOf(store, id);
   if (!item) fail('That draft was not found.', 404);
@@ -231,12 +237,14 @@ export async function sendOne(store, id, {now: at = Date.now(), use = null, devi
   const send = use || ((connector, tool, args) => import('./connector-use.js').then(m => m.useConnector(store, connector, tool, args, {deviceId})));
   const goal = (store.read().goals || []).find(g => g.id === claimed.goalId) || null;
   const call = claimed.action?.connector || null;
+  const skillRef = claimed.action?.skill || null;
   const refuse = async (reason) => {
     const failed = await settleFailed(store, id, reason, {now: at});
     await store.update(s => { logActivity(s, {kind: 'goal', text: `Outbox: ${claimed.title || id} was not sent. ${String(reason).slice(0, 160)}`}); return true; });
     return {ok: false, status: 'failed', item: failed, reason};
   };
-  if (!call) return refuse('This item is a browser or skill action, and those need the app version that runs skills. Nothing was sent.');
+  if (!call && !skillRef) return refuse('This item names no connector call and no skill, so nothing went out.');
+  if (!call) return sendSkillItem(store, claimed, skillRef, {at, goal, refuse, dispatch});
   const connector = (store.read().connectors || []).find(c => c.id === call.id) || null;
   if (!connector) return refuse(`${call.id} was removed, so nothing was sent.`);
   if ((connector.status || 'ready') !== 'ready') return refuse(`${connector.name} needs reconnecting, so nothing was sent.`);
@@ -252,19 +260,155 @@ export async function sendOne(store, id, {now: at = Date.now(), use = null, devi
   // `sent` needs evidence: the call's own success result, with an id or a link where the tool returns one.
   const result = {url: outcome.url || null, externalId: outcome.externalId || outcome.id || null, text: String(outcome.text || '').slice(0, 500)};
   const sent = await settleSent(store, id, result, {now: at});
+  // A sent item writes its link and id into a collection, so a report can find it (spec §8.2). Records are their
+  // own table written by direct SQL: `store`, never the state document — and `addRecord` takes a store. A goal that
+  // keeps no `sent` collection, or has reached its record cap, is not a failed send: the item itself still carries
+  // the result. Anything else is a bug worth hearing about, so it is not swallowed silently.
+  try {
+    recordsModuleImport.addRecord(store, claimed.goalId, 'sent', {site: call.args?.to?.[0] || '', lane: claimed.lane, itemId: claimed.id, externalId: result.externalId, url: result.url, sentAt: sent.sentAt}, {fromOutside: false});
+  } catch (error) {
+    if (!/at most 20,000 records/.test(String(error?.message || ''))) console.error('Outbox sent-record:', error?.message ?? error);
+  }
   await store.update(s => {
     logActivity(s, {kind: 'outside', text: `A goal sent an email to ${(call.args?.to || []).join(', ') || 'a recipient'}: "${String(call.args?.subject || '').slice(0, 80)}".`});
-    // A sent item writes its link and id into a collection, so a report can find it (spec §8.2). A goal that keeps no
-    // `sent` collection, or has reached its record cap, is not a failed send: the item itself still carries the result.
-    // Anything else is a bug worth hearing about, so it is not swallowed silently.
-    try {
-      recordsModuleImport.addRecord(s, claimed.goalId, 'sent', {site: call.args?.to?.[0] || '', lane: claimed.lane, itemId: claimed.id, externalId: result.externalId, url: result.url, sentAt: sent.sentAt}, {fromOutside: false});
-    } catch (error) {
-      if (!/at most 20,000 records/.test(String(error?.message || ''))) console.error('Outbox sent-record:', error?.message ?? error);
-    }
     return true;
   });
   return {ok: true, status: 'sent', item: itemOf(store, id), result, goal};
+}
+
+/** The risk classes an item's own approval clears on its page's origin (spec §8.2: the item is the per-payload yes,
+ * and the device still refuses any other risky control). One action, its classes: never more. */
+const SKILL_ITEM_RISKS = {
+  message: ['send'], reply: ['send', 'post'], comment: ['post'], publish: ['post'], invite: ['send'],
+  submit: ['send', 'post'], book: ['send'], purchase: ['spend'], pay: ['spend'], delete: ['delete'],
+};
+
+const rosterBot = (state, id) => (state.groups || []).flatMap(g => g.bots || []).find(b => b.id === id) || null;
+
+/** The page behind a browser item (spec §8.2): compile the owner-trusted skill and its approved parameters into
+ * the plan, open it through the browser machinery under this item's id, and leave the item `sending` until the page
+ * reports back. Anything the approval no longer covers — a replaced version, a revoked trust, a moved account, the
+ * goal paused, no device that runs skills — refuses with one line and opens nothing. */
+async function sendSkillItem(store, claimed, ref, {at, goal, refuse, dispatch}) {
+  const state = store.read();
+  const {findSkill, planSkillRun} = await import('../shared/services.js');
+  const {profile, skill} = findSkill(state.services, ref);
+  if (!skill || skill.version !== ref.version) return refuse('The skill this item was approved for is gone, or became a new version. Nothing was sent.');
+  if (skill.status !== 'trusted') return refuse('That skill is not trusted yet. Trust it on the service page, then send this.');
+  const plan = planSkillRun(skill, profile, ref.params || {});
+  if (!plan.ok) return refuse(plan.problems[0] || 'The skill plan was refused.');
+  if (goal && !isActive(goal)) return refuse('its goal is paused, so nothing went out.');
+  const botId = typeof ref.botId === 'string' && ref.botId ? ref.botId : goal?.leadBotId || null;
+  const bot = rosterBot(state, botId);
+  if (!bot) return refuse('The bot that was to open this page is gone. Nothing was sent.');
+  const {browserAccountOf} = await import('../shared/browser-accounts.js');
+  const {account, missing} = browserAccountOf(state, bot.id);
+  if (missing) return refuse('This bot\'s browser account no longer exists. Choose another on the bot\'s Edit page. Nothing was sent.');
+  // The approval covers one account: the bot's live pin must still name it (spec §3.1, by item as by call).
+  if (claimed.account && (!account || (account.id !== claimed.account && account.name !== claimed.account)))
+    return refuse(`${bot.name} no longer signs in as ${claimed.account}, so this approval covers nothing. Nothing was sent.`);
+  const {SKILL_RUN_V1} = await import('../shared/device-features.js');
+  const {hostOf, approvedFor} = await import('../shared/bot-browser.js');
+  const iso = new Date(at).toISOString();
+  const row = {
+    id: crypto.randomUUID(), kind: 'browser.action', skill: true, check: plan.check,
+    botId: bot.id, botName: bot.name, groupId: goal?.groupId || 'home',
+    chatKey: goal?.groupId ? `team-${goal.groupId}` : bot.id,
+    runId: null, outboxId: claimed.id, title: claimed.title || '',
+    url: plan.url, steps: plan.steps, needs: [SKILL_RUN_V1],
+    // The item's approval is the owner's yes for its own action, on its own origin: the device still refuses
+    // anything else risky, and a plan with no outward action clears nothing at all.
+    approved: (SKILL_ITEM_RISKS[skill.action] || []).map(action => approvedFor(action, plan.url)),
+    status: 'pending', agentTaskIds: [], result: null, error: null, depth: 0,
+    createdAt: iso, updatedAt: iso,
+  };
+  await store.update(s => { (s.browserRequests ??= []).push(row); return true; });
+  const sendPage = dispatch || (await import('./bot-browser.js')).dispatchBrowserRequest;
+  try {
+    await sendPage(store, row.id, {actor: 'outbox', needs: [SKILL_RUN_V1]});
+  } catch (error) {
+    const reason = String(error?.message || 'The page could not be sent to a computer.').slice(0, 300);
+    await store.update(s => {
+      const live = (s.browserRequests || []).find(r => r.id === row.id);
+      if (live && live.status === 'pending') { live.status = 'failed'; live.error = reason; live.updatedAt = new Date().toISOString(); }
+      return true;
+    });
+    return refuse(reason);
+  }
+  await store.update(s => { logActivity(s, {kind: 'goal', text: `Outbox: ${claimed.title || claimed.id} is going out on ${hostOf(plan.url) || plan.url}.`}); return true; });
+  return {ok: true, status: 'sending', item: itemOf(store, claimed.id), goal, requestId: row.id};
+}
+
+/** A page's captured values, read as what they are (page text): at most 12 names, each text to 400 characters. */
+function cleanSaved(saved) {
+  const out = {};
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+  for (const [key, value] of Object.entries(saved)) {
+    if (typeof value !== 'string' || !value) continue;
+    out[String(key).slice(0, 40)] = value.slice(0, 400);
+    if (Object.keys(out).length >= 12) break;
+  }
+  return out;
+}
+
+/** The page behind a browser item reported back (spec §8.2). The rules, in the order the owner hears them:
+ * - the page did not fit the skill's check before any step ran: `failed` — a broken skill, nothing was used;
+ * - the check holds after the last step: `sent` — that is the evidence, nothing else;
+ * - the steps ran but the check does not hold: `unknown`, never resent — it may have gone out;
+ * - a failure with no step landed: `failed`; one where a click or a type landed: `unknown`.
+ * One line goes to the goal's chat and the activity log, and a `sent` item writes its `sent` record — marked
+ * outside, because its saved values are the page's own words. Returns {item, status, line}, or null when the
+ * item settled already (a timeout got here first, or a restart did). */
+export async function settleFromBrowser(store, request, {ok, result = null, error = null, now: at = Date.now()} = {}) {
+  needsStore(store);
+  const item = itemOf(store, request.outboxId);
+  if (!item || item.status !== 'sending') return null;
+  const title = item.title || 'It';
+  const {hostOf} = await import('../shared/bot-browser.js');
+  const host = hostOf(result?.finalUrl || result?.url || request.url) || 'the page';
+  const check = ok && result && typeof result === 'object' ? result.check : null;
+  const ran = Array.isArray(result?.actions) && result.actions.some(a => a && a.ok && (a.op === 'click' || a.op === 'type'));
+  let settled = null; let line = ''; let status = '';
+  if (ok && check && check.before === false) {
+    settled = await settleFailed(store, item.id, 'The page no longer fits this skill, so nothing on it was used.', {now: at});
+    line = failedLine(item, 'the page no longer fits the saved skill');
+    status = 'failed';
+  } else if (ok && check && check.after === true) {
+    const saved = cleanSaved(result.saved);
+    settled = await settleSent(store, item.id, {
+      url: result.finalUrl || result.url || null, externalId: null,
+      text: String(result.excerpt || '').slice(0, 500), ...(Object.keys(saved).length ? {saved} : {}),
+    }, {now: at});
+    line = `${title} went out on ${host}.`;
+    status = 'sent';
+  } else if (ok || ran) {
+    const reason = ok
+      ? 'The steps ran, but the skill\'s proof did not appear on the page.'
+      : `${String(error || 'The page failed on the way.').slice(0, 200)} It may have gone out.`;
+    settled = await settleUnknown(store, item.id, {now: at, reason});
+    line = ok ? `${title} may have gone out: its proof did not appear. Check the page.` : `${title} may have gone out: the page failed on the way. Check it.`;
+    status = 'unknown';
+  } else {
+    const reason = String(error || 'The page could not be opened.').slice(0, 300);
+    settled = await settleFailed(store, item.id, reason, {now: at});
+    line = failedLine(item, reason);
+    status = 'failed';
+  }
+  await store.update(s => {
+    logActivity(s, {kind: status === 'sent' ? 'outside' : 'goal', text: `Outbox: ${line}`});
+    try { addChatMessages(s, request.chatKey, [{role: 'system', kind: 'browser-result', text: line}], {trusted: true}); } catch { /* the chat is gone; the item and the log carry it */ }
+    return true;
+  });
+  if (status === 'sent') {
+    // Records are direct SQL over the store (not the state document). The row's own words came from the page,
+    // so it is written outside-marked: a stand-up reads counts, never these strings (spec §9.1).
+    try {
+      recordsModuleImport.addRecord(store, item.goalId, 'sent', {site: host, lane: item.lane || '', itemId: item.id, externalId: null, url: settled.result?.url || null, sentAt: settled.sentAt}, {fromOutside: true});
+    } catch (error) {
+      if (!/at most 20,000 records/.test(String(error?.message || ''))) console.error('Outbox sent-record:', error?.message ?? error);
+    }
+  }
+  return {item: settled, status, line};
 }
 
 

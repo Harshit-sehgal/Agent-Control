@@ -60,7 +60,7 @@ export function findBrowser(env = process.env) {
 /** Actions a `browser.action` task may run, and the hard cap per task. Every
  * click, typed value and navigation is still gated by the same allowlist and
  * proxy as a read: this adds interaction, not a way around the boundary. */
-export const ACTION_OPS = ['navigate', 'click', 'type', 'waitFor', 'read', 'scroll'];
+export const ACTION_OPS = ['navigate', 'click', 'type', 'waitFor', 'read', 'scroll', 'find', 'save'];
 export const MAX_ACTIONS = 25;
 /** How many interactive elements a snapshot reports. A long page can have hundreds of links; the first screenful is what
  * a model can use, and the rest would only pad the chat record.
@@ -95,6 +95,30 @@ const SNAPSHOT = `(function(){var els=${PICKABLE};${PAGE_SECRETS_JS};var secrets
 /** A step targets an element by the index from the last snapshot, or by a CSS
  * selector when the model prefers one. */
 const targetOf = step => step.index ? jsLiteral(`[data-agent-index="${Math.round(step.index)}"]`) : jsLiteral(step.selector);
+/** The words of a step or a check, folded the one way: case off, runs of space to one, edges trimmed. The same
+ * fold a page read keeps its text in, so a skill written from a page matches that page again. */
+export const normWords = value => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** In-page code: the visible control whose own words best fit the phrase a skill step names (spec §11.4: steps
+ * name things by meaning, not position, so a small layout change does not break them). An exact label wins;
+ * else the first control whose words hold the phrase; else — only when the phrase is long enough to be sure —
+ * the first whose words the phrase holds. Words are read as the page shows them: visible text, a field's
+ * value, placeholder, aria-label, title, name and bound labels. Self-contained: it runs as written in Chrome. */
+export const meaningOf = words => `(function(){var want=${jsLiteral(normWords(words))};if(!want)return null;`
+  + `var say=function(e){var g=function(k){try{return e.getAttribute(k);}catch(x){return null;}};`
+  + `var bits=[e.innerText,e.value,g('placeholder'),g('aria-label'),g('title'),g('name')];`
+  + `if(e.labels&&e.labels.length)bits=bits.concat(Array.prototype.map.call(e.labels,function(l){return l.innerText||l.textContent;}));`
+  + `return bits.filter(function(t){return typeof t==='string'&&t.trim();}).join(' ').replace(/\\s+/g,' ').trim().toLowerCase();};`
+  + `var els=${PICKABLE};var said=els.map(say);`
+  + `var at=said.indexOf(want);if(at>=0)return els[at];`
+  + `for(var i=0;i<els.length;i++){if(said[i]&&said[i].indexOf(want)>=0)return els[i];}`
+  + `if(want.length>8){for(var j=0;j<els.length;j++){if(said[j]&&said[j].length>2&&want.indexOf(said[j])>=0)return els[j];}}`
+  + `return null;})()`;
+/** The step's element, as page code: the index from the last snapshot, the words of a skill step, or the CSS
+ * selector a model named. */
+const elementExpr = step => step.index ? `document.querySelector(${jsLiteral(`[data-agent-index="${Math.round(step.index)}"]`)})`
+  : step.by ? meaningOf(step.by)
+  : `document.querySelector(${jsLiteral(step.selector)})`;
+const missReason = step => step.by ? 'nothing on the page fits those words' : 'selector not found';
 /** What a bot is told when it tries to type into a password, code or card field. */
 const SECRET_REFUSAL = 'This is a password or code field. The owner signs in; a bot never types there.';
 /** The owner's typing, before the value is written. A secret goes only into a text-entry field (never into a
@@ -156,10 +180,14 @@ function actionExpression(step, approved = [], {person = false} = {}) {
   const bot = person === true ? [] : (Array.isArray(approved) ? approved : []);
   const owner = person === true;
   switch (step.op) {
-    case 'click': return `(()=>{const el=document.querySelector(${sel});if(!el)return{ok:false,reason:'selector not found'};${riskGuard(bot, 'clicked', true, false, owner)}el.scrollIntoView();const a=el.closest('a[target]');if(a)a.removeAttribute('target');el.click();return{ok:true};})()`;
-    case 'type': return `(()=>{const el=document.querySelector(${sel});if(!el)return{ok:false,reason:'selector not found'};${riskGuard(bot, 'typed into', false, true, owner)}${owner ? ownerTyping(step) : ''}const v=${jsLiteral(step.text)};if('value' in el){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}else{el.textContent=v;}return{ok:true${owner ? ',secret:isSecretField(el)' : ''}};})()`;
+    case 'click': return `(()=>{const el=${elementExpr(step)};if(!el)return{ok:false,reason:${jsLiteral(missReason(step))}};${riskGuard(bot, 'clicked', true, false, owner)}el.scrollIntoView();const a=el.closest('a[target]');if(a)a.removeAttribute('target');el.click();return{ok:true};})()`;
+    case 'type': return `(()=>{const el=${elementExpr(step)};if(!el)return{ok:false,reason:${jsLiteral(missReason(step))}};${riskGuard(bot, 'typed into', false, true, owner)}${owner ? ownerTyping(step) : ''}const v=${jsLiteral(step.text)};if('value' in el){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}else{el.textContent=v;}return{ok:true${owner ? ',secret:isSecretField(el)' : ''}};})()`;
     case 'waitFor': return `new Promise(res=>{const sel=${sel};const end=Date.now()+${Number(step.timeoutMs) > 0 ? Math.min(Number(step.timeoutMs), 15000) : 5000};const tick=()=>{if(document.querySelector(sel))return res({ok:true});if(Date.now()>end)return res({ok:false,reason:'timed out'});setTimeout(tick,100);};tick();})`;
-    case 'read': return `(()=>{${PAGE_SECRETS_JS};const el=document.querySelector(${sel});return{ok:Boolean(el),text:el?hideSecrets(String(el.textContent),${SECRET_FIELDS}).slice(0,4000):null};})()`;
+    case 'read': return `(()=>{${PAGE_SECRETS_JS};const el=${elementExpr(step)};return{ok:Boolean(el),text:el?hideSecrets(String(el.textContent),${SECRET_FIELDS}).slice(0,4000):null};})()`;
+    // The skill's two read steps (spec §8.2): `find` takes the words around a phrase, `save` the whole page text.
+    // Both read the page as every other result does — with secret fields hidden — and cap what they carry.
+    case 'find': return `(()=>{${PAGE_SECRETS_JS};var secrets=${SECRET_FIELDS};var want=${jsLiteral(normWords(step.by))};var flat=String(document.body?document.body.innerText:'').replace(/\\s+/g,' ');var at=want?flat.toLowerCase().indexOf(want):-1;return{ok:at>=0,text:at>=0?hideSecrets(flat.slice(Math.max(0,at-120),at+400),secrets).slice(0,500):null};})()`;
+    case 'save': return `(()=>{${PAGE_SECRETS_JS};var secrets=${SECRET_FIELDS};var flat=String(document.body?document.body.innerText:'').replace(/\\s+/g,' ');return{ok:true,text:hideSecrets(flat,secrets).slice(0,2000)};})()`;
     case 'snapshot': return SNAPSHOT;
     case 'scroll': {
       const times = Math.min(4, Math.max(1, Number(step.times) || 2));
@@ -355,7 +383,7 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
    * remaining step is reported as not run instead of being applied to a page
    * someone else changed, and the result says `tookOver`. The gate may wait, so
    * the load deadline is paused for as long as it does. */
-  async function capture(url, {allow, steps = [], approved = [], timeoutMs = 60000, tab = null, onPage = null, settleMs = 600, gate = null} = {}) {
+  async function capture(url, {allow, steps = [], approved = [], timeoutMs = 60000, tab = null, onPage = null, settleMs = 600, gate = null, check = null} = {}) {
     if (!hostAllowed(url, allow)) throw new Error(`Refusing to open ${url}: its host is not in AGENT_BROWSER_ALLOWLIST.`);
     const blockedBefore = refused.length, blocked = [];
     let deadlineTimer = null, contextId = null, targetId = tab ? tab.targetId : null, left = timeoutMs, armedAt = 0, fail;
@@ -404,15 +432,23 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
           // Number the interactive elements once, before the steps, so an
           // `index` step and the list the model was shown agree.
           await cdp.send('Runtime.evaluate', {expression: SNAPSHOT, returnByValue: true}, sessionId);
-          // Optional interaction steps (a `browser.action` task). Each is bounded and
-          // still gated by the allowlist + proxy; a `navigate` is checked here too.
+          const look = async () => JSON.parse((await cdp.send('Runtime.evaluate', {returnByValue: true, expression: LOOK}, sessionId)).result.value);
+          /** Whether the skill's sentence holds on this page text: the same fold, a substring test, no model. */
+          const fits = value => !check || String(value || '').replace(/\s+/g, ' ').toLowerCase().includes(normWords(check));
+          // The skill's own proof read before any step (spec §8.2): a page that no longer fits is a broken skill.
+          // Nothing acts on it — the item fails with one line, and the run never improvises a page.
+          const opening = check && steps.length ? await look() : null;
+          const mismatch = Boolean(opening) && !fits(opening.text);
           const actions = [];
+          const saved = {};   // what a `find`/`save` step captured, under the name the skill gave it
           const currentUrl = async () => {
             const {result} = await cdp.send('Runtime.evaluate', {expression: 'location.href', returnByValue: true}, sessionId);
             return typeof result?.value === 'string' ? result.value : '';
           };
           let taken = false;
-          for (const step of steps.slice(0, MAX_ACTIONS)) {
+          // Optional interaction steps (a `browser.action` task). Each is bounded and
+          // still gated by the allowlist + proxy; a `navigate` is checked here too.
+          if (!mismatch) for (const step of steps.slice(0, MAX_ACTIONS)) {
             if (gate && !taken) {
               disarm();
               try { taken = !(await gate()); } finally { arm(); }
@@ -433,6 +469,10 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
             const before = step.op === 'click' ? await currentUrl() : '';
             const {result} = await cdp.send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true}, sessionId);
             actions.push({op: step.op, ...(result?.value && typeof result.value === 'object' ? result.value : {ok: false})});
+            // A skill's read step keeps its text under the name the skill gave it (spec §11.4).
+            if ((step.op === 'find' || step.op === 'save') && step.save && typeof result?.value?.text === 'string') {
+              saved[String(step.save).slice(0, 40)] = result.value.text.slice(0, 500);
+            }
             // A click often opens a page a moment later (a card, a script link): wait for the address to change, then
             // for it to load, so the bot reads the page it opened rather than the one it left.
             if (step.op === 'click' && result?.value?.ok) {
@@ -450,7 +490,22 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
               }
             }
           }
-          const look = async () => JSON.parse((await cdp.send('Runtime.evaluate', {returnByValue: true, expression: LOOK}, sessionId)).result.value);
+          // The skill's page did not fit its own sentence before any step ran: this is a broken skill, not a
+          // page to act on. Nothing was clicked or typed; report the mismatch with the page as it was found.
+          if (mismatch) {
+            onPage?.({url: opening.shown, title: opening.title || null});
+            const seen = String(opening.text || '').replace(/\s+/g, ' ').trim();
+            const shot = opening.snapshot && typeof opening.snapshot === 'object' ? opening.snapshot : {count: 0, elements: []};
+            return {
+              url, finalUrl: opening.shown, title: opening.title || null,
+              excerpt: seen.slice(0, 600), text: seen.slice(0, 60000),
+              links: Array.isArray(opening.links) ? opening.links : [],
+              elements: Array.isArray(shot.elements) ? shot.elements : [], elementCount: Number(shot.count) || 0,
+              blockedRequests: blocked.length + (refused.length - blockedBefore),
+              engine: 'browser', capturedAt: new Date().toISOString(),
+              actions: [], check: {before: false, after: false}, checkMismatch: true,
+            };
+          }
           let page = await look();
           // A "checking your browser" wall often clears itself in a few seconds; wait for it rather than hand the bot the wall.
           for (let i = 0; i < 8 && botCheck(page.title, page.text); i++) { await new Promise(resolve => setTimeout(resolve, 1000)); page = await look(); }
@@ -481,6 +536,10 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
             blockedRequests: blocked.length + (refused.length - blockedBefore),
             engine: 'browser', capturedAt: new Date().toISOString(),
             ...(steps.length ? {actions} : {}),
+            // The skill's proof: fitted before the steps (else we would never be here), and the same sentence
+            // read again after them — that is the going-out evidence the outbox settles on (spec §8.2).
+            ...(check ? {check: {before: true, after: fits(page.text)}} : {}),
+            ...(Object.keys(saved).length ? {saved} : {}),
             ...(taken ? {tookOver: true} : {}),
           };
         } finally { offPaused(); }

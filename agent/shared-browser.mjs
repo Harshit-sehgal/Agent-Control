@@ -265,8 +265,9 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
   };
 
   /** Run one page read or action list on this bot's tab (in its account's context, if it names one). A browser
-   * that died under it is noticed by `ensure` on the next task. */
-  async function run(botId, {url, steps = [], approved = [], account = null}) {
+   * that died under it is noticed by `ensure` on the next task. `check` is a skill run's own sentence, read on
+   * the page before the steps and again after them (`capture`); nothing else passes it. */
+  async function run(botId, {url, steps = [], approved = [], account = null, check = null}) {
     // A host nobody allowed, or an account this device cannot hold, costs no process and no place in the queue.
     checkAccount(account);
     if (!hostAllowed(url, allowed())) throw new Error(`Refusing to open ${url}: its host is not in AGENT_BROWSER_ALLOWLIST.`);
@@ -294,7 +295,7 @@ export function createSharedBrowser({start = startBrowserSession, allow = [], pr
       };
       // The last point before the result leaves the device: what the owner typed in secret is hidden from all of it.
       try {
-        const result = scrubTyped(await live.capture(url, {allow: allowed(), steps, approved, tab, timeoutMs, settleMs, onPage: remember, gate}), typed);
+        const result = scrubTyped(await live.capture(url, {allow: allowed(), steps, approved, tab, timeoutMs, settleMs, onPage: remember, gate, check}), typed);
         // A page the owner left the tab on is no finding about the account.
         if (account && !result?.tookOver) noteResult(account, url, result, stepsAct(steps));
         return result;
@@ -672,10 +673,16 @@ export async function runBrowserTask(task, {shared, allow, env = process.env, ag
     if (!steps.length) throw new Error('browser.action needs at least one step.');
     const bad = steps.find(step => !step || !ACTION_OPS.includes(step.op));
     if (bad) throw new Error(`Unsupported action "${String(bad?.op)}". Allowed: ${ACTION_OPS.join(', ')}.`);
+    // Steps that name a control by words, the skill's read steps, and the `check` belong to a saved skill run
+    // only: the server sets that mark from an owner-trusted record, and an ordinary request cannot carry them.
+    const smuggled = steps.find(step => (step.by || step.op === 'find' || step.op === 'save') && payload.skill !== true);
+    if (smuggled) throw new Error('Steps that name a control by words run only in a saved skill.');
+    if (payload.check && payload.skill !== true) throw new Error('A page check runs only in a saved skill.');
     // Interaction needs the real browser; the fetch fallback cannot click or type.
     if (env.AGENT_BROWSER !== '1') throw new Error('browser.action needs a real browser: set AGENT_BROWSER=1 on this device.');
   }
   // `approved` is what the server cleared (never the model): the browser refuses any other risky control.
   const approved = Array.isArray(payload.approved) ? payload.approved.filter(a => typeof a === 'string') : [];
-  return shared.run(typeof payload.botId === 'string' && payload.botId ? payload.botId : ANONYMOUS_BOT, {url: target, steps, approved, account});
+  const check = typeof payload.check === 'string' && payload.check.trim() ? payload.check.slice(0, 300) : null;
+  return shared.run(typeof payload.botId === 'string' && payload.botId ? payload.botId : ANONYMOUS_BOT, {url: target, steps, approved, account, check});
 }

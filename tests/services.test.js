@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   ACTIONS, ACTION_GROUPS, ALLOWED, SERVICE_REFUSALS, cleanProfile, publicProfile, tighten, mayAct,
   resolveGo, SKILL_STEPS, cleanSkill, publicSkill, skillProblems, actionPathMatches, MAX_SKILLS,
+  findSkill, planSkillRun,
 } from '../shared/services.js';
 
 const profile = () => ({
@@ -141,6 +142,54 @@ test('a fixed-query or action-path `go` can never be trusted as a read', () => {
   assert.equal(skillProblems(acting, {profile: profile()}).includes('trusted-read'), true);
   // A plain read path is fine.
   assert.equal(skillProblems({...base, steps: [{go: 'https://supplier-a.example/part/{sku}'}]}, {profile: profile()}).includes('trusted-read'), false);
+});
+
+test('findSkill reads an action or a `service:action` id, and never a wrong service', () => {
+  const p = profile();
+  p.skills = [{action: 'read_item', version: 2, status: 'trusted', steps: [{go: 'https://supplier-a.example/part/A1'}], check: 'x'}];
+  const p2 = {service: 'other', domains: ['other.test'], skills: [{action: 'read_item', version: 1, status: 'trusted'}]};
+  assert.equal(findSkill([p, p2], {id: 'read_item'}).skill.version, 2, 'the first service that holds it');
+  assert.equal(findSkill([p, p2], {id: 'other:read_item'}).skill.version, 1, 'a service-qualified id picks the other');
+  assert.equal(findSkill([p, p2], {id: 'read_item', service: 'other'}).profile.service, 'other');
+  assert.equal(findSkill([p, p2], {id: 'gone'}).skill, null);
+  assert.equal(findSkill([p, p2], {}).skill, null, 'no id names nothing');
+});
+
+test('planSkillRun compiles a trusted skill to a browser plan, resolving every parameter', () => {
+  const p = profile();
+  const skill = {service: 'supplier-a', action: 'read_item', version: 2, status: 'trusted',
+    steps: [{go: 'https://supplier-a.example/part/{sku}'}, {find: 'the price next to Add to basket', save: 'price'}],
+    check: 'the page shows {sku}'};
+  const out = planSkillRun(skill, p, {sku: 'AB-12'});
+  assert.equal(out.ok, true, JSON.stringify(out.problems));
+  assert.equal(out.url, 'https://supplier-a.example/part/AB-12', 'the first go is the page opened');
+  assert.deepEqual(out.steps, [{op: 'find', by: 'the price next to Add to basket', save: 'price'}]);
+  assert.equal(out.check, 'the page shows AB-12', 'the check is inlined with the parameter');
+});
+
+test('planSkillRun fails closed: an untrusted skill, a missing parameter, an off-domain go, a page-only plan', () => {
+  const p = profile();
+  const good = {service: 'supplier-a', action: 'read_item', version: 2, status: 'trusted',
+    steps: [{go: 'https://supplier-a.example/part/{sku}'}, {find: 'the price next to Add to basket', save: 'price'}],
+    check: 'the page shows {sku}'};
+  // A skill that is not trusted does not run at all.
+  assert.equal(planSkillRun({...good, status: 'draft'}, p, {sku: 'A1'}).ok, false);
+  // A parameter the plan needs but the item did not carry.
+  assert.equal(planSkillRun(good, p, {}).ok, false, 'a missing parameter is refused, not sent as a placeholder');
+  // A `go` steered off the profile's domains (the parameter carries a slash).
+  assert.equal(planSkillRun({...good, steps: [{go: 'https://supplier-a.example/x?u={sku}'}, {find: 'a', save: 'b'}]}, p, {sku: 'a.test/e'}).ok, false);
+  // A plan that only opens a page is not an outbox action.
+  assert.equal(planSkillRun({...good, steps: [{go: 'https://supplier-a.example/part/A1'}], check: 'ok'}, p, {}).ok, false);
+  // A type step must name the parameter it types.
+  const typing = {service: 'supplier-a', action: 'message', version: 1, status: 'trusted',
+    steps: [{go: 'https://supplier-a.example/compose'}, {type: 'the message body'}, {click: 'Send now'}], check: 'sent'};
+  assert.equal(planSkillRun(typing, p, {}).ok, false, 'a type step with no `with` is refused');
+  const withStep = {...typing, steps: [{go: 'https://supplier-a.example/compose'}, {type: 'the message body', with: 'body'}, {click: 'Send now'}]};
+  const out = planSkillRun(withStep, p, {body: 'Hello there.'});
+  assert.equal(out.ok, true, JSON.stringify(out.problems));
+  assert.deepEqual(out.steps, [{op: 'type', by: 'the message body', text: 'Hello there.'}, {op: 'click', by: 'Send now'}], 'the typed words are the approved parameter');
+  // A missing `with` parameter is refused too.
+  assert.equal(planSkillRun(withStep, p, {}).ok, false);
 });
 
 test('a page on a service the owner defined follows that profile\'s action, and never widens it', async () => {

@@ -62,7 +62,8 @@ test('a timer on a lane at its cap waits, in the lane\'s own words, naming the a
   });
   const refusal = timerRefusal(store.read(), {...task.payload.timer, goalId: 'g1', botId: 'scout'}, {nowMs: NOW});
   assert.match(refusal, /^This lane has sent all it may today, so nothing went out\. \(sales@studio\.test\)$/);
-  const out = await fireTimer(store, task);
+  // The firing sees the same moment the direct check saw: one clock for one decision.
+  const out = await fireTimer(store, task, {now: NOW});
   assert.equal(out.acted, false);
   assert.match(store.read().chats['team-home'].at(-1).text, /sales@studio\.test/);
 });

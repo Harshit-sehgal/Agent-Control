@@ -74,7 +74,11 @@ export const browserLane = (store, botId) => `${store?.dbPath || ''}\u0000${botI
 /** Send a pending request to a local agent, or run it here. A request with no
  * capable agent stays pending, so pairing one and approving again still works. */
 export async function dispatchBrowserRequest(store, id, {actor = null, runtime = browserRuntime, needs: asked = []} = {}) {
-  const needs = agent.normalizeNeeds(asked);
+  // A request row can carry its own needs (an outbox skill run names `skill-run-v1` at creation), and a later
+  // re-dispatch (a sign-in release, an answer) must keep them: a computer that ignores the `check` never runs one.
+  // Each side is read once by the one rule (`normalizeNeeds`), then merged, so a non-list stays refused, not dropped.
+  const row = (store.read().browserRequests || []).find(r => r.id === id);
+  const needs = [...new Set([...agent.normalizeNeeds(row?.needs), ...agent.normalizeNeeds(asked)])];
   const request = (store.read().browserRequests || []).find(r => r.id === id);
   if (!request) fail('Browser request not found.', 404);
   if (request.status !== 'pending') fail('This browser request is no longer waiting.', 409);
@@ -134,7 +138,7 @@ export async function dispatchBrowserRequest(store, id, {actor = null, runtime =
       const now = browserAccountOf(s, request.botId);
       if (now.missing) fail(ACCOUNT_GONE, 409);
       if (now.account?.id !== account?.id || now.account?.deviceId !== account?.deviceId) fail('This bot\'s browser account changed. Approve again.', 409);
-      const {task} = agent.enqueueAgentTask(store, agentId, {kind: request.kind, payload: {url: request.url, steps: request.steps, botId: request.botId}, approved: approvedOf(request), ...(account ? {account: account.id} : {}), idempotencyKey: current.signinHolds ? `browser:${id}:${current.signinHolds}` : `browser:${id}`, createdBy: actor || `bot:${request.botId}`});
+      const {task} = agent.enqueueAgentTask(store, agentId, {kind: request.kind, payload: {url: request.url, steps: request.steps, botId: request.botId, ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {})}, approved: approvedOf(request), ...(account ? {account: account.id} : {}), idempotencyKey: current.signinHolds ? `browser:${id}:${current.signinHolds}` : `browser:${id}`, createdBy: actor || `bot:${request.botId}`});
       taskId = task.id;
       current.agentTaskIds = [task.id]; current.notAfter = Date.now() + BROWSER_WAIT_MS; current.updatedAt = stamp();
       activity(s, 'agent', `Sent ${current.botName}'s browser request to a local agent.`, {requestId: id, taskId: task.id});
@@ -229,12 +233,21 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
     live.status = ok ? 'done' : 'failed'; live.updatedAt = stamp(); live.error = ok ? null : cleanText(error, 300);
     live.result = ok && result && typeof result === 'object' ? {title: cleanText(result.title, 200) || null, finalUrl: cleanText(result.finalUrl || result.url, 2000) || null, text: cleanText(text, 4000), page: captured || null} : null;
     // A watch's page is compared by code on the watch sweep's next pass (src/watches.js): it is said in no chat and
-    // handed to no bot, so a watched page never reaches a model turn.
-    if (!live.watchId) say(s, live.chatKey, text);
+    // handed to no bot, so a watched page never reaches a model turn. An outbox item's page is settled by `outbox.js`
+    // with one line for the goal: the page text itself goes to no chat and no bot (spec §8.2).
+    if (!live.watchId && !live.outboxId) say(s, live.chatKey, text);
     return live;
   });
   if (held) { if (held.fresh) notifySignin(store, held.ask, done.botName || request.botName); return done; }
   if (done?.watchId) return done;
+  // The page behind an outbox item: the item settles on the skill's own proof, not on this page's words.
+  if (done?.outboxId) {
+    try {
+      const {settleFromBrowser} = await import('./outbox.js');
+      await settleFromBrowser(store, done, {ok, result, error});
+    } catch (error) { console.error('Outbox settle:', error.message); }
+    return done;
+  }
   // The continued turn is one round deeper; recordBrowserRequests refuses to
   // open another page once a chain reaches MAX_BROWSER_DEPTH.
   if (done?.runId) {
@@ -366,6 +379,15 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
         expired++;
       }
     }
+  }
+  // A denied page that an item waits on (a sign-in answered Not now, a bot removed) never reports: settle the item
+  // as failed, so nothing sits `sending` on a request that will not run. `settleFromBrowser` is a no-op once the
+  // item settled, so this pass costs nothing after the first look.
+  for (const request of (store.read().browserRequests || []).filter(r => r.outboxId && r.status === 'denied')) {
+    try {
+      const {settleFromBrowser} = await import('./outbox.js');
+      await settleFromBrowser(store, request, {ok: false, error: 'The page was stopped before it ran.'});
+    } catch { /* settled meanwhile, or the item is gone */ }
   }
   return expired;
 }

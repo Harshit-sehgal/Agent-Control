@@ -224,7 +224,9 @@ export function cleanSkill(raw, {profile = null} = {}) {
     steps: list(s.steps).slice(0, 40).map(step => {
       const name = SKILL_STEPS.find(k => step && typeof step === 'object' && typeof step[k] === 'string');
       if (!name) { problems.push(SERVICE_REFUSALS.stepped); return null; }
-      return {[name]: text(step[name], 500), ...(typeof step.save === 'string' ? {save: text(step.save, 40)} : {})};
+      // `with` says which parameter a `type` step types: the field is named by meaning, the words typed come from
+      // the item's own parameters, which the owner's approval covers (spec §8.2).
+      return {[name]: text(step[name], 500), ...(typeof step.save === 'string' ? {save: text(step.save, 40)} : {}), ...(typeof step.with === 'string' ? {with: text(step.with, 40)} : {})};
     }).filter(Boolean),
     check: text(s.check, 300),
     // A model's block never says trusted.
@@ -274,4 +276,73 @@ export function publicSkill(skill) {
     }),
     addresses: list(skill.steps).map(s => s.go).filter(Boolean),
   };
+}
+
+/** The skill one outbox item names. `id` is the skill's action, or `service:action` when two services use the same
+ * word; `service` on the reference narrows it further. A skill replaced by a new version, or a service removed, is
+ * simply not found — the caller refuses with the gone sentence, never an older row. */
+export function findSkill(services, ref = {}) {
+  const want = String(ref.id ?? '').trim();
+  if (!want) return {profile: null, skill: null};
+  for (const profile of list(services)) {
+    if (ref.service && profile.service !== ref.service) continue;
+    for (const skill of list(profile.skills)) {
+      if (skill.action === want || `${profile.service}:${skill.action}` === want) return {profile, skill};
+    }
+  }
+  return {profile: null, skill: null};
+}
+
+/** Each `{name}` in a step's words stands for one parameter (spec §11.4). A parameter that is not there is a problem,
+ * never a placeholder sent on as a word. */
+function inlineParams(text, params, problems) {
+  return String(text ?? '').replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (all, name) => {
+    const value = isObject(params) ? params[name] : undefined;
+    if (value === undefined || value === null || String(value) === '') { problems.push(`The parameter "${name}" is missing.`); return all; }
+    return String(value);
+  });
+}
+
+/** The steps one run may carry, the same bound the device keeps. */
+const SKILL_RUN_MAX = 25;
+
+/** A trusted skill and its parameters, as the browser plan one outbox item runs (spec §8.2, §11.4).
+ * The first `go` is the page opened; the steps after it run in order. Each `go` resolves through `resolveGo`, so a
+ * parameter can never move an address off the profile's domains. `check` is the skill's own sentence, parameters
+ * inlined: the device reads the page before the steps (a page that no longer fits is a broken skill — nothing acts
+ * on it) and again after them (that is the evidence the item went out — without it the item is never `sent`).
+ * Returns `{ok, problems, url, steps, check}`; a plan that is not ok sends nothing. */
+export function planSkillRun(skill, profile, params = {}) {
+  const problems = [];
+  if (!isObject(skill)) return {ok: false, problems: ['There is no skill to run.'], url: null, steps: [], check: null};
+  if (skill.status !== 'trusted') problems.push('A skill runs from the outbox only after you have trusted it.');
+  if (!isObject(profile)) problems.push('That skill\'s service has no profile here, so its steps cannot be checked.');
+  const steps = [];
+  for (const step of list(skill.steps)) {
+    if (typeof step.go === 'string') {
+      const resolved = resolveGo(step.go, params, {domains: list(profile?.domains)});
+      if (!resolved.ok) { problems.push(...resolved.problems); continue; }
+      steps.push({op: 'navigate', url: resolved.url});
+    } else if (typeof step.find === 'string' || typeof step.read === 'string') {
+      steps.push({op: 'find', by: text(inlineParams(step.find ?? step.read, params, problems), 200), ...(typeof step.save === 'string' && step.save.trim() ? {save: text(step.save, 40)} : {})});
+    } else if (typeof step.click === 'string') {
+      steps.push({op: 'click', by: text(inlineParams(step.click, params, problems), 200)});
+    } else if (typeof step.type === 'string') {
+      const key = typeof step.with === 'string' ? step.with.trim() : '';
+      const value = key && isObject(params) ? params[key] : undefined;
+      if (!key) problems.push('A type step must name the parameter it types (`with`), so what goes out is what you approved.');
+      else if (value === undefined || value === null || String(value) === '') problems.push(`The parameter "${key}" is missing, so the field would be typed empty.`);
+      steps.push({op: 'type', by: text(inlineParams(step.type, params, problems), 200), text: text(value, 2000)});
+    } else if (typeof step.save === 'string' && step.save.trim()) {
+      steps.push({op: 'save', save: text(inlineParams(step.save, params, problems), 40)});
+    } else problems.push(SERVICE_REFUSALS.stepped);
+  }
+  if (!steps.length) problems.push('The skill has no steps that can run.');
+  else if (steps[0].op !== 'navigate') problems.push('A skill starts by opening a page, so its first step must be a `go`.');
+  else if (steps.length < 2) problems.push('A skill that only opens a page is not an outbox action: the bot can read that in chat.');
+  if (steps.length > SKILL_RUN_MAX) problems.push(`A skill runs at most ${SKILL_RUN_MAX} steps.`);
+  const check = typeof skill.check === 'string' && skill.check.trim() ? text(inlineParams(skill.check, params, problems), 300) : null;
+  if (!check) problems.push('The skill has no check, so its going-out could never be proved, and nothing is sent.');
+  if (problems.length) return {ok: false, problems: [...new Set(problems)], url: null, steps: [], check: null};
+  return {ok: true, problems: [], url: steps[0].url, steps: steps.slice(1), check};
 }

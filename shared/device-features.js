@@ -19,11 +19,17 @@ export const SECRET_INPUT_V1 = 'secret-input-v1';
  * account and act in the default profile, which is the wrong sign-in, so every piece of account work needs this. */
 export const BROWSER_ACCOUNTS_V1 = 'browser-accounts-v1';
 
+/** Running a trusted skill: steps that name their control by meaning, and a `check` read before and after them.
+ * An older app would refuse the steps or ignore the check, and an unproved send must never read as sent, so a skill
+ * run goes only to a computer that reports this. */
+export const SKILL_RUN_V1 = 'skill-run-v1';
+
 /** Every feature the server knows. `since` is the day (ISO) the server first relied on it; `use` is `needed` or
  * `preferred`; `what` finishes "Its app cannot ..." on the device's card. */
 export const FEATURES = [
   {name: SECRET_INPUT_V1, since: '2026-11-26', use: 'needed', what: 'type passwords and codes'},
   {name: BROWSER_ACCOUNTS_V1, since: '2026-11-27', use: 'needed', what: 'keep separate browser accounts'},
+  {name: SKILL_RUN_V1, since: '2026-11-28', use: 'needed', what: 'run a saved skill with its proof'},
 ];
 
 /** How long a preferred feature keeps the older path, from its `since` day. */

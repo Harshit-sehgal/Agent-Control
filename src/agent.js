@@ -299,7 +299,10 @@ export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotenc
   // the bot's own request — so the browser rules are enforced once, at the choke
   // point, instead of at whichever route happened to remember them.
   if (kind.startsWith('browser.')) {
-    const request = validateBrowserRequest(payload);
+    // `skill: true` is the server's own mark (an outbox skill run): it admits meaning-named steps (`by`), the read
+    // steps (`find`, `save`) and the `check`. A model's block is validated without it, so none of that is sayable
+    // from model text (spec §8.2, §11.4).
+    const request = validateBrowserRequest(payload, {trusted: payload?.skill === true});
     if (request.kind !== kind) fail(`A ${kind} task does not match the payload: it describes a ${request.kind}.`, 400);
     // `botId` picks the bot's own tab in the device's shared browser. It is only a label for
     // that tab, so it is bounded text or nothing.
@@ -309,6 +312,7 @@ export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotenc
     // means none: the device refuses every risky control.
     const cleared = (Array.isArray(approved) ? approved : []).filter(a => typeof a === 'string').slice(0, 8);
     payload = {url: request.url, steps: request.steps, ...(botId ? {botId} : {}), ...(cleared.length ? {approved: cleared} : {}),
+      ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {}),
       // Like `approved`, the account is an argument: only the bot-browser dispatch passes it, from the bot's record. The
       // computer is the one the task is queued for, so a task can never name a computer it is not on.
       ...(typeof account === 'string' && ACCOUNT_ID.test(account) ? {account, deviceId: agentId} : {})};

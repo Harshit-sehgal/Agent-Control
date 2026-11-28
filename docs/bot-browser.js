@@ -20,14 +20,14 @@
  * X and Twitter work like any other site: a bot may read, click and type there, and a click on Post asks
  * unless the owner set Always allow for posting on that site.
  */
-import {cleanText, validHttpUrl} from './core.js?v=acd5b22d1f';
-import {fail} from './errors.js?v=acd5b22d1f';
-import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=acd5b22d1f';
-import {profileFor, pageAction, mayAct, isActingPath} from './services.js?v=acd5b22d1f';
-import {botSettings} from './bot-settings.js?v=acd5b22d1f';
-import {controlFence} from './reply-blocks.js?v=acd5b22d1f';
-import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=acd5b22d1f';
-import {appForHost} from './app-catalog.js?v=acd5b22d1f';
+import {cleanText, validHttpUrl} from './core.js?v=640bb7ea73';
+import {fail} from './errors.js?v=640bb7ea73';
+import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=640bb7ea73';
+import {profileFor, pageAction, mayAct, isActingPath} from './services.js?v=640bb7ea73';
+import {botSettings} from './bot-settings.js?v=640bb7ea73';
+import {controlFence} from './reply-blocks.js?v=640bb7ea73';
+import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=640bb7ea73';
+import {appForHost} from './app-catalog.js?v=640bb7ea73';
 
 /** The most page text one model turn carries (the pages of a round together). */
 export const MAX_PAGE_CHARS = 24000;
@@ -49,6 +49,8 @@ export const MAX_BROWSER_REQUESTS = 200;
 /** A request is open while it waits on the owner, a computer or a sign-in: it holds its run, so it is never pruned. */
 export const OPEN_REQUEST_STATUSES = ['pending', 'dispatched', 'signin'];
 export const STEP_OPS = ['navigate', 'click', 'type', 'waitFor', 'read', 'scroll'];
+/** The two read steps only a trusted skill run carries (spec §8.2, §11.4): a model's block cannot name them. */
+export const SKILL_STEP_OPS = ['find', 'save'];
 const INTERACTIVE = ['click', 'type'];
 // One fence grammar shared with every other control block (see bot-link.js):
 // the last block in a reply may be unclosed, and the strip path removes it.
@@ -169,8 +171,14 @@ export function plainMarkup(text) {
 /** Validate one request body into the agent task it becomes. A step targets an
  * element by `index` from the result's numbered list, or by `selector` when a
  * page is stable enough to name it. An index is what lets a second request act
- * on a page the model has only read once. */
-export function validateBrowserRequest(body) {
+ * on a page the model has only read once.
+ *
+ * `trusted` is the server's own flag, set only for the run of a skill it compiled from an owner-trusted record:
+ * it lets a step name its control by meaning (`by`, spec §11.4), adds the skill's two read steps (`find`, `save`),
+ * and carries `check` — the sentence the device reads on the page before the steps (a page that no longer fits is
+ * a broken skill: nothing acts on it) and again after them (that is the going-out evidence). No model text reaches
+ * this flag: a model's block is validated without it, where these fields are refused or dropped. */
+export function validateBrowserRequest(body, {trusted = false} = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) fail('A browser request must be an object.');
   const url = validHttpUrl(cleanText(body.url, 2000));
   if (!url) fail('A browser request needs a public http(s) url.');
@@ -178,7 +186,7 @@ export function validateBrowserRequest(body) {
   if (!Array.isArray(raw)) fail('Browser steps must be a list.');
   if (raw.length > MAX_STEPS) fail(`A browser request may have at most ${MAX_STEPS} steps.`);
   const steps = raw.map(step => {
-    if (!step || typeof step !== 'object' || !STEP_OPS.includes(step.op)) fail(`Each step needs an op: ${STEP_OPS.join(', ')}.`);
+    if (!step || typeof step !== 'object' || (!STEP_OPS.includes(step.op) && !(trusted && SKILL_STEP_OPS.includes(step.op)))) fail(`Each step needs an op: ${STEP_OPS.join(', ')}.`);
     const out = {op: step.op};
     if (step.op === 'scroll') {
       const times = Number(step.times);
@@ -186,13 +194,24 @@ export function validateBrowserRequest(body) {
     } else if (step.op === 'navigate') {
       out.url = validHttpUrl(cleanText(step.url, 2000));
       if (!out.url) fail('A navigate step needs a public http(s) url.');
+    } else if (step.op === 'find') {
+      out.by = cleanText(step.by, 200);
+      if (!out.by) fail('A find step needs the words it looks for.');
+      if (typeof step.save === 'string' && cleanText(step.save, 40)) out.save = cleanText(step.save, 40);
+    } else if (step.op === 'save') {
+      out.save = cleanText(step.save, 40);
+      if (!out.save) fail('A save step needs the name its text is kept under.');
     } else {
-      const index = Number(step.index);
-      if (Number.isInteger(index) && index >= 1 && index <= MAX_ELEMENT_INDEX) out.index = index;
+      const by = trusted ? cleanText(step.by, 200) : '';
+      if (by) out.by = by;
       else {
-        // A read with nothing named reads the whole page.
-        out.selector = cleanText(step.selector, 300) || (step.op === 'read' ? 'body' : '');
-        if (!out.selector) fail(`A ${step.op} step needs an index from the last result, or a CSS selector.`);
+        const index = Number(step.index);
+        if (Number.isInteger(index) && index >= 1 && index <= MAX_ELEMENT_INDEX) out.index = index;
+        else {
+          // A read with nothing named reads the whole page.
+          out.selector = cleanText(step.selector, 300) || (step.op === 'read' ? 'body' : '');
+          if (!out.selector) fail(`A ${step.op} step needs an index from the last result, or a CSS selector.`);
+        }
       }
     }
     if (step.op === 'type') out.text = cleanText(step.text, 2000);
@@ -206,8 +225,10 @@ export function validateBrowserRequest(body) {
   // Seeing the page (spec §7.4): `look` asks for a JPEG of it, `images` for its main images, and `render` asks for a real
   // browser even when the plain read would do. They are opt-in, sent per page, and the ceiling that allows a signed-in
   // page is checked where the account is known, not here.
+  const check = trusted ? cleanText(body.check, 300) : '';
   return {kind: steps.length ? 'browser.action' : 'browser.capture', url, steps, ...(find ? {find} : {}), ...(Number.isInteger(part) && part >= 2 && part <= MAX_PAGE_PARTS ? {part} : {}),
-    ...(body.look === true ? {look: true} : {}), ...(body.images === true ? {images: true} : {}), ...(body.render === true ? {render: true} : {})};
+    ...(body.look === true ? {look: true} : {}), ...(body.images === true ? {images: true} : {}), ...(body.render === true ? {render: true} : {}),
+    ...(trusted && body.skill === true ? {skill: true} : {}), ...(check ? {check} : {})};
 }
 
 /** Every browser block in a reply, validated. An invalid block is reported,

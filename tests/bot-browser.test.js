@@ -67,6 +67,28 @@ test('a step can name an element by its index from the last result', () => {
   assert.equal(validateBrowserRequest({url: 'https://example.com', steps: [at('click', 3)]}).steps[0].index, 3);
 });
 
+test('a skill run names controls by words and carries a check; a model block cannot', () => {
+  // Trusted (the server compiled it from an owner-trusted skill): by-words, find, save, and the check survive.
+  const plan = {url: 'https://supplier-a.example/compose', skill: true, check: 'the page shows Hi',
+    steps: [{op: 'navigate', url: 'https://supplier-a.example/compose'}, {op: 'type', by: 'the message body', text: 'Hi'}, {op: 'click', by: 'Send now'}, {op: 'find', by: 'sent', save: 'seen'}]};
+  const out = validateBrowserRequest(plan, {trusted: true});
+  assert.equal(out.skill, true);
+  assert.equal(out.check, 'the page shows Hi');
+  assert.equal(out.kind, 'browser.action');
+  assert.deepEqual(out.steps.map(s => s.op), ['navigate', 'type', 'click', 'find']);
+  assert.equal(out.steps[1].by, 'the message body', 'the words survive so the device can match by meaning');
+  assert.equal(out.steps[3].save, 'seen');
+  // A find with no words, a save with no name: refused.
+  assert.throws(() => validateBrowserRequest({...plan, steps: [{op: 'find'}]}, {trusted: true}), /find step needs the words/);
+  assert.throws(() => validateBrowserRequest({...plan, steps: [{op: 'save'}]}, {trusted: true}), /save step needs the name/);
+  // Without `trusted`, none of it is sayable: skill and check are dropped from the output.
+  const modelView = validateBrowserRequest({url: 'https://supplier-a.example/compose', skill: true, check: 'x', steps: [{op: 'read', selector: 'main'}]});
+  assert.equal(modelView.skill, undefined, 'the mark is not output for a model block');
+  assert.equal(modelView.check, undefined);
+  assert.throws(() => validateBrowserRequest({...plan, steps: [{op: 'find', by: 'x'}]}), /needs an op/, 'a model cannot name a step only a skill run has');
+  assert.throws(() => validateBrowserRequest({url: 'https://x.test', steps: [{op: 'click', by: 'Send now'}]}), /index from the last result|CSS selector/, 'a model step needs an index or selector, not words');
+});
+
 test('the numbered controls a result returned are what the next turn acts on', () => {
   const page = capturePageText({text: 'Body text', elements: [{index: 1, tag: 'input', text: 'Search'}, {index: 2, tag: 'button', text: 'Go'}, {index: 3, tag: 'a'}]});
   assert.match(page, /Body text/);

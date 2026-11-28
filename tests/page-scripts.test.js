@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {SNAPSHOT, MAIN_TEXT, LOOK, actionExpression} from '../agent/browser.mjs';
+import {SNAPSHOT, MAIN_TEXT, LOOK, actionExpression, meaningOf, normWords} from '../agent/browser.mjs';
 
 const REFUSAL = 'This is a password or code field. The owner signs in; a bot never types there.';
 
@@ -214,4 +214,24 @@ test('the click guard hides a secret in the link address it quotes', () => {
   assert.match(r.reason, /This link goes to/);
   assert.doesNotMatch(JSON.stringify(r), /hunter22/);
   assert.match(r.reason, /pw=\[hidden\]/);
+});
+
+test('a skill step finds its control by meaning, and the reader caps secret-hidden text', () => {
+  // The matcher returns the element whose own words best fit: a search box by its value, a submit by its label.
+  const p = pagePieces();
+  const byQ = run(meaningOf('red shoes'), p);
+  assert.equal(byQ && byQ.value, 'red shoes', 'the field whose words hold the phrase');
+  assert.equal(run(meaningOf('nothing here at all'), p), null, 'no fit is no element, not a wrong one');
+  // A `find` step reads the page as every result does: secret values never leave it, and the window is bounded.
+  const read = run(actionExpression({op: 'find', by: 'Code', save: 'seen'}, []), p);
+  assert.equal(read.ok, true, 'the page holds the word Code');
+  assert.doesNotMatch(String(read.text), /482913|hunter22/, 'the code the page showed is hidden as a secret');
+  assert.ok(read.text.length <= 500, 'a captured window is capped');
+  // A word that is not on the page: ok:false, no text.
+  assert.deepEqual(run(actionExpression({op: 'find', by: 'invoice 99999'}, []), p).ok, false);
+  // `save` takes the whole page text, bounded, and never a secret.
+  const saved = run(actionExpression({op: 'save', save: 'page'}, []), p);
+  assert.equal(saved.ok, true);
+  assert.doesNotMatch(String(saved.text), /482913|hunter22/);
+  assert.equal(normWords('  The  Page  Shows  A1 ').trim(), 'the page shows a1', 'the check and the page get the one fold');
 });

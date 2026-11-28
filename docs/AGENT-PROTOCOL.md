@@ -309,7 +309,7 @@ is required).
 |---|---|---|
 | `http.check` | `http.check` | GET a URL, report status and latency. Redirects are reported, not followed. |
 | `browser.capture` | `browser.capture` | Read a page on an allowlisted host with the installed browser (or a plain fetch). |
-| `browser.action` | `browser.action` | **Interact** with an allowlisted page: `steps` of `navigate` / `click` / `type` / `waitFor` / `read` / `scroll` (max 25). `scroll` only moves the page. |
+| `browser.action` | `browser.action` | **Interact** with an allowlisted page: `steps` of `navigate` / `click` / `type` / `waitFor` / `read` / `scroll` (max 25). `scroll` only moves the page. With the payload's `skill: true` mark (an outbox item running an owner-trusted skill, needs the `skill-run-v1` feature) a step may also name its control by meaning (`by`) or use the read steps `find` / `save`, and a `check` sentence is read before and after the steps. |
 | `model.run` | `model.run` | Run one prompt through the owner's signed-in `claude` or `codex` CLI. Payload `{engine, model?, instructions?, input, timeoutMs?}`. The prompt goes in on stdin, the CLI's own tools are off, and it is never retried. The result is `{ok: true, text, engine, model, ms}` or `{ok: false, code, message}` with `code` one of `not-signed-in`, `usage-limit`, `cli-missing`, `timeout`, `output-too-large`, `empty-reply`, `bad-request`, `cli-failed`. |
 | `mcp.call` | `mcp.call` | List the tools of, or call one tool on, a stdio MCP server **named in this machine's agent config** (`mcpServers`). Payload `{server, op: "list"\|"call", tool?, args?, timeoutMs?}`; the payload carries only the server's name, never a command or an environment. The agent starts the program fresh, speaks JSON-RPC over its stdin and stdout, and kills it on timeout or after 2 MiB of output; its stderr is dropped. Never retried (a tool may already have changed something). The result is `{ok: true, tools}` for a list, `{ok, text}` for a call (`ok: false` means the tool reported an error), or `{ok: false, code, message}` with `code` one of `not-configured`, `bad-request`, `cannot-start`, `exited`, `timeout`, `output-too-large`, `mcp-error`. |
 
@@ -327,6 +327,31 @@ A step names an element either with a CSS `selector` (above) or with the
 controls a person would see as a numbered list — `[3] button Sign in` — so a
 bot that has just read a page it has never seen can act on it by number:
 `{"op": "click", "index": 3}`. Both spellings run under the same rules.
+
+**A skill run** (the browser item of the outbox, spec §8.2/§11.4) is a
+`browser.action` whose payload carries `skill: true`, a `check` sentence, and
+steps that may name a control by **meaning** with `by` (a short phrase) and may
+use the two read steps `find` (capture the words near a phrase, under `save`)
+and `save` (capture the page text under `save`). The device reads `check` on the
+opened page **before any step**: if it does not hold, nothing acts and it returns
+`{check: {before: false, after: false}, checkMismatch: true, actions: []}`. On a
+match it runs the steps (a `by` step picks the visible control whose own words
+best fit the phrase, so a small layout change does not break it), then reads
+`check` again after them as `{check: {before: true, after: …}}` and collects any
+`saved: {name: text}`. That after-reading is the only going-out evidence; the
+server turns it into `sent`, `unknown`, or `failed` (`settleFromBrowser`). The
+server sets `skill: true` only from an owner-trusted skill it compiled itself
+(`planSkillRun`, parameters already inlined and every `go` domain-checked), so
+model text can never say `by`/`find`/`save`/`check`; the device still refuses
+them on a payload without `skill: true`. Only a device reporting the
+`skill-run-v1` feature is sent such a task.
+
+```json
+{"url": "https://supplier-a.example/thread/AB-12", "skill": true,
+ "check": "the thread shows AB-12",
+ "steps": [{"op": "type", "by": "the reply box", "text": "Hello there."},
+           {"op": "click", "by": "Send reply"}]}
+```
 
 Boundaries — the same as a read, plus interaction:
 

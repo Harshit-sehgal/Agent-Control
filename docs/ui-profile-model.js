@@ -5,15 +5,15 @@
  *
  * A bot's manager is settings.reportsTo (company.js); "manager" is simply a bot
  * with reports, so any bot can become one by receiving a report. */
-import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=acd5b22d1f';
-import {firstUnusedTint} from './bot-create.js?v=acd5b22d1f';
-import {TINT_COUNT, dayLabel} from './ui-kit.js?v=acd5b22d1f';
-import {jobOf} from './ui-company.js?v=acd5b22d1f';
-import {ACTIVITY_CHIPS} from './activity-log.js?v=acd5b22d1f';
-import {grantRows} from './ui-asks.js?v=acd5b22d1f';
-import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=acd5b22d1f';
-import {scheduleRows} from './schedules.js?v=acd5b22d1f';
-import {WATCH_EVERY} from './watches.js?v=acd5b22d1f';
+import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=640bb7ea73';
+import {firstUnusedTint} from './bot-create.js?v=640bb7ea73';
+import {TINT_COUNT, dayLabel} from './ui-kit.js?v=640bb7ea73';
+import {jobOf} from './ui-company.js?v=640bb7ea73';
+import {ACTIVITY_CHIPS} from './activity-log.js?v=640bb7ea73';
+import {grantRows} from './ui-asks.js?v=640bb7ea73';
+import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=640bb7ea73';
+import {scheduleRows} from './schedules.js?v=640bb7ea73';
+import {WATCH_EVERY} from './watches.js?v=640bb7ea73';
 
 /** What a bot made without a job holds until the owner's first chat message
  * replaces it (the profile, the list and the chat all treat it as "no job yet"). */

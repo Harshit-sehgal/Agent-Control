@@ -178,6 +178,31 @@ export function itemLine(item, goal) {
   return `${what} (${who}): ${STATUS_WORDS[item?.status] || item?.status}`;
 }
 
+/** What one item's `action` must be (spec §8.2): exactly one of a connector call or a skill run, each complete enough
+ * that the approval covers a real payload. Returns a sentence, or null when the action is good. An item drafted any
+ * other way could be approved while covering nothing it could later send. */
+export function itemActionProblem(action) {
+  if (!action || typeof action !== 'object' || Array.isArray(action)) return 'An outbox item names one thing to do: a connector call or a skill.';
+  const keys = Object.keys(action);
+  if (keys.length !== 1 || (keys[0] !== 'connector' && keys[0] !== 'skill')) return 'An outbox item does one thing: it names a `connector` call or a `skill`, not both and not anything else.';
+  if (keys[0] === 'connector') {
+    const c = action.connector;
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return 'A connector call is an object naming the connector, the tool and its arguments.';
+    if (typeof c.id !== 'string' || !c.id.trim()) return 'A connector call names the connector.';
+    if (typeof c.tool !== 'string' || !c.tool.trim()) return 'A connector call names the tool.';
+    if (c.args !== undefined && (typeof c.args !== 'object' || c.args === null || Array.isArray(c.args))) return 'A connector call\'s arguments are a list of names and values.';
+    return null;
+  }
+  const s = action.skill;
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return 'A skill action names the skill, its version and its parameters.';
+  if (typeof s.id !== 'string' || !s.id.trim()) return 'A skill action names the skill: its action, or `service:action`.';
+  if (!Number.isInteger(s.version) || s.version < 1) return 'A skill action names the version you approved: a new version asks again.';
+  if (s.params !== undefined && (typeof s.params !== 'object' || s.params === null || Array.isArray(s.params))) return 'A skill action\'s parameters are a list of names and values.';
+  if (s.service !== undefined && typeof s.service !== 'string') return 'A skill action may name the service it belongs to, as a word.';
+  if (s.botId !== undefined && typeof s.botId !== 'string') return 'A skill action may name the bot that opens it, as a word.';
+  return null;
+}
+
 /** A new draft's shape, so the server and the demo write the same fields. `payloadHash` is not set here: it is taken
  * over the account, the call and every parameter by `src/outbox.js`, which has the canonical JSON encoder. */
 /** A new item. It starts as a draft unless the caller names another open status: a restore or a test may need an item

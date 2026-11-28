@@ -33,6 +33,23 @@ test('a good blueprint validates, and reports nothing', () => {
   assert.deepEqual(out.problems, []);
 });
 
+test('a playbook outbox step must draft something sendable, connector or skill', () => {
+  const good = live();
+  good.playbooks[0].steps.push({outbox: {lane: 'mail', account: 'a@b.test', title: 'Intro', action: {connector: {id: 'google', tool: 'gmail.send', args: {to: ['x@y.test']}}}}});
+  assert.deepEqual(validateBlueprint(good, {goal: goal(), ceilings: DEFAULT_CEILINGS}).problems, [], 'a connector action is fine');
+  const skill = live();
+  skill.playbooks[0].steps.push({outbox: {lane: 'mail', account: 'a@b.test', title: 'Reply', action: {skill: {id: 'reply', version: 1, params: {sku: 'A1'}}}}});
+  assert.deepEqual(validateBlueprint(skill, {goal: goal(), ceilings: DEFAULT_CEILINGS}).problems, [], 'a skill action is fine');
+  // An outbox step with no action, or a skill with no version, drafts an item that could only fail at its slot.
+  for (const action of [undefined, null, {}, {skill: {id: 'reply'}}, {connector: {id: 'google'}, skill: {id: 'reply'}}]) {
+    const b = live();
+    b.playbooks[0].steps.push({outbox: {lane: 'mail', title: 'X', action}});
+    const out = validateBlueprint(b, {goal: goal(), ceilings: DEFAULT_CEILINGS});
+    assert.equal(out.ok, false, JSON.stringify(action));
+    assert.ok(out.problems.some(p => /could never send/.test(p)), JSON.stringify(out.problems));
+  }
+});
+
 test('a bad reference, a bad type or a role with no job is a problem, never silently dropped', () => {
   const bad = live();
   bad.roles[1].reportsTo = 'nobody';
