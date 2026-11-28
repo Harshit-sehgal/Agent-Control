@@ -1178,16 +1178,18 @@ numbers are as that plan gave them.
   - ~~`chmodSync(dir)` follows a symlinked folder~~ — **DONE**: `privateFolder` refuses a symlink;
   - the failed-rename path of `rekeyJars` is untested (`agent/account-jars.mjs`).
   - Tests: `tests/jar-integrity.test.js`.
-- Lock staleness on pid reuse, a server-started `run` refused while the previous one drains (about 60 s), and the
-  judge-then-unlink window, all in `agent/agent-lock.mjs`.
+- ~~Lock staleness on pid reuse, and the judge-then-unlink window~~ — **DONE**: four cases in `tests/lock-race.test.js`,
+  including a replacement made between the judge and the unlink. A server-started `run` refused while the previous one
+  drains (about 60 s) is still untested, and is the one item left here.
 
 **Server and routes**
 - ~~The stale `agent_accounts:` and `agent_features:<oldId>` rows survive a revoke~~ — **DONE**: `revokeAgent` drops
   both, so a later computer cannot read another one's sign-in state or inherit a stale feature list. Test:
   `tests/agent-revoke-rows.test.js`.
 - The route's existence checks run before `c.store.update`. This fails closed (`src/routes-browser-accounts.js`).
-- The route has no tests of its own for a 404, the limit, a duplicate or `storage: 'profile'`. The pure tests cover
-  each (`tests/browser-accounts.test.js:14-60`).
+- ~~The route has no tests of its own for a 404, the limit or a duplicate~~ — **DONE** for the 404, the unpaired computer,
+  the duplicate, the cap and both member refusals (`tests/browser-account-routes.test.js`). `storage: 'profile'` is still
+  pure-tested only.
 - An account with no `deviceId` would fall back to the bot's pin. This cannot be reached
   (`shared/browser-accounts.js:106`).
 - The `ACCOUNT_NOT_PINNED` wording is used for a computer that lacks the permission (`src/bot-browser.js:50`).
@@ -1198,7 +1200,8 @@ numbers are as that plan gave them.
   (`src/routes-live.js:62-67`).
 
 **UI**
-- `pairedChoices` offers computers that lack `browser-accounts-v1` (`shared/ui-admin.js:191`).
+- ~~`pairedChoices` offers computers that lack `browser-accounts-v1`~~ — **DONE**: `accountComputers`
+  (`shared/ui-profile-model.js`) filters by the feature. Test: `tests/goal-needs-you.test.js`.
 - Cosmetics on the accounts page (`shared/ui-admin.js:191-215`, `:731`, `:915`):
   - run the two fetches with `Promise.all`;
   - "No computer" repeats;
@@ -1288,10 +1291,9 @@ The items below are still open. Line numbers are from Phase 3's tree, so grep be
 - **A run whose resume write fails stays `awaiting_ask` forever.** `carryOn` in `src/ask-runs.js` now logs the
   failure, but `lapseOrphans` and `expireAsks` only look at pending asks, and `markInterrupted` skips `awaiting_ask`.
   Fix: give such a run the orphan treatment, or retry it on the next ask sweep.
-- **The decline path skips a round's bookkeeping.** A sibling page that returns while the run is `awaiting_ask` is
-  consumed by `resumeBrowserRun`. On Not now, `resumeAfterAsks` takes its `start` branch (`src/coordination.js`) and
-  skips the `browserDepth` increment and the `failStreak` count. The cost is bounded: one undercount per declined card,
-  and an account is declined at most once per run.
+- ~~**The decline path skips a round's bookkeeping**~~ — **DONE**: `resumeAfterAsks`'s `start` branch counts the round
+  (but not a failure: a decline is the owner's answer, not a page that went wrong). Test: the `#33` case in
+  `tests/signin-release.test.js`.
 - **A keeper card can follow seconds after Not now.** If the owner taps Not now after the server held the wall, but
   before the device's next beat reports the account falling, `noticeSignins` makes a fresh card and push.
   `recordAccountReports` still holds the old signed-in state.
@@ -1301,8 +1303,10 @@ The items below are still open. Line numbers are from Phase 3's tree, so grep be
     in `tests/signin-release.test.js`.
 
 **Left as they are (low value; fix only if you are in the file)**
-- A run-less 1:1 chat with two pages, one of them held, takes two turns and sees page 1 twice.
-- An unguarded `JSON.parse` in `declineRestoredSignin` (`src/backup.js`). It matches `interruptRestoredRun`.
+- ~~A run-less 1:1 chat with two pages sees page 1 twice~~ — **DONE**: `capturedAll` excludes the request whose result
+  has just arrived, so its page reaches the turn once. Test: `tests/leftover-page-twice.test.js`.
+- ~~An unguarded `JSON.parse` in `declineRestoredSignin`~~ — **DONE**: it parses defensively and replaces a doc it cannot
+  read. Test: `tests/leftover-backup-parse.test.js`.
 - A `team-` chat key with unusual characters loses its push route. Group ids are server-made.
 - Weak spots in the tests:
   - a vacuous `sent.length` assertion in the "cannot be posted" test (`tests/browser-account-heartbeat.test.js`);
