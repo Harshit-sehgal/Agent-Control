@@ -9,14 +9,14 @@
  * Atlas") and opens the hops, the cards that wait on the owner, and a failure that
  * ended a run. What a bot read, which connector it used, and the lines a page or
  * connector call left on the way are stored but not shown (tests/clean-feed.test.js). */
-import {handoffs, hopLine, progressPill} from './ui-company.js?v=321da3853a';
-import {isRunNote, runBelongsToChat} from './ui-model.js?v=321da3853a';
-import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=321da3853a';
-import {setupCardOf, setupDone} from './setup.js?v=321da3853a';
-import {requestOfMessage} from './bot-browser.js?v=321da3853a';
-import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=321da3853a';
-import {esc, icon} from './ui-kit.js?v=321da3853a';
-import {inWords} from './ui-goal.js?v=321da3853a';
+import {handoffs, hopLine, progressPill} from './ui-company.js?v=9c729268da';
+import {isRunNote, runBelongsToChat} from './ui-model.js?v=9c729268da';
+import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=9c729268da';
+import {setupCardOf, setupDone} from './setup.js?v=9c729268da';
+import {requestOfMessage} from './bot-browser.js?v=9c729268da';
+import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=9c729268da';
+import {esc, icon} from './ui-kit.js?v=9c729268da';
+import {inWords} from './ui-goal.js?v=9c729268da';
 
 const isActive = status => status === 'queued' || status === 'running';
 const isAwaiting = status => String(status || '').startsWith('awaiting');
@@ -36,11 +36,15 @@ const CHATTER = [
 ];
 const DONE_NOTE = /^Done in \d+ step\(s\)\.$/;
 
-/** True for a stored line the chat does not show. */
-function quiet(m, run, state) {
+/** True for a stored line the chat does not show. `declined` is the set of proposed-change ids the owner declined on this
+ * device (`ac-blueprint-declined`): passed in, never read here, so this module stays pure. */
+function quiet(m, run, state, declined = null) {
   // A bot's working step (it went to fetch pages) is covered by the run's live line; only answers show.
   if (m.role === 'bot') return Boolean(m.step);
   if (m.role !== 'system') return false;
+  // A proposed change the owner declined leaves the log, like an answered ask: the proposal was answered, so the card
+  // stops asking. `shared/ui-conversation.js` writes the decline on this device, and this is the read that honours it.
+  if (m.kind === 'blueprint' && declined?.has?.(String(m.id))) return true;
   // An ask is a card only while it waits; once answered (or gone) it leaves the chat, and the work goes on.
   if (m.kind === 'ask') return (state?.asks || []).find(a => a.id === m.askId)?.status !== 'pending';
   // A page request is a card while it waits on a person: for their Allow, or for the account's sign-in (a held page shows
@@ -72,13 +76,14 @@ function pillEntry(run, state) {
 }
 
 /** `items` is `timeline()`'s output for the chat; `key` is the chat key (a bot id,
- * or `team-<threadId>`). `now` is the clock a held send's Undo window is read against. Entries: day, me, bot, offjob,
- * note, browser, ask, guard, pill, limit, connector, model-limit, setup, no-model, offline. */
-export function feed({items = [], state, key, now = Date.now()}) {
+ * or `team-<threadId>`). `now` is the clock a held send's Undo window is read against. `declined` is the proposed-change ids
+ * the owner declined on this device, which leave the log like an answered ask. Entries: day, me, bot, offjob, note,
+ * browser, ask, guard, pill, limit, connector, model-limit, setup, no-model, offline, blueprint. */
+export function feed({items = [], state, key, now = Date.now(), declined = null}) {
   const runs = runsOfChat(state, key), byId = new Map(runs.map(run => [run.id, run]));
   const lastLine = new Map(), lastNote = new Map();
   // What the chat does not show is dropped first, so it can neither take a run's buttons nor be the last line.
-  items = items.filter(item => item.kind !== 'message' || !quiet(item.message, byId.get(item.message?.runId), state));
+  items = items.filter(item => item.kind !== 'message' || !quiet(item.message, byId.get(item.message?.runId), state, declined));
   items.forEach((item, index) => {
     const m = item.message;
     if (item.kind !== 'message' || !m?.runId) return;

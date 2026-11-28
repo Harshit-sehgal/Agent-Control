@@ -5,19 +5,19 @@
  *
  * The look is Settings and Connectors: a titled card (`.st-g`, `.cd`), rows with a switch or a small
  * button on the right, a segmented pill for a choice of few, and one primary action per card. */
-import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=321da3853a';
-import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=321da3853a';
-import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=321da3853a';
-import {templateRows} from './ui-goal.js?v=321da3853a';
-import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=321da3853a';
-import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=321da3853a';
-import {pushStatus, enablePush, disablePush} from './ui-push.js?v=321da3853a';
-import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=321da3853a';
-import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=321da3853a';
-import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=321da3853a';
-import {updateNeeded} from './device-features.js?v=321da3853a';
-import {accountRows, accountComputers} from './ui-profile-model.js?v=321da3853a';
-import {parsePrices, pricesText} from './usage.js?v=321da3853a';
+import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=9c729268da';
+import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=9c729268da';
+import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=9c729268da';
+import {templateRows} from './ui-goal.js?v=9c729268da';
+import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=9c729268da';
+import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=9c729268da';
+import {pushStatus, enablePush, disablePush} from './ui-push.js?v=9c729268da';
+import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=9c729268da';
+import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=9c729268da';
+import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=9c729268da';
+import {updateNeeded} from './device-features.js?v=9c729268da';
+import {accountRows, accountComputers} from './ui-profile-model.js?v=9c729268da';
+import {parsePrices, pricesText} from './usage.js?v=9c729268da';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
 export const ADMIN_PAGES = {notifications: true, workspaces: true, team: true, agents: true, data: true, connectors: true, ai: true};
@@ -600,10 +600,20 @@ function autoLoadModels(provider) {
 async function servicesPanel() {
   const res = await api('/api/services').catch(() => null);
   if (!res) return '';
+  // Each service, its rules, and every skill it declares. A skill that acts is `draft` until the owner trusts it, and the
+  // trust route had no control at all before this: a skill could never become trusted, so no browser item could ever run
+  // (spec §8.2, §11.4). The tap names the version it trusts.
+  const skillLines = p => (p.skills || []).map(k => {
+    const trusted = k.status === 'trusted';
+    return line(esc(`${k.action}${k.version ? ` v${k.version}` : ''}`),
+      esc(k.title || k.say || (Array.isArray(k.steps) ? `${k.steps.length} step${k.steps.length === 1 ? '' : 's'}` : '')),
+      tag(trusted ? 'Trusted' : 'Draft', trusted ? 'good' : 'warn'),
+      trusted ? '' : btn('Trust it', 'skill-trust', {id: p.service, small: true, data: {action: k.action, version: k.version ?? ''}}));
+  }).join('');
   const rows = (res.services || []).map(p => entry('key', esc(p.service),
     `${(p.domains || []).join(', ')} · ${Object.keys(p.actions || {}).length} action${Object.keys(p.actions || {}).length === 1 ? '' : 's'}`,
     tag(p.rules?.confirmedByOwner ? 'Rules confirmed' : 'Rules unconfirmed', p.rules?.confirmedByOwner ? 'good' : 'warn'),
-    acts(btn('Confirm rules', 'service-confirm', {id: p.service, small: true})))).join('');
+    acts(btn('Confirm rules', 'service-confirm', {id: p.service, small: true})) + (skillLines(p) ? `<div class="ad-skills">${skillLines(p)}</div>` : ''))).join('');
   const installs = `<div class="ad-lbl">Start a goal from a template</div><div class="ad-acts">${BUILT_IN_NAMES.map(n => btn(n, 'goal-template', {id: n, small: true})).join('')}</div>`;
   return group('Services', (rows || note('No service profiles yet. A goal can add one, and its actions ask until you confirm its rules.')) + installs);
 }
@@ -689,6 +699,13 @@ export const adminActions = {
       ${one.blanks.map(b => `<label class="fld"><span class="fld-l">${esc(b.label)}</span><input name="${esc(b.key)}" placeholder="${esc(b.placeholder || '')}" required></label>`).join('')}
       <p class="fld-hint">${esc((one.powers || []).join(' · '))}</p>
       <button type="submit" class="btn primary">Install</button></form>`, {title: `Install "${one.title}"`, label: 'Install a template'});
+  },
+  // Trusting a skill: the owner's tap, naming the version, so the trust cannot silently cover a newer draft.
+  'skill-trust': async (button, ctx) => {
+    const version = Number(button.dataset.version);
+    await api(`/api/services/${encodeURIComponent(button.dataset.id)}/skills/${encodeURIComponent(button.dataset.action)}/trust`, 'POST', Number.isInteger(version) && button.dataset.version !== '' ? {version} : {});
+    await ctx.reload();
+    toast('Skill trusted. It can run from the outbox now.');
   },
   'service-confirm': async (button, ctx) => {
     await api(`/api/services/${encodeURIComponent(button.dataset.id)}/confirm`, 'POST', {});

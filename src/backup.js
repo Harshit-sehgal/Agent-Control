@@ -114,8 +114,13 @@ function checkRestoredRecord(row) {
 
 function interruptRestoredRun(row) {
   if (!row || typeof row !== 'object') return row;
+  // `jsonShape` upstream refuses a `doc` that is not an object, but this function is reachable from any caller that hands
+  // it a row, so it parses defensively too: a bad column is no document, never a crash mid-restore.
   let doc = null;
-  if (typeof row.doc === 'string' && row.doc) doc = JSON.parse(row.doc);
+  if (typeof row.doc === 'string' && row.doc) {
+    try { const parsed = JSON.parse(row.doc); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) doc = parsed; }
+    catch { doc = null; }
+  }
   // `doc` is authoritative when present because readDocuments loads it instead
   // of rebuilding status from the SQL columns. Keep both representations in
   // sync before deciding whether the restored run is still live.
@@ -558,11 +563,21 @@ export function importBackup(store, document, {force = false, primaryWorkspace =
 export function tablesToState(tables) {
   const state = structuredClone(initialState());
   const s = state;
-  s.settings = tables.settings?.[0]?.retention ? {retention: JSON.parse(tables.settings[0].retention)} : s.settings;
+  // Every JSON column this rebuilds from is read defensively: a hand-edited file must fail with a sentence naming the row,
+  // not a `SyntaxError` from inside the validator (the same class as the `doc` guard in `declineRestoredSignin`).
+  const parseAt = (raw, where, mustBeObject = true) => {
+    if (raw === null || raw === undefined || raw === '') return null;
+    let value;
+    try { value = typeof raw === 'string' ? JSON.parse(raw) : raw; }
+    catch { fail(`Backup ${where} is not valid JSON.`); }
+    if (mustBeObject && (!value || typeof value !== 'object' || Array.isArray(value))) fail(`Backup ${where} must be an object.`);
+    return value;
+  };
+  s.settings = tables.settings?.[0]?.retention ? {retention: parseAt(tables.settings[0].retention, 'settings retention')} : s.settings;
   s.groups = (tables.groups || []).map(g => ({...g, bots: (tables.bots || []).filter(b => b.group_id === g.id).map(b => ({...b}))}));
   Object.assign(s, readDocuments(name => tables[name] || []));
   s.events = (tables.events || []).map(e => ({...e}));
-  s.tasks = (tables.tasks || []).map(t => ({...t, payload: JSON.parse(t.payload || '{}'), result: t.result ? JSON.parse(t.result) : null}));
+  s.tasks = (tables.tasks || []).map(t => ({...t, payload: parseAt(t.payload, `row ${t?.id ?? '?'} in tasks (payload)`) || {}, result: parseAt(t.result, `row ${t?.id ?? '?'} in tasks (result)`, false)}));
   s.memory = readMemory(kind => (tables.memory || []).filter(row => row.kind === kind));
   Object.assign(s, readAsks(name => tables[name] || []));
   return s;

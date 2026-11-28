@@ -4,12 +4,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {installWebLocks} from './web-locks.js';
 
 // The demo is a browser script: it reads `localStorage` and hangs itself on `window`. A small fake stands in for both, so the
 // same file the Pages build ships is driven here, not a copy of it.
 const store = new Map();
 globalThis.localStorage = {getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)};
 globalThis.window = globalThis;
+// Node 22 (what CI runs) has no `navigator.locks`; the demo takes one on every request.
+installWebLocks();
 await import('../shared/local-api.js');
 const localApi = globalThis.AGENT_LOCAL_API;
 
