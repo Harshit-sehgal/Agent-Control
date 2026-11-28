@@ -495,6 +495,15 @@ export const profileActions = {
 const saveListAdd = (key, id) => { const list = savedList(key); if (!list.includes(id)) saveLocal(key, [...list, id]); };
 
 export const profileForms = {
+  // A line in a goal's notebook: the owner's own words, marked inside. A bot's line (written by the `note` block) is the
+  // one that can carry the outside mark.
+  'goal-note-form': async (form, values) => {
+    const text = String(values.text || '').trim();
+    if (!text) throw new Error('Write a line first.');
+    await api(`/api/goals/${encodeURIComponent(form.dataset.goal)}/notes`, 'POST', {text});
+    await sync();
+    changed();
+  },
   'instructions-form': async (form, f) => {
     if (!canWrite()) throw new Error('Only a member can edit a bot.');
     const id = form.dataset.bot, text = String(f.instructions ?? '').trim();
@@ -639,6 +648,13 @@ export function goalPage(route) {
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
     <h3 class="gl-h3">Records</h3>${recordBlock}
     <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
+    <h3 class="gl-h3">Notebook</h3>
+    <form id="goal-note-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a line</span><input name="text" maxlength="500" placeholder="What the team should remember"></label><button class="mini" type="submit">Add</button></form>
+    <ul class="gl-list">${(goal.notes || []).map(n => `<li class="gl-row" data-note="${esc(n.id || '')}">
+      <span class="gl-name">${esc(String(n.text || '').slice(0, 300))}</span>
+      <span class="gl-value">${esc(String(n.createdAt || n.at || '').slice(0, 10))}</span>
+      ${n.outside ? '<span class="gl-outside">from outside</span>' : ''}
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">Nothing yet.</span></li>'}</ul>
     <h3 class="gl-h3">Free changes</h3><ul class="gl-list">${(view.freeChanges || []).map(c => `<li class="gl-row" data-free-change="${esc(c.id)}">
       <span class="gl-name">${esc(c.what)}</span><span class="gl-value">${esc(c.when)}</span>
       <span class="gl-acts">${c.undo ? `<button class="mini" data-action="free-change-undo" data-id="${esc(c.id)}" data-goal="${esc(goal.id)}">Undo</button>` : ''}</span>

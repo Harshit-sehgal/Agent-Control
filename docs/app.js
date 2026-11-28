@@ -22,21 +22,21 @@
  *   ui-dialogs      toast, sheet, confirm/ask      ui-actions action/form tables
  *   ui-fx           confetti, the send arrow and the bots' ambient life
  */
-import {companyRoute} from './ui-company.js?v=e2d5e0b9f9';
-import {store, api, sync, loadState, importLocalChats, onChange, changed, go, syncDepth, conversation, isStaticDemo, applyTheme, watchSystemTheme, retireSession, sessionEpoch, normalizeRoute, groups} from './ui-store.js?v=e2d5e0b9f9';
-import {toast, closeSheet, sheetOpen, trapTab, confirmSheet, askSheet} from './ui-dialogs.js?v=e2d5e0b9f9';
-import {isDesk, mountRail, mountChrome, wireShell, renderRail, renderChrome, renderPause, closeSearch, homeView, setupCardHtml} from './ui-shell.js?v=e2d5e0b9f9';
-import {conversationShell, renderConversation, newThreadView, trackOpen} from './ui-conversation.js?v=e2d5e0b9f9';
-import {profileViews, wirePages} from './ui-profile.js?v=e2d5e0b9f9';
-import {wireGestures, gesturesBusy} from './ui-gestures.js?v=e2d5e0b9f9';
-import {wireReplyMenu} from './ui-reply-menu.js?v=e2d5e0b9f9';
-import {settingsViews} from './ui-settings.js?v=e2d5e0b9f9';
-import {showLogin, hideLogin, setSignInMethods} from './ui-sheets.js?v=e2d5e0b9f9';
-import {actions, forms, onControlChange, onControlInput, modelSearchKey} from './ui-actions.js?v=e2d5e0b9f9';
-import {bringBotsToLife} from './ui-fx.js?v=e2d5e0b9f9';
-import {wireComputer} from './ui-computer-view.js?v=e2d5e0b9f9';
-import {googleReturn, withoutGoogleParams} from './ui-connect-model.js?v=e2d5e0b9f9';
-import {sharedDraft, withoutShareParams} from './ui-model.js?v=e2d5e0b9f9';
+import {companyRoute} from './ui-company.js?v=ee0f035310';
+import {store, api, sync, loadState, importLocalChats, onChange, changed, go, syncDepth, conversation, isStaticDemo, applyTheme, watchSystemTheme, retireSession, sessionEpoch, normalizeRoute, groups} from './ui-store.js?v=ee0f035310';
+import {toast, closeSheet, sheetOpen, trapTab, confirmSheet, askSheet} from './ui-dialogs.js?v=ee0f035310';
+import {isDesk, mountRail, mountChrome, wireShell, renderRail, renderChrome, renderPause, closeSearch, homeView, setupCardHtml} from './ui-shell.js?v=ee0f035310';
+import {conversationShell, renderConversation, newThreadView, trackOpen} from './ui-conversation.js?v=ee0f035310';
+import {profileViews, wirePages} from './ui-profile.js?v=ee0f035310';
+import {wireGestures, gesturesBusy} from './ui-gestures.js?v=ee0f035310';
+import {wireReplyMenu} from './ui-reply-menu.js?v=ee0f035310';
+import {settingsViews} from './ui-settings.js?v=ee0f035310';
+import {showLogin, hideLogin, setSignInMethods} from './ui-sheets.js?v=ee0f035310';
+import {actions, forms, onControlChange, onControlInput, modelSearchKey} from './ui-actions.js?v=ee0f035310';
+import {bringBotsToLife} from './ui-fx.js?v=ee0f035310';
+import {wireComputer} from './ui-computer-view.js?v=ee0f035310';
+import {googleReturn, withoutGoogleParams} from './ui-connect-model.js?v=ee0f035310';
+import {sharedDraft, withoutShareParams} from './ui-model.js?v=ee0f035310';
 
 const el = id => document.getElementById(id);
 const hashRoute = () => normalizeRoute(companyRoute(location.hash, store.state));

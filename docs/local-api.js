@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=e2d5e0b9f9';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=e2d5e0b9f9';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=e2d5e0b9f9';
-import {ceilingsOf, refuseCeiling, ceilingChanges} from './goals.js?v=e2d5e0b9f9';
-import {intake} from './intake.js?v=e2d5e0b9f9';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=e2d5e0b9f9';
-import {publicProfile} from './services.js?v=e2d5e0b9f9';
-import {addTemplate, removeTemplate} from './templates.js?v=e2d5e0b9f9';
-import {initialState, cleanText} from './core.js?v=e2d5e0b9f9';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=e2d5e0b9f9';
-import {RETENTION_DEFAULTS} from './retention.js?v=e2d5e0b9f9';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=e2d5e0b9f9';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=e2d5e0b9f9';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=e2d5e0b9f9';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=e2d5e0b9f9';
-import {createThread, titleFrom} from './threads.js?v=e2d5e0b9f9';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=e2d5e0b9f9';
-import {simulateGroup} from './group-simulator.js?v=e2d5e0b9f9';
-import {BUSY_STATUSES} from './run-state.js?v=e2d5e0b9f9';
-import {botSettings} from './bot-settings.js?v=e2d5e0b9f9';
-import {denyBrowserRequest} from './bot-browser.js?v=e2d5e0b9f9';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=e2d5e0b9f9';
-import {applyPreset} from './presets.js?v=e2d5e0b9f9';
-import {setLimits} from './limits.js?v=e2d5e0b9f9';
-import {activityPage} from './activity-log.js?v=e2d5e0b9f9';
-import {withLocalLock} from './locks.js?v=e2d5e0b9f9';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=e2d5e0b9f9';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=e2d5e0b9f9';
+import {briefingMessage} from './briefing.js?v=ee0f035310';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=ee0f035310';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=ee0f035310';
+import {ceilingsOf, refuseCeiling, ceilingChanges} from './goals.js?v=ee0f035310';
+import {intake} from './intake.js?v=ee0f035310';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=ee0f035310';
+import {publicProfile} from './services.js?v=ee0f035310';
+import {addTemplate, removeTemplate} from './templates.js?v=ee0f035310';
+import {initialState, cleanText} from './core.js?v=ee0f035310';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=ee0f035310';
+import {RETENTION_DEFAULTS} from './retention.js?v=ee0f035310';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=ee0f035310';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=ee0f035310';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=ee0f035310';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=ee0f035310';
+import {createThread, titleFrom} from './threads.js?v=ee0f035310';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=ee0f035310';
+import {simulateGroup} from './group-simulator.js?v=ee0f035310';
+import {BUSY_STATUSES} from './run-state.js?v=ee0f035310';
+import {botSettings} from './bot-settings.js?v=ee0f035310';
+import {denyBrowserRequest} from './bot-browser.js?v=ee0f035310';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=ee0f035310';
+import {applyPreset} from './presets.js?v=ee0f035310';
+import {setLimits} from './limits.js?v=ee0f035310';
+import {activityPage} from './activity-log.js?v=ee0f035310';
+import {withLocalLock} from './locks.js?v=ee0f035310';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=ee0f035310';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=ee0f035310';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -508,6 +508,20 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     found.rules = {...found.rules, confirmedByOwner: true, confirmedAt: new Date().toISOString()};
     save(state);
     return {service: publicProfile(found)};
+  }
+  // A goal's notebook: the demo keeps its lines in the snapshot, so the page and the stand-up read the same thing here.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/notes$/)) && (method === 'GET' || method === 'POST')) {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    goal.notes = Array.isArray(goal.notes) ? goal.notes : [];
+    if (method === 'GET') return {collection: '_notes', rows: goal.notes};
+    const text = cleanText(body.text, 500);
+    if (!text) throw Object.assign(new Error('Write a line first.'), {status: 400});
+    const line = {id: crypto.randomUUID(), text, at: new Date().toISOString(), createdAt: new Date().toISOString()};
+    // The oldest are dropped past the cap, the same rule `addNote` applies.
+    goal.notes = [...goal.notes, line].slice(-2000);
+    save(state);
+    return {line};
   }
   // A goal's ceilings, the stand-up and a free change's Undo: the same pure rules, the demo's own state.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/ceilings$/)) && method === 'POST') {

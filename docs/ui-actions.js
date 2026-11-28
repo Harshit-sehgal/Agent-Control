@@ -1,23 +1,23 @@
 /** What the UI can do, as three lookup tables keyed by `data-action`, form id and
  * control id. app.js owns the DOM events and dispatches here; handlers throw on
  * failure and the dispatcher turns that into one toast. */
-import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf, go} from './ui-store.js?v=e2d5e0b9f9';
-import {groupSettings} from './bot-settings.js?v=e2d5e0b9f9';
-import {toast, closeSheet} from './ui-dialogs.js?v=e2d5e0b9f9';
-import {sendChat, streamGroupRun, rerun} from './ui-chat.js?v=e2d5e0b9f9';
-import {runWithTyping} from './run-follow.js?v=e2d5e0b9f9';
-import {whoosh, react} from './ui-fx.js?v=e2d5e0b9f9';
-import {shellActions} from './ui-shell.js?v=e2d5e0b9f9';
-import {conversationActions, conversationForms, conversationChanges} from './ui-conversation.js?v=e2d5e0b9f9';
-import {attachBusy, takeAttachments} from './ui-attach.js?v=e2d5e0b9f9';
-import {profileActions, profileForms, profileChanges, lookChanged, nameTyped, adoptFirstMessage} from './ui-profile.js?v=e2d5e0b9f9';
-import {settingsActions, settingsChanges, reloadAdminPage} from './ui-settings.js?v=e2d5e0b9f9';
-import {changePasswordSheet} from './ui-sheets.js?v=e2d5e0b9f9';
-import {adminActions, adminForms, adminChanges, modelSearchInput, modelSearchKey} from './ui-admin.js?v=e2d5e0b9f9';
-import {takeoverActions, takeoverForms} from './ui-takeover.js?v=e2d5e0b9f9';
-import {computerActions, computerForms} from './ui-computer-view.js?v=e2d5e0b9f9';
-import {catalogSearch} from './ui-connect.js?v=e2d5e0b9f9';
-import {templateActions, templateForms} from './ui-templates.js?v=e2d5e0b9f9';
+import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf, go} from './ui-store.js?v=ee0f035310';
+import {groupSettings} from './bot-settings.js?v=ee0f035310';
+import {toast, closeSheet} from './ui-dialogs.js?v=ee0f035310';
+import {sendChat, streamGroupRun, rerun} from './ui-chat.js?v=ee0f035310';
+import {runWithTyping} from './run-follow.js?v=ee0f035310';
+import {whoosh, react} from './ui-fx.js?v=ee0f035310';
+import {shellActions} from './ui-shell.js?v=ee0f035310';
+import {conversationActions, conversationForms, conversationChanges} from './ui-conversation.js?v=ee0f035310';
+import {attachBusy, takeAttachments} from './ui-attach.js?v=ee0f035310';
+import {profileActions, profileForms, profileChanges, lookChanged, nameTyped, adoptFirstMessage} from './ui-profile.js?v=ee0f035310';
+import {settingsActions, settingsChanges, reloadAdminPage} from './ui-settings.js?v=ee0f035310';
+import {changePasswordSheet} from './ui-sheets.js?v=ee0f035310';
+import {adminActions, adminForms, adminChanges, modelSearchInput, modelSearchKey} from './ui-admin.js?v=ee0f035310';
+import {takeoverActions, takeoverForms} from './ui-takeover.js?v=ee0f035310';
+import {computerActions, computerForms} from './ui-computer-view.js?v=ee0f035310';
+import {catalogSearch} from './ui-connect.js?v=ee0f035310';
+import {templateActions, templateForms} from './ui-templates.js?v=ee0f035310';
 
 const adminCtx = {reload: reloadAdminPage};
 const chatId = () => chatKeyOf(store.route);

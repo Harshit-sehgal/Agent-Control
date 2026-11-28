@@ -26,22 +26,22 @@
  *   make itself the primary bot, save a rule without the owner's tap, or reach a route the owner could not.
  *
  * Pure and browser-safe: the server reads replies with it and the UI paints the card from it. */
-import {cleanText, validHttpUrl} from './core.js?v=e2d5e0b9f9';
-import {cleanEffort, CLI_MODELS, fallbackPicks} from './ai-presets.js?v=e2d5e0b9f9';
-import {everyMinutes, cleanAt, cleanDay, whenWords, scheduleRows, MIN_EVERY, MAX_EVERY} from './schedules.js?v=e2d5e0b9f9';
-import {controlFence} from './reply-blocks.js?v=e2d5e0b9f9';
-import {companyBots, primaryOf} from './company.js?v=e2d5e0b9f9';
-import {GRANT_LABELS, GRANT_CHOICES, ASK_ACTIONS, askText, pendingAsks, scopeOf, grantChoices, isAskAction} from './asks.js?v=e2d5e0b9f9';
-import {botSettings, validateBotSettings, groupSettings, validateGroupSettings, BOT_DEFAULTS, GROUP_DEFAULTS} from './bot-settings.js?v=e2d5e0b9f9';
-import {grantWhat, payAlwaysText} from './ui-asks.js?v=e2d5e0b9f9';
-import {COLOR_NAMES} from './ui-kit.js?v=e2d5e0b9f9';
-import {SHAPES} from './company.js?v=e2d5e0b9f9';
-import {limitsOf, BACKSTOP} from './limits.js?v=e2d5e0b9f9';
-import {APPS, appById} from './app-catalog.js?v=e2d5e0b9f9';
-import {PRESETS, presetOf} from './presets.js?v=e2d5e0b9f9';
-import {titleOf as templateTitle} from './templates.js?v=e2d5e0b9f9';
-import {briefingSchedule} from './briefing.js?v=e2d5e0b9f9';
-import {monthByBot, tokensOf, short as shortCount} from './usage.js?v=e2d5e0b9f9';
+import {cleanText, validHttpUrl} from './core.js?v=ee0f035310';
+import {cleanEffort, CLI_MODELS, fallbackPicks} from './ai-presets.js?v=ee0f035310';
+import {everyMinutes, cleanAt, cleanDay, whenWords, scheduleRows, MIN_EVERY, MAX_EVERY} from './schedules.js?v=ee0f035310';
+import {controlFence} from './reply-blocks.js?v=ee0f035310';
+import {companyBots, primaryOf} from './company.js?v=ee0f035310';
+import {GRANT_LABELS, GRANT_CHOICES, ASK_ACTIONS, askText, pendingAsks, scopeOf, grantChoices, isAskAction} from './asks.js?v=ee0f035310';
+import {botSettings, validateBotSettings, groupSettings, validateGroupSettings, BOT_DEFAULTS, GROUP_DEFAULTS} from './bot-settings.js?v=ee0f035310';
+import {grantWhat, payAlwaysText} from './ui-asks.js?v=ee0f035310';
+import {COLOR_NAMES} from './ui-kit.js?v=ee0f035310';
+import {SHAPES} from './company.js?v=ee0f035310';
+import {limitsOf, BACKSTOP} from './limits.js?v=ee0f035310';
+import {APPS, appById} from './app-catalog.js?v=ee0f035310';
+import {PRESETS, presetOf} from './presets.js?v=ee0f035310';
+import {titleOf as templateTitle} from './templates.js?v=ee0f035310';
+import {briefingSchedule} from './briefing.js?v=ee0f035310';
+import {monthByBot, tokensOf, short as shortCount} from './usage.js?v=ee0f035310';
 
 export const SETUP_ACTIONS = ['model', 'job', 'rename', 'settings', 'team', 'rule', 'schedule', 'remove', 'open', 'signin', 'pause', 'limits', 'basics', 'forget', 'disconnect', 'thread', 'reconnect', 'connect', 'memory', 'template', 'preset', 'briefing'];
 /** The bot settings a bot may propose. Not the primary role, the browser approval mode, or layout (pins, order). */
