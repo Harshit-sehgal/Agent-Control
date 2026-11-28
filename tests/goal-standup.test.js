@@ -100,3 +100,16 @@ test('a stand-up runs on its own key and posts one status line to the group chat
   await store.update(s => { s.goals[0].status = 'paused'; });
   assert.deepEqual(await runStandup(store, 'g1', {nowMs: NOW}), {line: '', wrote: false});
 });
+
+test('a stand-up key is recognised as one, and nothing else is', async () => {
+  const {goalOfStandup} = await import('../shared/chats.js');
+  const {standupFor} = await import('../src/standup.js');
+  assert.equal(goalOfStandup('goal:g1:standup'), 'g1');
+  assert.equal(standupFor('goal:g1:standup'), 'g1');
+  // A bot chat, a team chat and a malformed key are not stand-ups.
+  for (const key of ['atlas', 'team-home', 'goal:g1', 'goal::standup', 'goal:g1:standup:x', '', null, undefined]) {
+    assert.equal(goalOfStandup(key), null, String(key));
+  }
+  // An id with a character a goal id cannot have is refused, so a key cannot be used to reach another goal.
+  assert.equal(goalOfStandup('goal:../../etc:standup'), null);
+});

@@ -13,7 +13,7 @@ import {NOTES, isMarked} from '../shared/records-rules.js';
 import {notesOf, addRecord, goalRecords} from './records.js';
 import {itemsOf} from './outbox.js';
 import {usageOfGoal} from './usage.js';
-import {addChatMessages} from '../shared/chats.js';
+import {addChatMessages, goalOfStandup} from '../shared/chats.js';
 import * as blueprintsModule from '../shared/blueprints.js';
 import * as freeModule from '../shared/free-changes.js';
 import {logActivity} from '../shared/activity-log.js';
@@ -103,6 +103,10 @@ export async function undoFreeChangeFlow(store, goalId, id) {
   });
   return out;
 }
+
+/** The goal a chat key is a stand-up for, or null: the one place a caller asks instead of parsing `goal:<id>:standup`.
+ * `runStandup` refuses a key that is not a stand-up's, so a typo cannot write a goal's facts into a bot's chat. */
+export const standupFor = key => goalOfStandup(key);
 
 /** Run one goal's stand-up: its own facts into its own chat, and one status line into the group chat.
  * Returns `{line, wrote}`; a paused goal writes nothing. */

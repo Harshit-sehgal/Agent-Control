@@ -7,12 +7,12 @@
  *
  * Messages are display records only. Nothing here runs a bot or publishes.
  */
-import {cleanText} from './core.js?v=1ed48b3f8e';
-import {fail} from './errors.js?v=1ed48b3f8e';
-import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=1ed48b3f8e';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=1ed48b3f8e';
-import {orphanAsks} from './asks.js?v=1ed48b3f8e';
-import {attachmentRefs} from './attachments.js?v=1ed48b3f8e';
+import {cleanText} from './core.js?v=80404da484';
+import {fail} from './errors.js?v=80404da484';
+import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=80404da484';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=80404da484';
+import {orphanAsks} from './asks.js?v=80404da484';
+import {attachmentRefs} from './attachments.js?v=80404da484';
 
 export const MAX_CHAT_MESSAGES = 300;
 const MAX_TEXT = 8000;
@@ -25,7 +25,9 @@ const chatKeys = state => new Set([
   // A goal's stand-up has its own key, never the group chat, so it does not inherit the scouts' marks (spec §9.2).
   ...(state.goals || []).filter(g => g && typeof g.id === 'string').map(g => `goal:${g.id}:standup`),
 ]);
-/** The goal a stand-up key belongs to, or null. */
+/** The goal a stand-up key belongs to, or null. A stand-up has its own key rather than the group's, so anything that has to
+ * know whether a chat is a stand-up (a push route, a retention rule, the UI's title) asks here instead of parsing the string
+ * itself. */
 export const goalOfStandup = key => {
   const m = /^goal:([A-Za-z0-9_-]{1,64}):standup$/.exec(String(key ?? ''));
   return m ? m[1] : null;
