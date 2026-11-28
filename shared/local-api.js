@@ -509,6 +509,17 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
     return {service: publicProfile(found)};
   }
+  // Trusting a skill: the demo keeps the same `status` the server does, so an untrusted draft stays unrunnable here too.
+  if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills\/([A-Za-z0-9_-]+)\/trust$/)) && method === 'POST') {
+    const found = (state.services || []).find(x => x.service === m[1]);
+    if (!found) throw Object.assign(new Error('That service is not defined.'), {status: 404});
+    const skill = (found.skills || []).find(k => k.action === m[2]);
+    if (!skill) throw Object.assign(new Error('That skill is not waiting to be trusted.'), {status: 409});
+    if (Number.isInteger(body.version) && body.version !== skill.version) throw Object.assign(new Error('That skill is not waiting to be trusted.'), {status: 409});
+    skill.status = 'trusted';
+    save(state);
+    return {skill};
+  }
   if ((m = path.match(/^\/api\/goal-templates\/([A-Za-z0-9_-]+)\/fill$/)) && method === 'POST') {
     const template = BUILT_IN_GOAL_TEMPLATES.find(t => t.name === m[1]) || (state.goalTemplates || []).find(t => t.name === m[1]);
     if (!template) throw Object.assign(new Error('That template is not one this app has.'), {status: 404});

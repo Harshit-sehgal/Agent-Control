@@ -4,11 +4,11 @@
  * the bot as `directBotId`, a thread posts to its own group and Atlas answers.
  * The server orchestrator runs them when a model is configured and the offline
  * simulator does otherwise; the UI cannot tell which. Nothing here can publish. */
-import {pollRun, runWithTyping} from './run-follow.js?v=ee825a56ec';
-import {botSettings, groupSettings} from './bot-settings.js?v=ee825a56ec';
-import {store, api, sync, go, conversation, appendMessage, setTyping, teamKey, flushChats} from './ui-store.js?v=ee825a56ec';
-import {toast} from './ui-dialogs.js?v=ee825a56ec';
-import {isOfflineError, OFFLINE_TEXT} from './ui-model.js?v=ee825a56ec';
+import {pollRun, runWithTyping} from './run-follow.js?v=f3be13d348';
+import {botSettings, groupSettings} from './bot-settings.js?v=f3be13d348';
+import {store, api, sync, go, conversation, appendMessage, setTyping, teamKey, flushChats} from './ui-store.js?v=f3be13d348';
+import {toast} from './ui-dialogs.js?v=f3be13d348';
+import {isOfflineError, OFFLINE_TEXT} from './ui-model.js?v=f3be13d348';
 
 /** In-flight sends per conversation, so two overlapping sends keep the typing
  * indicator up until the last one finishes instead of the first clearing it. */

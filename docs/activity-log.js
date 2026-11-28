@@ -15,8 +15,8 @@
  * for a held send. Entries are only ever added: the cap and retention remove old
  * ones, and no route edits one. Pure and browser-safe, like the other shared modules.
  */
-import {fail} from './errors.js?v=ee825a56ec';
-import {cleanText} from './core.js?v=ee825a56ec';
+import {fail} from './errors.js?v=f3be13d348';
+import {cleanText} from './core.js?v=f3be13d348';
 
 export const ACTIVITY_KINDS = ['outside', 'perm', 'bots', 'goal'];
 export const ACTIVITY_FILTERS = [...ACTIVITY_KINDS, 'all'];
