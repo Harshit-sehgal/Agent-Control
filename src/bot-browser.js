@@ -236,7 +236,11 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
   if (ok && done?.status === 'done' && continueRun) {
     const peers = (store.read().browserRequests || []).filter(r => r.chatKey === done.chatKey && !r.runId);
     if (peers.some(r => r.id !== done.id && ['pending', 'dispatched'].includes(r.status))) return done;
-    const capturedAll = peers.filter(r => r.status === 'done').map(r => r.result?.page).filter(Boolean).join('\n\n---\n\n') || captured || text;
+    // These are the chat's *other* done pages. The request whose result has just arrived is excluded by id, so its page
+    // reaches the turn once, as `captured`: joining every done peer, this one included, handed page 1 twice (handoff
+    // §6.2 #36). It was only hidden before by `captured` carrying a title line the stored page does not.
+    const others = peers.filter(r => r.id !== done.id && r.status === 'done').map(r => r.result?.page).filter(Boolean);
+    const capturedAll = [...others, captured || text].filter(Boolean).join('\n\n---\n\n');
     const host = store.read().groups.find(g => g.id === done.groupId), own = host?.bots.some(b => b.id === done.botId);
     const follow = `${own ? '' : `@${done.botName} `}Here is the page you asked for. Continue the task with it.`;
     // The agent POST times out at 15s. A 1:1 model turn can take minutes, so

@@ -103,3 +103,32 @@ test('needs you counts a goal\'s drafts and its signed-out accounts, on top of t
   const {needsYou} = await import('../shared/ui-model.js');
   assert.equal(typeof needsYou, 'function');
 });
+
+test('the goal page renders its blueprint versions, the lane Pause control and the stand-up sentence', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  const {store} = await import('../shared/ui-store.js');
+  const {GOAL_CONTROLS} = await import('../shared/ui-goal.js');
+  const s = state();
+  s.goals[0].versions = [{version: 1, at: '2026-11-26T09:00:00.000Z', blueprint: {}}, {version: 2, at: '2026-11-27T09:00:00.000Z', blueprint: {}}];
+  s.goals[0].lanes = {mail: {account: 'sales@studio.test', channel: 'email', gap: {minMs: 300000, maxMs: 900000}, cap: 10, paused: true}};
+  store.state = s;
+  store.route = {goal: 'g1'};
+  const html = goalPage({goal: 'g1'});
+  // The versions are listed, newest first, each with a Restore.
+  assert.match(html, /Blueprint versions/);
+  assert.match(html, /data-version="2"/);
+  assert.match(html, /data-version="1"/);
+  assert.match(html, /data-action="blueprint-restore"/);
+  assert.ok(html.indexOf('data-version="2"') < html.indexOf('data-version="1"'), 'newest first');
+  // The lane is listed with its Pause control and its state.
+  assert.match(html, /data-lane="mail"/);
+  assert.match(html, /Paused/);
+  assert.equal(GOAL_CONTROLS.pauseLane, 'Pause lane');
+  assert.equal(GOAL_CONTROLS.resumeLane, 'Start lane again');
+  // A paused lane offers "Start lane again"; a running one offers "Pause lane".
+  assert.match(html, /Start lane again/);
+  assert.doesNotMatch(html, />Pause lane</);
+  // The spec's own sentence for the stand-up control, on the page.
+  assert.match(html, /You can move it or turn it off\./);
+  assert.equal(GOAL_CONTROLS.standup, 'You can move it or turn it off.');
+});

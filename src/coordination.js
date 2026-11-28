@@ -723,6 +723,10 @@ export async function resumeAfterAsks(store,runId,{executor,runtime,actor=null}=
     // A page of the round that is still out (sent to the computer, or done but not yet taken into the run) is waited
     // for: `resumeBrowserRun` takes it in and carries the run on, so starting now would drop it.
     if((s.browserRequests||[]).some(r=>r.runId===runId&&!handled.has(r.id))){live.status='awaiting_browser';return {dispatch:[]};}
+    // The turn this answer buys is a round like any other, so it counts toward `MAX_BROWSER_DEPTH`: a card declined over
+    // and over must not keep buying free rounds (handoff §6.2 #33). It does not count as a failure: a decline is the
+    // owner's answer, not a page that went wrong, which is why `resumeBrowserRun` leaves the streak alone for one too.
+    live.browserDepth=Math.min(MAX_BROWSER_DEPTH,(Number(live.browserDepth)||0)+1);
     live.status='queued';
     return {start:true};
   });

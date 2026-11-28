@@ -144,3 +144,24 @@ test('a workspace keeps at most 20 goals', async t => {
   assert.equal(refused.status, 409);
   assert.match(refused.body.error, /at most 20 goals/);
 });
+
+test('the Pause lane route is the owner\'s, and a paused lane is what `laneHold` reads', async t => {
+  const {store, send} = await rig(t);
+  await store.update(s => { s.goals[0].lanes = {mail: {account: 'sales@studio.test', channel: 'email', gap: {minMs: 300000, maxMs: 900000}, cap: 10}}; });
+  const {laneSettings, laneHold} = await import('../shared/outbox.js');
+  assert.equal(laneHold(laneSettings(store.read().goals[0], 'mail'), [], {now: Date.now()}), null, 'a running lane takes work');
+  // A member may not pause it.
+  assert.equal((await send('POST', '/api/goals/g1/lanes/mail/pause', {cookie: 'member', body: {paused: true}})).status, 403);
+  const paused = await send('POST', '/api/goals/g1/lanes/mail/pause', {body: {paused: true}});
+  assert.equal(paused.status, 200, paused.body?.error);
+  assert.equal(paused.body.lane.paused, true);
+  // The same function the sender and the timer read now holds the lane, with the one sentence.
+  const held = laneHold(laneSettings(store.read().goals[0], 'mail'), [], {now: Date.now()});
+  assert.equal(held, 'paused');
+  assert.ok(store.read().activity.some(e => /Lane paused: mail/.test(e.text)));
+  // And starting it again lets it go.
+  assert.equal((await send('POST', '/api/goals/g1/lanes/mail/pause', {body: {paused: false}})).body.lane.paused, false);
+  assert.equal(laneHold(laneSettings(store.read().goals[0], 'mail'), [], {now: Date.now()}), null);
+  // A lane the goal does not have is a 404.
+  assert.equal((await send('POST', '/api/goals/g1/lanes/nope/pause', {body: {paused: true}})).status, 404);
+});

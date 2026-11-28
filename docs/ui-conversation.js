@@ -7,34 +7,34 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=0772751b47';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=0772751b47';
-import {requestOfMessage} from './bot-browser.js?v=0772751b47';
-import {validHttpUrl} from './core.js?v=0772751b47';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=0772751b47';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=0772751b47';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=0772751b47';
-import {isPrimary} from './company.js?v=0772751b47';
-import {hasJob, modelChip} from './ui-profile-model.js?v=0772751b47';
-import {scheduleTaskBody} from './schedules.js?v=0772751b47';
-import {briefingTaskBody} from './briefing.js?v=0772751b47';
-import {feed, fileStrip} from './ui-feed.js?v=0772751b47';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=0772751b47';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=0772751b47';
-import {askCard} from './ui-asks.js?v=0772751b47';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=0772751b47';
-import {undoToast} from './ui-settings.js?v=0772751b47';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=0772751b47';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=0772751b47';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=0772751b47';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=0772751b47';
-import {toast, confirmSheet} from './ui-dialogs.js?v=0772751b47';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=0772751b47';
-import {cliChoice} from './ui-connect-model.js?v=0772751b47';
-import {connectAppNow} from './ui-connect.js?v=0772751b47';
-import {appById} from './app-catalog.js?v=0772751b47';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=0772751b47';
-import {usageWords} from './usage.js?v=0772751b47';
+import {OFFJOB_CHOICES} from './off-job.js?v=e2ba2002ff';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=e2ba2002ff';
+import {requestOfMessage} from './bot-browser.js?v=e2ba2002ff';
+import {validHttpUrl} from './core.js?v=e2ba2002ff';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=e2ba2002ff';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=e2ba2002ff';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=e2ba2002ff';
+import {isPrimary} from './company.js?v=e2ba2002ff';
+import {hasJob, modelChip} from './ui-profile-model.js?v=e2ba2002ff';
+import {scheduleTaskBody} from './schedules.js?v=e2ba2002ff';
+import {briefingTaskBody} from './briefing.js?v=e2ba2002ff';
+import {feed, fileStrip} from './ui-feed.js?v=e2ba2002ff';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=e2ba2002ff';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=e2ba2002ff';
+import {askCard} from './ui-asks.js?v=e2ba2002ff';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=e2ba2002ff';
+import {undoToast} from './ui-settings.js?v=e2ba2002ff';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=e2ba2002ff';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=e2ba2002ff';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=e2ba2002ff';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=e2ba2002ff';
+import {toast, confirmSheet} from './ui-dialogs.js?v=e2ba2002ff';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=e2ba2002ff';
+import {cliChoice} from './ui-connect-model.js?v=e2ba2002ff';
+import {connectAppNow} from './ui-connect.js?v=e2ba2002ff';
+import {appById} from './app-catalog.js?v=e2ba2002ff';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=e2ba2002ff';
+import {usageWords} from './usage.js?v=e2ba2002ff';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -568,6 +568,22 @@ export const conversationActions = {
   'ask-answer': b => answerAsk(b.dataset.id, b.dataset.choice),
   // A group chat's goal link opens the goal's own page.
   'open-goal': b => go({goal: b.dataset.id}),
+  // A goal page's lane control: Pause lane, or start it again (spec §8.3).
+  'lane-toggle': async b => {
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/lanes/${encodeURIComponent(b.dataset.id)}/pause`, {method: 'POST', body: {paused: b.dataset.verb === 'pause'}});
+    await sync();
+    changed();
+  },
+  // Restoring a kept blueprint version: it comes back as a blueprint, and the same owner-only Apply takes it.
+  'blueprint-restore': async b => {
+    const goalId = b.dataset.goal;
+    const found = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/restore/${encodeURIComponent(b.dataset.id)}`, {method: 'POST', body: {}});
+    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, {method: 'POST', body: {blueprint: found.blueprint}});
+    if (!check.ok) throw new Error(check.problems?.[0] || 'That version is not valid any more.');
+    await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, {method: 'POST', body: {blueprint: found.blueprint, hash: check.hash}});
+    await sync();
+    changed();
+  },
   // A blueprint card's Apply: the diff it showed, bound to its hash, through the owner-only route.
   'blueprint-apply': async b => {
     const line = (store.state?.chats?.[store.route?.thread ? `team-${store.route.thread}` : ''] || []).find(m => m.id === b.dataset.id) || null;

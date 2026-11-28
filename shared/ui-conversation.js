@@ -568,6 +568,22 @@ export const conversationActions = {
   'ask-answer': b => answerAsk(b.dataset.id, b.dataset.choice),
   // A group chat's goal link opens the goal's own page.
   'open-goal': b => go({goal: b.dataset.id}),
+  // A goal page's lane control: Pause lane, or start it again (spec §8.3).
+  'lane-toggle': async b => {
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/lanes/${encodeURIComponent(b.dataset.id)}/pause`, {method: 'POST', body: {paused: b.dataset.verb === 'pause'}});
+    await sync();
+    changed();
+  },
+  // Restoring a kept blueprint version: it comes back as a blueprint, and the same owner-only Apply takes it.
+  'blueprint-restore': async b => {
+    const goalId = b.dataset.goal;
+    const found = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/restore/${encodeURIComponent(b.dataset.id)}`, {method: 'POST', body: {}});
+    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, {method: 'POST', body: {blueprint: found.blueprint}});
+    if (!check.ok) throw new Error(check.problems?.[0] || 'That version is not valid any more.');
+    await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, {method: 'POST', body: {blueprint: found.blueprint, hash: check.hash}});
+    await sync();
+    changed();
+  },
   // A blueprint card's Apply: the diff it showed, bound to its hash, through the owner-only route.
   'blueprint-apply': async b => {
     const line = (store.state?.chats?.[store.route?.thread ? `team-${store.route.thread}` : ''] || []).find(m => m.id === b.dataset.id) || null;

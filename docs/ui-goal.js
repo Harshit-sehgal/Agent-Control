@@ -7,9 +7,9 @@
  * Every number here is code-computed. Nothing on this page is a model's arithmetic, and a marked record field says so
  * rather than showing its value as if the owner wrote it.
  */
-import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=0772751b47';
-import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=0772751b47';
-import {isMarked, markedFields, NOTES} from './records-rules.js?v=0772751b47';
+import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=e2ba2002ff';
+import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=e2ba2002ff';
+import {isMarked, markedFields, NOTES} from './records-rules.js?v=e2ba2002ff';
 
 const MIN = 60000, HOUR = 3600000, DAY = 86400000;
 
@@ -151,6 +151,35 @@ export function recordCollections(view) {
   return [...Object.keys(view?.records || {}).filter(k => k !== NOTES), ...(view?.records?.[NOTES] ? [NOTES] : [])];
 }
 
+/** The blueprint's kept versions, newest first, each restorable in one tap (spec §13.1, §10.2 step 6). */
+export function versionRows(view) {
+  const versions = Array.isArray(view?.goal?.versions) ? view.goal.versions : [];
+  return versions.slice(-50).reverse().map(v => ({
+    version: v.version,
+    at: v.at,
+    words: `Version ${v.version}`,
+    restore: true,
+  }));
+}
+
+/** A goal's lanes, each with the Pause control the spec names on the outbox line (spec §8.3). */
+export function laneRows(view) {
+  return Object.entries(view?.lanes || {}).map(([key, lane]) => ({
+    key,
+    account: lane.account || lane.channel || key,
+    paused: lane.paused === true,
+    words: lane.paused ? 'Paused' : 'Running',
+    action: lane.paused ? 'resume' : 'pause',
+  }));
+}
+
+/** The controls a goal's own page offers: the stand-up's on/off and where it lives, in the spec's words. */
+export const GOAL_CONTROLS = {
+  standup: 'You can move it or turn it off.',
+  pauseLane: 'Pause lane',
+  resumeLane: 'Start lane again',
+};
+
 /** The goal's status line: its own words, never a model's arithmetic. */
 export function goalStatusLine(view) {
   if (!view) return '';
@@ -162,4 +191,4 @@ export function goalStatusLine(view) {
 
 /* The blueprint change card lives in `shared/blueprints.js`, beside the sorting it reads, so the lead's block can build
  * one without this module and without a cycle. It is re-exported here for callers that already import the goal page. */
-export {blueprintCard} from './blueprints.js?v=0772751b47';
+export {blueprintCard} from './blueprints.js?v=e2ba2002ff';

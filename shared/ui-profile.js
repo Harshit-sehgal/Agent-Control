@@ -22,7 +22,7 @@ import {
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
 } from './ui-profile-model.js';
 import {WATCH_EVERY} from './watches.js';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords} from './ui-goal.js';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -592,8 +592,17 @@ export function goalPage(route) {
     <h3 class="gl-h3">Ceilings</h3><ul class="gl-list">${ceiling}</ul>
     <h3 class="gl-h3">Outbox</h3><ul class="gl-list">${outbox || '<li class="gl-row"><span class="gl-name">Nothing waiting.</span></li>'}</ul>
     <h3 class="gl-h3">Timers</h3><ul class="gl-list">${timers || '<li class="gl-row"><span class="gl-name">No timers.</span></li>'}</ul>
+    <h3 class="gl-h3">Blueprint versions</h3><ul class="gl-list">${versionRows(view).map(v => `<li class="gl-row" data-version="${esc(String(v.version))}">
+      <span class="gl-name">${esc(v.words)}</span><span class="gl-value">${esc(String(v.at || '').slice(0, 10))}</span>
+      <span class="gl-acts"><button class="mini" data-action="blueprint-restore" data-id="${esc(String(v.version))}" data-goal="${esc(goal.id)}">Restore</button></span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">No versions yet.</span></li>'}</ul>
+    <h3 class="gl-h3">Lanes</h3><ul class="gl-list">${laneRows(view).map(l => `<li class="gl-row" data-lane="${esc(l.key)}">
+      <span class="gl-name">${esc(l.account)}</span><span class="gl-value">${esc(l.words)}</span>
+      <span class="gl-acts"><button class="mini" data-action="lane-toggle" data-id="${esc(l.key)}" data-goal="${esc(goal.id)}" data-verb="${esc(l.action)}">${esc(l.action === 'pause' ? GOAL_CONTROLS.pauseLane : GOAL_CONTROLS.resumeLane)}</button></span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
     <h3 class="gl-h3">Records</h3>${recordBlock}
     <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
+    <p class="pr-note gl-standup">The stand-up runs daily under its own key. ${esc(GOAL_CONTROLS.standup)}</p>
   </div></section>`;
 }
 

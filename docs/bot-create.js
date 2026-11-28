@@ -18,10 +18,10 @@
  *
  * This module is pure. `src/bot-create.js` applies it inside the run.
  */
-import {cleanText} from './core.js?v=0772751b47';
-import {fail} from './errors.js?v=0772751b47';
-import {defaultContract} from './contracts.js?v=0772751b47';
-import {controlFence} from './reply-blocks.js?v=0772751b47';
+import {cleanText} from './core.js?v=e2ba2002ff';
+import {fail} from './errors.js?v=e2ba2002ff';
+import {defaultContract} from './contracts.js?v=e2ba2002ff';
+import {controlFence} from './reply-blocks.js?v=e2ba2002ff';
 
 export const BOT_CREATE_PERMISSION = 'bot.create';
 /** A lead can staff a job in one reply ("make five bots, one per site"); the runaway guard paces the rest. */

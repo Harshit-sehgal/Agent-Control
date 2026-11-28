@@ -600,3 +600,22 @@ test('the card outlives the bot that made it: a deleted bot\'s card still answer
   assert.equal(rg.request(two.first.id).status, 'dispatched', 'Scribe\'s page goes out again');
   assert.equal(rg.run(two.run.id).status, 'awaiting_browser');
 });
+
+test('#33: declining a card counts the round, so it does not buy a free one', async t => {
+  const rg = await rig(t);
+  const {run, first} = await rg.parked('scholar');
+  const [card] = rg.cards();
+  // The run parked with no round counted yet.
+  const before = rg.run(run.id);
+  assert.equal(Number(before.browserDepth) || 0, 0);
+  assert.equal(Number(before.failStreak) || 0, 0);
+  // Not now: the held page is denied and the run takes its declined turn. That turn is a round like any other, so the
+  // depth moves and the failure counts, and a card cannot be declined for ever to keep getting free rounds.
+  await answerAskFlow(rg.store, card.id, 'decline', {actor: 'owner@x.test', executor: rg.ai.executor});
+  await until(() => rg.run(run.id).status === 'completed', 'the run to finish');
+  const after = rg.run(run.id);
+  assert.ok(Number(after.browserDepth) >= 1, `the declined turn counts a round (was ${after.browserDepth})`);
+  // It is not a failure: a decline is the owner's answer, not a page that went wrong, so the streak is untouched rather
+  // than incremented — the same rule `resumeBrowserRun` follows for a declined page.
+  assert.equal(Number(after.failStreak) || 0, 0, 'a declined card is the owner\'s answer, not a failed page');
+});

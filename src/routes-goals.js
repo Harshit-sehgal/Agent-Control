@@ -355,6 +355,30 @@ export function goalRoutes(router) {
     return {ok: out.ok, status: out.status, item: itemOf(c.store, item.id), ...(out.reason ? {reason: out.reason} : {})};
   });
 
+  // Pause a lane, or let it go again (spec §8.3's controls). A paused lane is what `laneHold` reads: nothing goes out
+  // through it until the owner unpauses it, and a timer whose lane is paused says so instead of sending.
+  router.add('POST', '/api/goals/:goal/lanes/:lane/pause', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const laneKey = c.params.lane;
+    const paused = Boolean((await c.body())?.paused);
+    await c.store.update(s => {
+      const live = s.goals.find(g => g.id === goal.id);
+      live.lanes ??= {};
+      // A goal's lanes may be a map keyed by lane, or a list of lanes that name themselves: both are read the same way.
+      const lane = Array.isArray(live.lanes) ? live.lanes.find(l => (l.key || l.name) === laneKey) : live.lanes[laneKey];
+      if (!lane) return null;
+      lane.paused = paused;
+      logActivity(s, {kind: 'goal', text: `Lane ${paused ? 'paused' : 'resumed'}: ${laneKey} (${live.title})`});
+      return true;
+    });
+    // A lane that is not there is a 404 rather than a silent success: `laneSettings` fills in defaults for any key, so the
+    // lane's own record is what says it exists.
+    const after = c.store.read().goals.find(g => g.id === goal.id);
+    const exists = Array.isArray(after.lanes) ? after.lanes.some(l => (l.key || l.name) === laneKey) : Boolean(after.lanes?.[laneKey]);
+    if (!exists) fail('That lane is not one this goal has.', 404);
+    return {lane: {key: laneKey, ...laneSettings(after, laneKey)}};
+  });
+
   // Scheduling a lane: each approved item is chained from the lane's last slot, and a timer is stored for it.
   router.add('POST', '/api/goals/:goal/outbox/schedule', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);

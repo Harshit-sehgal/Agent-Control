@@ -137,12 +137,25 @@ function interruptRestoredRun(row) {
 
 /** A sign-in card points at a held request and the account's open-card entry, neither of which a restore brings
  * back, so a pending one would sit in Needs you with nothing behind it: it comes back declined. */
+/** A restored sign-in card comes back declined, and never pending: a restore never carries a sign-in. The `doc` is parsed
+ * defensively here as well as upstream, so a row reachable from any other path (a hand-edited file, an older export with no
+ * `jsonShape` check) cannot throw inside the restore: a `doc` that is not a readable object is replaced by one this function
+ * can write. */
+export const declineRestoredSigninForTest = declineRestoredSignin;
+
 function declineRestoredSignin(row, at) {
   if (!row || typeof row !== 'object' || row.action !== 'signin' || row.status !== 'pending') return row;
   const next = {...row, status: 'declined', scope: null, answered_at: at};
+  let doc = null;
   if (typeof row.doc === 'string' && row.doc) {
-    const {expiresAt, ...doc} = JSON.parse(row.doc);
-    next.doc = JSON.stringify({...doc, status: 'declined', scope: null, answeredAt: at});
+    try { const parsed = JSON.parse(row.doc); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) doc = parsed; } catch { /* a doc nobody can read is replaced below */ }
+  }
+  if (doc) {
+    const {expiresAt, ...rest} = doc;
+    next.doc = JSON.stringify({...rest, status: 'declined', scope: null, answeredAt: at});
+  } else {
+    // The smallest card this function can write: the sign-in, declined. Nothing else is invented.
+    next.doc = JSON.stringify({action: 'signin', status: 'declined', scope: null, answeredAt: at});
   }
   return next;
 }

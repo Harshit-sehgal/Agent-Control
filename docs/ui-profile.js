@@ -5,24 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=0772751b47';
-import {botStatus, botIsManager} from './ui-company.js?v=0772751b47';
-import {primaryOf} from './company.js?v=0772751b47';
-import {resetModelSearch} from './ui-admin.js?v=0772751b47';
-import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=0772751b47';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=0772751b47';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=0772751b47';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=0772751b47';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=0772751b47';
-import {toast, confirmSheet, openSheet, closeSheet} from './ui-dialogs.js?v=0772751b47';
-import {sendChat} from './ui-chat.js?v=0772751b47';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=0772751b47';
+import {SHAPES, COLORS, face} from './ui-face.js?v=e2ba2002ff';
+import {botStatus, botIsManager} from './ui-company.js?v=e2ba2002ff';
+import {primaryOf} from './company.js?v=e2ba2002ff';
+import {resetModelSearch} from './ui-admin.js?v=e2ba2002ff';
+import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=e2ba2002ff';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=e2ba2002ff';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=e2ba2002ff';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=e2ba2002ff';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=e2ba2002ff';
+import {toast, confirmSheet, openSheet, closeSheet} from './ui-dialogs.js?v=e2ba2002ff';
+import {sendChat} from './ui-chat.js?v=e2ba2002ff';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=e2ba2002ff';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
-} from './ui-profile-model.js?v=0772751b47';
-import {WATCH_EVERY} from './watches.js?v=0772751b47';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords} from './ui-goal.js?v=0772751b47';
+} from './ui-profile-model.js?v=e2ba2002ff';
+import {WATCH_EVERY} from './watches.js?v=e2ba2002ff';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=e2ba2002ff';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -592,8 +592,17 @@ export function goalPage(route) {
     <h3 class="gl-h3">Ceilings</h3><ul class="gl-list">${ceiling}</ul>
     <h3 class="gl-h3">Outbox</h3><ul class="gl-list">${outbox || '<li class="gl-row"><span class="gl-name">Nothing waiting.</span></li>'}</ul>
     <h3 class="gl-h3">Timers</h3><ul class="gl-list">${timers || '<li class="gl-row"><span class="gl-name">No timers.</span></li>'}</ul>
+    <h3 class="gl-h3">Blueprint versions</h3><ul class="gl-list">${versionRows(view).map(v => `<li class="gl-row" data-version="${esc(String(v.version))}">
+      <span class="gl-name">${esc(v.words)}</span><span class="gl-value">${esc(String(v.at || '').slice(0, 10))}</span>
+      <span class="gl-acts"><button class="mini" data-action="blueprint-restore" data-id="${esc(String(v.version))}" data-goal="${esc(goal.id)}">Restore</button></span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">No versions yet.</span></li>'}</ul>
+    <h3 class="gl-h3">Lanes</h3><ul class="gl-list">${laneRows(view).map(l => `<li class="gl-row" data-lane="${esc(l.key)}">
+      <span class="gl-name">${esc(l.account)}</span><span class="gl-value">${esc(l.words)}</span>
+      <span class="gl-acts"><button class="mini" data-action="lane-toggle" data-id="${esc(l.key)}" data-goal="${esc(goal.id)}" data-verb="${esc(l.action)}">${esc(l.action === 'pause' ? GOAL_CONTROLS.pauseLane : GOAL_CONTROLS.resumeLane)}</button></span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
     <h3 class="gl-h3">Records</h3>${recordBlock}
     <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
+    <p class="pr-note gl-standup">The stand-up runs daily under its own key. ${esc(GOAL_CONTROLS.standup)}</p>
   </div></section>`;
 }
 
