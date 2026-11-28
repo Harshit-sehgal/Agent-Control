@@ -10,6 +10,7 @@
  * grant) but resumes nothing.
  */
 import {startSweep} from './interval.js';
+import * as agent from './agent.js';
 import {parseQuietHours, inQuietHours} from '../shared/quiet-hours.js';
 import {answerAsk, expireAsks, isSigninAsk, openSigninAsk, orphanedRuns} from '../shared/asks.js';
 import {denyBrowserRequest} from '../shared/bot-browser.js';
@@ -81,6 +82,9 @@ export async function answerSigninFlow(store, askId, {signedIn = false, actor = 
     if (found.status !== 'pending') fail('This ask was already answered.', 409);
     return releaseSignin(s, askId, {signedIn});
   });
+  // Not now: stamp the account signed-out so the device's next beat (which may still report the older finding)
+  // is not read as a fresh fall and does not echo the card the owner just answered.
+  if (!signedIn) agent.markAccountSignedOut(store, out.ask.accountId);
   const resumed = await carryOn(store, out, {actor, runtime, executor});
   return {ask: store.read().asks.find(a => a.id === askId), resumed};
 }

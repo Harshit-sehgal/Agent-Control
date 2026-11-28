@@ -5,19 +5,19 @@
  *
  * The look is Settings and Connectors: a titled card (`.st-g`, `.cd`), rows with a switch or a small
  * button on the right, a segmented pill for a choice of few, and one primary action per card. */
-import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=467f51b282';
-import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=467f51b282';
-import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=467f51b282';
-import {templateRows} from './ui-goal.js?v=467f51b282';
-import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=467f51b282';
-import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=467f51b282';
-import {pushStatus, enablePush, disablePush} from './ui-push.js?v=467f51b282';
-import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=467f51b282';
-import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=467f51b282';
-import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=467f51b282';
-import {updateNeeded} from './device-features.js?v=467f51b282';
-import {accountRows, accountComputers} from './ui-profile-model.js?v=467f51b282';
-import {parsePrices, pricesText} from './usage.js?v=467f51b282';
+import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=acd5b22d1f';
+import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=acd5b22d1f';
+import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=acd5b22d1f';
+import {templateRows} from './ui-goal.js?v=acd5b22d1f';
+import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=acd5b22d1f';
+import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=acd5b22d1f';
+import {pushStatus, enablePush, disablePush} from './ui-push.js?v=acd5b22d1f';
+import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=acd5b22d1f';
+import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=acd5b22d1f';
+import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=acd5b22d1f';
+import {updateNeeded} from './device-features.js?v=acd5b22d1f';
+import {accountRows, accountComputers} from './ui-profile-model.js?v=acd5b22d1f';
+import {parsePrices, pricesText} from './usage.js?v=acd5b22d1f';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
 export const ADMIN_PAGES = {notifications: true, workspaces: true, team: true, agents: true, data: true, connectors: true, ai: true};
@@ -199,7 +199,8 @@ const pairedChoices = (agents, current = '') => accountComputers(agents)
 function accountsGroups(accounts, agents) {
   if (!accounts) return '';
   const cards = accountRows(accounts, agents).map(r => entry('key', esc(r.name),
-    `${esc(r.site)} · ${r.computer ? esc(r.computer) : 'No computer'}${r.note ? `<br>${esc(r.note)}` : ''}`, tag(r.word, r.tone),
+    // The note already says what is wrong with the computer when there is none, so it does not repeat as "No computer" too.
+    `${esc(r.site)}${r.computer ? ` · ${esc(r.computer)}` : ''}${r.note ? `<br>${esc(r.note)}` : ''}`, tag(r.word, r.tone),
     acts(btn('Rename', 'account-rename', {id: r.id, small: true, data: {name: r.name}}) + btn('Move', 'account-move', {id: r.id, small: true}) + btn('Delete', 'account-delete', {kind: 'danger', id: r.id, small: true, data: {name: r.name}})))).join('');
   const choices = pairedChoices(agents);
   const form = choices

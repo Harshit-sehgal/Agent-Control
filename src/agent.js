@@ -504,6 +504,22 @@ export function recordAccountReports(store, agentId, reported) {
   store.kvSet(`agent_accounts:${agentId}`, JSON.stringify(next));
   return fell;
 }
+/** The owner chose Not now on a sign-in card: stamp the account's own report signed-out, because the wall the card
+ * was made about is now a fact the server knows. Without it a beat still carrying the older `signed-in` finding reads,
+ * a moment later, as a fresh fall — and the keeper posts a second card, with a second push, seconds after the owner
+ * answered the first. A real finding later replaces the stamp: a beat or a keeper that sees the account signed in
+ * writes that, and a fall after it makes its card as always. Does nothing when this computer never reported the
+ * account (no entry to stamp, and an unreported account is no fall anyway). */
+export function markAccountSignedOut(store, accountId) {
+  const account = (peek(store).browserAccounts || []).find(a => a.id === accountId);
+  if (!account?.deviceId || typeof store.kvSet !== 'function') return;
+  const list = readAccountReports(store, account.deviceId);
+  if (!list.some(r => r.id === accountId && r.state !== 'signed-out')) return;
+  store.kvSet(`agent_accounts:${account.deviceId}`, JSON.stringify(
+    list.map(r => r.id === accountId ? {...r, state: 'signed-out', checkedAt: now()} : r),
+  ));
+}
+
 export function readAccountReports(store, agentId) {
   try {
     const raw = typeof store.kvGet === 'function' ? store.kvGet(`agent_accounts:${agentId}`) : null;

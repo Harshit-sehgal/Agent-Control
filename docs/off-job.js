@@ -8,8 +8,8 @@
  *
  * Pure and browser-safe. The block grammar is the shared one in `reply-blocks.js`.
  */
-import {cleanText} from './core.js?v=467f51b282';
-import {controlFence} from './reply-blocks.js?v=467f51b282';
+import {cleanText} from './core.js?v=acd5b22d1f';
+import {controlFence} from './reply-blocks.js?v=acd5b22d1f';
 
 /** The buttons under an out-of-job reply, in order. "Do it anyway" sends the same
  * request again with `anyway`, "Ask Atlas" starts a thread with it, and "Make a

@@ -18,6 +18,7 @@ import {browserAccountRoutes} from '../src/routes-browser-accounts.js';
 import {exportBackup, importBackup} from '../src/backup.js';
 import {DEVICE_FEATURES} from '../shared/device-features.js';
 import {askLineId} from '../src/ask-cards.js';
+import {createSigninAsk} from '../shared/asks.js';
 
 const A = '0b6f1c2e-4d5a-4b8c-9e1f-2a3b4c5d6e7f', B = '1c7a2d3f-5e6b-4c9d-8f2a-3b4c5d6e7f80';
 const acct = (id, deviceId, name = `Account ${id.slice(0, 4)}`) => ({id, name, site: 'crm.example.com', deviceId, storage: 'cookies'});
@@ -416,6 +417,27 @@ async function withBot(t, extra = {}) {
   return {...h, sent};
 }
 const report = state => ({accounts: [{id: A, state}]});
+
+test('a Not now stamps the account signed out, so the next beat is not a fresh fall', async t => {
+  const {store, beat, sent, deviceId} = await withBot(t);
+  const {answerSigninFlow} = await import('../src/ask-runs.js');
+  await beat(report('signed-in'));
+  // The wall held a page: the card was made in the run's path, not by the keeper, so the report still says signed-in.
+  const card = await store.update(s => createSigninAsk(s, {botId: 'web', runId: null, chatKey: 'web', account: s.browserAccounts[0], now: new Date().toISOString()}));
+  await answerSigninFlow(store, card.id, {signedIn: false});
+  assert.deepEqual(agent.readAccountReports(store, deviceId).map(r => r.state), ['signed-out'], 'Not now stamps the finding the card was about');
+  // The beat that first carries the sign-out up is not a fresh fall: no second card, no second push.
+  await beat(report('signed-out'));
+  await tick();
+  assert.equal(signinCards(store).length, 1, 'the answered card is the only one');
+  assert.equal(signinCards(store)[0].status, 'declined');
+  assert.equal(sent.length, 0, 'and nothing is pushed for the echo');
+  // A real sign-in, then a genuine sign-out, still makes its card: the stamp does not silence the account.
+  await beat(report('signed-in'));
+  await beat(report('signed-out'));
+  await tick();
+  assert.equal(signinCards(store).filter(c => c.status === 'pending').length, 1, 'the next real fall is said');
+});
 
 test('an account that goes from signed in to signed out on a beat posts one card and one quiet push', async t => {
   const {store, beat, sent} = await withBot(t);

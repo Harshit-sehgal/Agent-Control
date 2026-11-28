@@ -199,7 +199,8 @@ const pairedChoices = (agents, current = '') => accountComputers(agents)
 function accountsGroups(accounts, agents) {
   if (!accounts) return '';
   const cards = accountRows(accounts, agents).map(r => entry('key', esc(r.name),
-    `${esc(r.site)} · ${r.computer ? esc(r.computer) : 'No computer'}${r.note ? `<br>${esc(r.note)}` : ''}`, tag(r.word, r.tone),
+    // The note already says what is wrong with the computer when there is none, so it does not repeat as "No computer" too.
+    `${esc(r.site)}${r.computer ? ` · ${esc(r.computer)}` : ''}${r.note ? `<br>${esc(r.note)}` : ''}`, tag(r.word, r.tone),
     acts(btn('Rename', 'account-rename', {id: r.id, small: true, data: {name: r.name}}) + btn('Move', 'account-move', {id: r.id, small: true}) + btn('Delete', 'account-delete', {kind: 'danger', id: r.id, small: true, data: {name: r.name}})))).join('');
   const choices = pairedChoices(agents);
   const form = choices
