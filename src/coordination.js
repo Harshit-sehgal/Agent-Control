@@ -41,6 +41,7 @@ import {STOPPABLE_STATUSES} from '../shared/run-state.js';
 import {botSettings,groupSettings,threadContext,MAX_STEPS_LIMIT} from '../shared/bot-settings.js';
 import {stepsCap,limitsOf,FAIL_STREAK,runBudget} from '../shared/limits.js';
 import {addChatMessages} from '../shared/chats.js';
+import {notesToKeep, stripNoteBlocks} from '../shared/notebook.js';
 import {assertContractOutput} from '../shared/contracts.js';
 import {recordBrowserRequests,stripBrowserBlocks,isSearchPage,parseBrowserRequests,MAX_BROWSER_DEPTH,OPEN_REQUEST_STATUSES} from '../shared/bot-browser.js';
 import {orphanAsks,openSigninAsk,signinDeclined} from '../shared/asks.js';
@@ -428,7 +429,7 @@ async function runGroupInner(store,id,executor){
       // neither keeps the fences the model happened to wrap around them.
       const gated=typeof validated==='string'?validated:JSON.stringify(validated);
       previous={botId:bot.id,output:gated.slice(0,3600)};
-      let toBotId=null,auto=[],holdBrowser=false,newAsks=[],stuckStop=null,signins=[];
+      let toBotId=null,auto=[],holdBrowser=false,newAsks=[],stuckStop=null,signins=[];const notebook=[];
       await store.update(s=>{coordinationState(s);const live=s.groupRuns.find(x=>x.id===id);if(!live||live.status!=='running')throw new Error('Run no longer active');
         const host=s.groups.find(x=>x.id===live.groupId);
         // A bot on a fallback model searched this chat's older lines and a hit came from outside text: the run counts as
@@ -441,6 +442,12 @@ async function runGroupInner(store,id,executor){
         // Connector blocks in the same reply: a page goes first, one kind at a time.
         const conn=off?{text:'',calls:[],lines:[],asks:[]}:recordConnectorCalls(s,{bot,run:live,chatKey:live.chatKey||`team-${live.groupId}`,output:body,unattended:Boolean(live.unattended),declined:live.declinedAsks||[],blockedByPage:browsed.records.length>0,makeId:randomUUID,now:stamp()});
         newAsks=[...browsed.asks,...conn.asks];
+        // The reply's `note` blocks, for the goal's notebook (spec §9.1). Kept after this update writes, because
+        // `addNote` writes a row of its own; whether the line is outside text is decided here, from what the run has read.
+        if(!off&&!declinedTurn&&live.goalId){
+          const lines=notesToKeep(body);
+          if(lines.length)notebook.push({goalId:live.goalId,lines,fromOutside:Boolean(live.outsideRead||live.outsideMemory||live.readOldChat||browsed.records.length||conn.calls.length)});
+        }
         // A lead's `blueprint` block becomes the change card in the goal's group chat, and the document never reaches the
         // chat text (spec §10.2 step 2). Only a goal's group carries one.
         const goalHere=(s.goals||[]).find(g=>g.groupId===live.groupId&&g.status!=='archived')||null;
@@ -454,7 +461,10 @@ async function runGroupInner(store,id,executor){
         // reply; with nothing to browse, the approved value is the output.
         // A reply that held a browser block (opened, refused or a repeat) is shown without it: a block is never chat text.
         const browsedAny=browsed.records.length||browsed.lines.length;
-        previous.output=((browsedAny?browsed.text:gated).trim()?(browsedAny?browsed.text:gated):stripBrowserBlocks(conn.text)).slice(0,3600);
+        // A `note` block is a control fence like the rest: it is parsed into the notebook above, and it never reaches the
+        // chat text or the next bot's prompt (spec §9.1).
+        const noteStripped=stripNoteBlocks((browsedAny?browsed.text:gated).trim()?(browsedAny?browsed.text:gated):stripBrowserBlocks(conn.text));
+        previous.output=noteStripped.slice(0,3600);
         // A page the owner is already fine with goes out at once. When any page in the reply needs an
         // answer the whole reply waits for it, so the pages come back together.
         if(!browsed.asks.length)auto=browsed.records;
@@ -565,6 +575,13 @@ async function runGroupInner(store,id,executor){
         }
       });
       if(stuckStop)throw Object.assign(new Error(stuckStop),{stopped:true});
+      // The notebook lines this reply asked to keep. A marked line keeps its mark, so it can approve nothing later; a
+      // failure is logged and never turns a finished step into a failed run.
+      for(const entry of notebook){
+        try{
+          for(const line of entry.lines){const {addNote}=await import('./records.js');addNote(store,entry.goalId,line,{fromOutside:entry.fromOutside});}
+        }catch(error){console.error('Notebook:',error.message);}
+      }
       if(newAsks.length)notifyAsks(store,newAsks,bot.name);
       if(signins.length)Promise.resolve().then(()=>store.notify?.({...signinNotice({botName:bot.name,sites:signins}),meta:{runId:id}})).catch(error=>console.error('Sign-in notification:',error.message));
       if(auto.length)await autoDispatch(store,auto);

@@ -6,6 +6,7 @@ import {SETUP_TOOL_HINT} from './setup.js';
 import {botSettings,groupSettings,pipelineOf,MAX_STEPS_LIMIT} from './bot-settings.js';
 import {BROWSER_TOOL_HINT,MAX_PAGE_CHARS} from './bot-browser.js';
 import {CONNECTOR_TOOL_HINT} from './connectors.js';
+import {NOTE_RULE} from './notebook.js';
 import {SUBAGENT_PERMISSION,SUBAGENT_TOOL_HINT} from './subagents.js';
 import {BOT_ASK_TOOL_HINT,companyList} from './bot-link.js';
 import {limitText} from './ask-limits.js';
@@ -366,6 +367,9 @@ export function createEnvelope({run,bot,previous=null,thread=[],team=[],company=
     // A goal's capability card: what only the owner changes (its accounts, lanes, metrics and playbooks). It is a stable
     // key, so it sits before the cache breakpoint and carries nothing that changes on its own (spec §4.3).
     ...(goal?{goal:capabilityCard(goal)}:{}),
+    // A goal's notebook: any team role may append one line (spec §9.1). Offered only to a run that has a goal, because a
+    // plain team has no notebook to write to.
+    ...(goal?{note:NOTE_RULE}:{}),
   };
   // What this model and this conversation remember. It is notes, not a second
   // system prompt: the restrictions below say so, and the objective wins.
