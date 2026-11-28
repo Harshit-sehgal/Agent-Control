@@ -61,3 +61,19 @@ test('the goal page shows all six sections and each ceiling row', async () => {
   // A goal that is gone says so rather than rendering an empty page.
   assert.match(goalPage({goal: 'nope'}), /no longer here/);
 });
+
+test('a proposed change the owner declined leaves the log, like an answered ask', async () => {
+  const {feed} = await import('../shared/ui-feed.js');
+  const goal = {id: 'g1', groupId: 'home', title: 'Leads', status: 'active', blueprint: {goal: {}, roles: [], playbooks: [], lanes: [], collections: []}};
+  const line = {id: 'm9', role: 'system', kind: 'blueprint', at: NOW, text: 'Lead proposed 1 change to the team.', card: {kind: 'blueprint-diff', goalId: 'g1', title: '1 change to the team', items: []}};
+  const s = {groups: [{id: 'home', name: 'Home', bots: []}], goals: [goal], chats: {'team-home': [line]}, groupRuns: []};
+  const items = (s.chats['team-home'] || []).map(m => ({kind: 'message', message: m}));
+  // While it waits, the card is shown.
+  assert.equal(feed({items, state: s, key: 'team-home', now: NOW}).some(e => e.kind === 'blueprint'), true);
+  // Declining it on this device takes it out — and only that id, so another proposal still shows.
+  const declined = new Set(['m9']);
+  assert.equal(feed({items, state: s, key: 'team-home', now: NOW, declined}).some(e => e.kind === 'blueprint'), false);
+  const other = {id: 'm10', role: 'system', kind: 'blueprint', at: NOW, text: 'Another change.', card: {kind: 'blueprint-diff', goalId: 'g1'}};
+  const two = [...items, {kind: 'message', message: other}];
+  assert.equal(feed({items: two, state: s, key: 'team-home', now: NOW, declined}).filter(e => e.kind === 'blueprint').length, 1);
+});
