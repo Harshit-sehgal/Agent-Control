@@ -489,14 +489,23 @@ test('a first report of signed out, a new account or one after a restore, posts 
   await tick();
   assert.deepEqual(signinCards(store), [], 'the first report is signed out, so there is no change to tell');
   assert.equal(sent.length, 0);
-  // A restore drops every report, so the account's next report is a first one again.
+  // A restore drops every report, so the account's next report is a first one again. This is a real restore of a real
+  // export, not a hand-cleared key: the drop has to come from `importBackup` itself (handoff §6.2 #40).
   await beat(report('signed-in'));
-  store.kvSet(`agent_accounts:${deviceId}`, JSON.stringify([]));
-  await store.update(s => { s.asks = []; });
-  await beat(report('signed-out'));
-  await tick();
-  assert.deepEqual(signinCards(store), []);
-  assert.equal(sent.length, 0);
+  assert.equal(agent.readAccountReports(store, deviceId).length, 1, 'the account has a report before the restore');
+  const document = JSON.parse(JSON.stringify(exportBackup(store)));
+  store.transaction(() => {
+    for (const table of ['users', 'agents', 'group_runs', 'group_messages', 'agent_tasks']) store.run(`DELETE FROM ${table}`);
+  });
+  importBackup(store, document, {force: true});
+  assert.deepEqual(agent.readAccountReports(store, deviceId), [], 'the restore dropped every account report');
+  // With no report, the next signed-out finding is a first one, not a fall — which is what decides whether the keeper
+  // posts a card. Checked at the seam that makes the decision, with the account adopted back onto the restored device.
+  await store.update(s => { s.browserAccounts = [acct(A, deviceId, 'Sales CRM')]; });
+  assert.deepEqual(agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-out'}]), [], 'a first finding after a restore is not a fall');
+  // And a fall from a real signed-in finding still is, so the rule did not just stop telling anyone.
+  agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-in'}]);
+  assert.deepEqual(agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-out'}]), [A], 'a real fall is still told');
 });
 
 test('a restored jar found lost after a restart posts the card: unknown, then signed out', async t => {

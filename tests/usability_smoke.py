@@ -1356,8 +1356,15 @@ VIA_FETCH = """(() => {
             return data;
         });
     };
+    // One stable wrapper for the whole run: the live paths go to fetch (which page.route answers), everything
+    // else to the transport the app installs. The wrapper keeps the transport's own members — `forget` is called
+    // on sign-out — and a call before the transport installed itself fails with the path, not as a bare TypeError.
+    const wrapper = (path, method, body) => String(path).startsWith('/api/browser-live')
+        ? viaFetch(path, method, body)
+        : (real ? real(path, method, body) : Promise.reject(new Error('the app has not installed window.AGENT_API yet: ' + path)));
+    wrapper.forget = () => real && real.forget && real.forget();
     Object.defineProperty(window, 'AGENT_API', {configurable: true,
-        get: () => (path, method, body) => String(path).startsWith('/api/browser-live') ? viaFetch(path, method, body) : real(path, method, body),
+        get: () => wrapper,
         set: v => { real = v; }});
 })()"""
 
@@ -1640,10 +1647,9 @@ async def signin_take_control_opens_the_computer_view_and_hand_back_says_it_carr
         const me = {email: 'owner@localhost', role: 'owner'};
         store.state.me = {...(store.state.me || {}), ...me};
         const real = Object.getOwnPropertyDescriptor(window, 'AGENT_API');
-        Object.defineProperty(window, 'AGENT_API', {configurable: true, set: real.set, get: () => {
-            const f = real.get();
-            return (path, method, body) => Promise.resolve(f(path, method, body)).then(r => String(path).startsWith('/api/state') && r ? {...r, me} : r);
-        }});
+        const withMe = (path, method, body) => Promise.resolve(real.get()(path, method, body)).then(r => String(path).startsWith('/api/state') && r ? {...r, me} : r);
+        withMe.forget = () => real.get().forget && real.get().forget();
+        Object.defineProperty(window, 'AGENT_API', {configurable: true, set: real.set, get: () => withMe});
         document.querySelector('meta[name="agent-backend"]').setAttribute('content', 'server');
         document.querySelector('#cv-log .cv-card[data-ask="s1"] [data-action="signin-take-control"]').click();
     }""")
@@ -1671,7 +1677,10 @@ async def signin_hand_back_without_a_sign_in_keeps_the_old_toast(page, base):
     await page.locator('#main [data-action="computer-takeover"]').click()
     await expect(page.locator('#toast')).to_contain_text('You are in control')
     await page.locator('#main [data-action="computer-handback"]').click()
-    await expect(page.locator('#toast')).to_contain_text('Writer has the browser back')
+    # `to_contain_text` cannot prove nothing extra was said, so the toast is checked for its whole sentence: a hand back
+    # that answered no card says only that the bot has the browser back, and never "carries on" (handoff #34).
+    await expect(page.locator('#toast')).to_have_text('Writer has the browser back')
+    assert 'carries on' not in await page.locator('#toast').inner_text()
 
 
 async def signin_not_now_collapses_the_card(page, base):
