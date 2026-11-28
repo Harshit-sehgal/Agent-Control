@@ -5,17 +5,17 @@
  *
  * The look is Settings and Connectors: a titled card (`.st-g`, `.cd`), rows with a switch or a small
  * button on the right, a segmented pill for a choice of few, and one primary action per card. */
-import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=e2ba2002ff';
-import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=e2ba2002ff';
-import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=e2ba2002ff';
-import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=e2ba2002ff';
-import {pushStatus, enablePush, disablePush} from './ui-push.js?v=e2ba2002ff';
-import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=e2ba2002ff';
-import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=e2ba2002ff';
-import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=e2ba2002ff';
-import {updateNeeded} from './device-features.js?v=e2ba2002ff';
-import {accountRows} from './ui-profile-model.js?v=e2ba2002ff';
-import {parsePrices, pricesText} from './usage.js?v=e2ba2002ff';
+import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=51d9845976';
+import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=51d9845976';
+import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=51d9845976';
+import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=51d9845976';
+import {pushStatus, enablePush, disablePush} from './ui-push.js?v=51d9845976';
+import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=51d9845976';
+import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=51d9845976';
+import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=51d9845976';
+import {updateNeeded} from './device-features.js?v=51d9845976';
+import {accountRows, accountComputers} from './ui-profile-model.js?v=51d9845976';
+import {parsePrices, pricesText} from './usage.js?v=51d9845976';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
 export const ADMIN_PAGES = {notifications: true, workspaces: true, team: true, agents: true, data: true, connectors: true, ai: true};
@@ -187,8 +187,9 @@ function pairForm(actions) {
   return `<form id="pairing-form">${group('Pair a computer', `<div class="ad-pad">${field('Name', textInput('label', {placeholder: 'Laptop', maxlength: 120}))}</div><div class="ad-lbl">It may</div>${perms}<div class="ad-foot">${btn('Create pairing code', null, {kind: 'primary', type: 'submit'})}</div>`)}</form>`;
 }
 
-/** The computers an account can live on: paired and not revoked. */
-const pairedChoices = (agents, current = '') => (agents || []).filter(a => a.status !== 'revoked')
+/** The computers an account can live on: paired, not revoked, and running an app with the browser-accounts feature. An
+ * older app would refuse the account, so offering that computer would be a dead end (handoff §6.2 #25). */
+const pairedChoices = (agents, current = '') => accountComputers(agents)
   .map(a => `<option value="${esc(a.id)}"${a.id === current ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
 
 /** Browser accounts, the owner's alone: each account's sign-in on its computer, and a form to add one. `accounts` is

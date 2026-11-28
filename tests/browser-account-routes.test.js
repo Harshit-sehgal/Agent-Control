@@ -125,3 +125,40 @@ test('accounts survive a restart, and the schema is current', async t => {
   assert.deepEqual(reopened.read().browserAccounts, [acct]);
   assert.deepEqual(JSON.parse(reopened.kvGet('browser_accounts')), [acct]);
 });
+
+test('#19: the owner-only routes answer 404, the limit and a duplicate by name', async t => {
+  const {owner, member, pcId} = await rig(t);
+  // A computer id of the wrong shape is the shape check's 400; a well-formed one that is not paired is the 404.
+  assert.equal((await owner('POST', '/api/browser-accounts', {name: 'CRM', site: 'crm.example.com', deviceId: 'nope'})).status, 400);
+  // An unpaired computer is refused with the sentence that says what to do. Its status is 400 by the route's own contract.
+  const unpaired = await owner('POST', '/api/browser-accounts', {name: 'CRM', site: 'crm.example.com', deviceId: '11111111-1111-4111-8111-111111111111'});
+  assert.equal(unpaired.status, 400);
+  assert.match(unpaired.body.error, /not paired/);
+  // A name or a site of the wrong shape is refused with one line.
+  assert.equal((await owner('POST', '/api/browser-accounts', {name: '  ', site: 'crm.example.com', deviceId: pcId})).status, 400);
+  assert.equal((await owner('POST', '/api/browser-accounts', {name: 'CRM', site: 'not a site', deviceId: pcId})).status, 400);
+  // A duplicate name is refused, and the sentence names it.
+  const first = await owner('POST', '/api/browser-accounts', {name: 'Work', site: 'crm.example.com', deviceId: pcId});
+  assert.equal(first.status, 201);
+  const dup = await owner('POST', '/api/browser-accounts', {name: 'Work', site: 'other.example.com', deviceId: pcId});
+  assert.equal(dup.status, 400);
+  assert.match(dup.body.error, /already called that/);
+  // Patching or deleting one that is not there is a 404, not a silent success.
+  assert.equal((await owner('PATCH', `/api/browser-accounts/${first.body.id}`, {name: 'Renamed'})).status, 200);
+  assert.equal((await owner('PATCH', '/api/browser-accounts/nope', {name: 'x'})).status, 404);
+  assert.equal((await owner('DELETE', '/api/browser-accounts/nope')).status, 404);
+  // A member may not write any of them.
+  assert.equal((await member('POST', '/api/browser-accounts', {name: 'Mine', site: 'x.example.com', deviceId: pcId})).status, 403);
+  assert.equal((await member('DELETE', `/api/browser-accounts/${first.body.id}`)).status, 403);
+});
+
+test('#19: the cap is twenty, and the twenty-first is refused by name', async t => {
+  const {owner, pcId} = await rig(t);
+  for (let i = 0; i < 20; i++) {
+    const made = await owner('POST', '/api/browser-accounts', {name: `A${i}`, site: `s${i}.example.com`, deviceId: pcId});
+    assert.equal(made.status, 201, made.body?.error);
+  }
+  const over = await owner('POST', '/api/browser-accounts', {name: 'Too many', site: 'over.example.com', deviceId: pcId});
+  assert.equal(over.status, 400);
+  assert.match(over.body.error, /At most 20/);
+});

@@ -20,14 +20,14 @@
  * X and Twitter work like any other site: a bot may read, click and type there, and a click on Post asks
  * unless the owner set Always allow for posting on that site.
  */
-import {cleanText, validHttpUrl} from './core.js?v=e2ba2002ff';
-import {fail} from './errors.js?v=e2ba2002ff';
-import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=e2ba2002ff';
-import {profileFor, pageAction, mayAct, isActingPath} from './services.js?v=e2ba2002ff';
-import {botSettings} from './bot-settings.js?v=e2ba2002ff';
-import {controlFence} from './reply-blocks.js?v=e2ba2002ff';
-import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=e2ba2002ff';
-import {appForHost} from './app-catalog.js?v=e2ba2002ff';
+import {cleanText, validHttpUrl} from './core.js?v=51d9845976';
+import {fail} from './errors.js?v=51d9845976';
+import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=51d9845976';
+import {profileFor, pageAction, mayAct, isActingPath} from './services.js?v=51d9845976';
+import {botSettings} from './bot-settings.js?v=51d9845976';
+import {controlFence} from './reply-blocks.js?v=51d9845976';
+import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=51d9845976';
+import {appForHost} from './app-catalog.js?v=51d9845976';
 
 /** The most page text one model turn carries (the pages of a round together). */
 export const MAX_PAGE_CHARS = 24000;

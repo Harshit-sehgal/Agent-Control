@@ -5,15 +5,15 @@
  *
  * A bot's manager is settings.reportsTo (company.js); "manager" is simply a bot
  * with reports, so any bot can become one by receiving a report. */
-import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=e2ba2002ff';
-import {firstUnusedTint} from './bot-create.js?v=e2ba2002ff';
-import {TINT_COUNT, dayLabel} from './ui-kit.js?v=e2ba2002ff';
-import {jobOf} from './ui-company.js?v=e2ba2002ff';
-import {ACTIVITY_CHIPS} from './activity-log.js?v=e2ba2002ff';
-import {grantRows} from './ui-asks.js?v=e2ba2002ff';
-import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=e2ba2002ff';
-import {scheduleRows} from './schedules.js?v=e2ba2002ff';
-import {WATCH_EVERY} from './watches.js?v=e2ba2002ff';
+import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=51d9845976';
+import {firstUnusedTint} from './bot-create.js?v=51d9845976';
+import {TINT_COUNT, dayLabel} from './ui-kit.js?v=51d9845976';
+import {jobOf} from './ui-company.js?v=51d9845976';
+import {ACTIVITY_CHIPS} from './activity-log.js?v=51d9845976';
+import {grantRows} from './ui-asks.js?v=51d9845976';
+import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=51d9845976';
+import {scheduleRows} from './schedules.js?v=51d9845976';
+import {WATCH_EVERY} from './watches.js?v=51d9845976';
 
 /** What a bot made without a job holds until the owner's first chat message
  * replaces it (the profile, the list and the chat all treat it as "no job yet"). */
@@ -266,6 +266,14 @@ export function accountRows(accounts, agents) {
     const [word, tone] = ACCOUNT_WORD[a.state] || ACCOUNT_WORD['signed-out'];
     return {id: a.id, name: a.name, site: a.site, computer: computer?.name || '', word, tone, note: !computer ? NOT_PAIRED : a.lost === true ? LOST_NOTE : ''};
   });
+}
+
+/** The computers a browser account can live on: paired, not revoked, and running an app that has the feature
+ * (`browser-accounts-v1`). An account put on an older computer would be refused there, so offering it would be a dead end
+ * (handoff §6.2 #25). `feature` is the name the computer must report. */
+export function accountComputers(agents, feature = 'browser-accounts-v1') {
+  return (agents || []).filter(a => a.status !== 'revoked')
+    .filter(a => !Array.isArray(a.features) || a.features.length === 0 || a.features.includes(feature));
 }
 
 /** The Signs in as choice on Edit: the computer's own browser, then each account as `name · site`; an account that was

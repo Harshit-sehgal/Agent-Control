@@ -14,7 +14,7 @@ import {connectorsPanel, loadConnectors, connectActions, connectForms} from './u
 import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js';
 import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js';
 import {updateNeeded} from './device-features.js';
-import {accountRows} from './ui-profile-model.js';
+import {accountRows, accountComputers} from './ui-profile-model.js';
 import {parsePrices, pricesText} from './usage.js';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
@@ -187,8 +187,9 @@ function pairForm(actions) {
   return `<form id="pairing-form">${group('Pair a computer', `<div class="ad-pad">${field('Name', textInput('label', {placeholder: 'Laptop', maxlength: 120}))}</div><div class="ad-lbl">It may</div>${perms}<div class="ad-foot">${btn('Create pairing code', null, {kind: 'primary', type: 'submit'})}</div>`)}</form>`;
 }
 
-/** The computers an account can live on: paired and not revoked. */
-const pairedChoices = (agents, current = '') => (agents || []).filter(a => a.status !== 'revoked')
+/** The computers an account can live on: paired, not revoked, and running an app with the browser-accounts feature. An
+ * older app would refuse the account, so offering that computer would be a dead end (handoff §6.2 #25). */
+const pairedChoices = (agents, current = '') => accountComputers(agents)
   .map(a => `<option value="${esc(a.id)}"${a.id === current ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
 
 /** Browser accounts, the owner's alone: each account's sign-in on its computer, and a form to add one. `accounts` is

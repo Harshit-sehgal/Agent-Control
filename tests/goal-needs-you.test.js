@@ -36,3 +36,16 @@ test('the keys the browser snapshot may carry include goals and the outbox, and 
   const snapshot = snapshotOf({goals: [{id: 'g1'}], outboxItems: [{id: 'ob1'}], records: [{id: 'r1'}], secrets: 'x'});
   assert.deepEqual(Object.keys(snapshot).sort(), ['goals', 'outboxItems']);
 });
+
+test('#25: only a computer whose app has the browser-accounts feature is offered for an account', async () => {
+  const {accountComputers} = await import('../shared/ui-profile-model.js');
+  const agents = [
+    {id: 'new', name: 'New app', status: 'online', features: ['browser-accounts-v1', 'secret-input-v1']},
+    {id: 'old', name: 'Old app', status: 'online', features: ['secret-input-v1']},
+    {id: 'none', name: 'Never reported', status: 'online', features: []},
+    {id: 'gone', name: 'Revoked', status: 'revoked', features: ['browser-accounts-v1']},
+  ];
+  assert.deepEqual(accountComputers(agents).map(a => a.id), ['new', 'none'], 'a computer that has never reported is offered; a revoked one is not');
+  assert.deepEqual(accountComputers(agents, 'secret-input-v1').map(a => a.id), ['new', 'old', 'none']);
+  assert.deepEqual(accountComputers(null), []);
+});
