@@ -557,13 +557,21 @@ export class SqliteStore {
    * workflow document, so `pruneState()` never sees them: a consumed pairing
    * code and a finished agent task would otherwise be kept forever. Deleting a
    * finished task also drops its idempotency key, which is why the window is
-   * generous (a duplicate request that late is not a real retry). */
-  pruneAgentRows({now = Date.now(), pairingMs = 24 * 3600000, taskMs = 30 * 86400000} = {}) {
+   * generous (a duplicate request that late is not a real retry). A re-pair
+   * record (`agent_replaces:<id>`) whose computer never beat within the window
+   * is dropped with it: the move it described is abandoned, and the old pairing
+   * it would have retired keeps working. */
+  pruneAgentRows({now = Date.now(), pairingMs = 24 * 3600000, taskMs = 30 * 86400000, replacesMs = 7 * 86400000} = {}) {
     const pairing = this.db.prepare('DELETE FROM pairing_codes WHERE (consumed_at IS NOT NULL AND consumed_at < ?) OR (consumed_at IS NULL AND expires_at < ?)')
       .run(new Date(now - pairingMs).toISOString(), new Date(now - pairingMs).toISOString());
     const tasks = this.db.prepare("DELETE FROM agent_tasks WHERE status IN ('done','failed') AND COALESCE(completed_at, updated_at, created_at) < ?")
       .run(new Date(now - taskMs).toISOString());
-    return {pairingCodes: Number(pairing.changes || 0), agentTasks: Number(tasks.changes || 0)};
+    // `agent_replaces:` is 15 characters, so the key's remainder names the computer that would have taken over.
+    // A record whose computer is gone, or whose pairing is older than the window, can never be finished.
+    const replaces = this.db.prepare(
+      "DELETE FROM kv WHERE substr(key, 1, 15) = 'agent_replaces:' AND substr(key, 16) NOT IN (SELECT id FROM agents WHERE paired_at >= ?)",
+    ).run(new Date(now - replacesMs).toISOString());
+    return {pairingCodes: Number(pairing.changes || 0), agentTasks: Number(tasks.changes || 0), replacements: Number(replaces.changes || 0)};
   }
   /** Rebuild the workflow document from SQL and fold in a newer legacy JSON
    * export when one exists (operator restore, or the old dev data dir). */

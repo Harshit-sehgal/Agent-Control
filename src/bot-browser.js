@@ -308,13 +308,25 @@ export async function handBackTakeover(store, sessionId, {workspaceId, runtime =
 
 /** Fail every page a device was sent and will not deliver: its computer has stopped being seen, or the
  * page is past its deadline. The task is failed first, so a device that wakes later is not handed it, and
- * the request then finishes like any failed page, which lets a run that waited on it carry on. Returns
- * how many pages were failed. */
+ * the request then finishes like any failed page, which lets a run that waited on it carry on. A page whose
+ * task already ended but whose request was never told — the server crashed between a replacement's revoke
+ * and its page finish, or between a task's last write and the request's — is settled from the task's own
+ * row here, so a result that already exists is never left waiting for a report that already happened.
+ * Returns how many pages were settled. */
 export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now()) {
   if (typeof store.get !== 'function') return 0;
   let expired = 0;
   for (const request of (store.read().browserRequests || []).filter(r => r.status === 'dispatched' && r.via === 'agent')) {
-    for (const taskId of request.agentTaskIds || []) {
+    const ids = request.agentTaskIds || [];
+    const rows = ids.map(id => store.get('SELECT status FROM agent_tasks WHERE id=?', id));
+    // Every task of this request has already ended: the outcome is in its row, so the page is settled from it (the
+    // newest one, the same row a report would have been read from). One task still queued or running means the
+    // device may still be asked below, so nothing is settled here.
+    if (ids.length && rows.every(row => row && ['done', 'failed'].includes(row.status))) {
+      if (await onAgentTaskResult(store, ids[ids.length - 1], hooks)) expired++;
+      continue;
+    }
+    for (const taskId of ids) {
       const task = store.get('SELECT agent_id,status FROM agent_tasks WHERE id=?', taskId);
       if (!task || !['queued', 'running'].includes(task.status)) continue;
       const device = store.get('SELECT last_seen_at,paired_at,revoked_at FROM agents WHERE id=?', task.agent_id);
@@ -331,6 +343,15 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
         } catch { /* the item was dropped meanwhile: nothing to settle */ }
       }
       if (await onAgentTaskResult(store, taskId, hooks)) expired++;
+    }
+    // A dispatched page with no task behind it (a crash between the claim and the enqueue) has nothing to report
+    // and never will: past the same ten-minute deadline it is failed like a page a device did not open in time.
+    if (!ids.length) {
+      const deadline = Number.isFinite(request.notAfter) ? request.notAfter : Date.parse(request.updatedAt) + BROWSER_WAIT_MS;
+      if (nowMs > deadline) {
+        await finishBrowserRequest(store, request, {ok: false, error: 'Your computer did not open the page in time.'}, hooks);
+        expired++;
+      }
     }
   }
   return expired;
@@ -358,19 +379,25 @@ export async function revokeAgentFinishingPages(store, agentId, hooks = {}) {
 }
 
 /** On a re-paired computer's heartbeat, before anything reads which computer holds what: move the accounts and bot
- * pins of the pairings it proved it replaces (`agent.pendingReplacement`), then retire them. Only pairings of its
- * workspace that are still live count, so one the owner removed meanwhile keeps its accounts where they are. The move
- * comes first and both steps are idempotent: a failure anywhere leaves the record, the beat fails (so the computer is
- * sent no list it would wipe jars by), and the next beat finishes. The revoke and the record's removal are one write. */
+ * pins of the pairings it proved it replaces (`agent.pendingReplacement`), then retire them. The record is the proof
+ * the computer gave at pairing, so an old row the owner removed in between still hands its accounts over: removing
+ * the old computer between the pair and the first beat must not strand them on a row nothing beats as. An old row of
+ * another workspace counts for nothing; the move comes first and both steps are idempotent: a failure anywhere
+ * leaves the record, the beat fails (so the computer is sent no list it would wipe jars by), and the next beat
+ * finishes. The revoke and the record's removal are one write. */
 export async function finishReplacement(store, agentId, hooks = {}) {
   const listed = agent.pendingReplacement(store, agentId);
   if (!listed.length) return 0;
   const me = store.get('SELECT workspace_id FROM agents WHERE id=?', agentId);
-  const old = listed.filter(id => id !== agentId && store.get('SELECT 1 AS x FROM agents WHERE id=? AND workspace_id=? AND revoked_at IS NULL', id, me?.workspace_id));
+  const old = listed.filter(id => id !== agentId && store.get('SELECT 1 AS x FROM agents WHERE id=? AND workspace_id=?', id, me?.workspace_id));
   if (old.length) {
     await store.update(s => {
       for (const id of old) repointDevice(s, id, agentId);
-      activity(s, 'agent', 'A local agent was replaced by a computer that proved it was the same one. Its pages in flight were failed, and its accounts moved.', {agentId: old[old.length - 1]});
+      // A beat that retries after a failure between this write and the revoke below must not say the same
+      // replacement twice: the move is idempotent, so the line is too.
+      const gone = old[old.length - 1];
+      if (!(s.events || []).some(e => e.type === 'agent' && e.meta?.agentId === gone && /was replaced by a computer that proved/.test(e.message)))
+        activity(s, 'agent', 'A local agent was replaced by a computer that proved it was the same one. Its pages in flight were failed, and its accounts moved.', {agentId: gone});
     });
   }
   const pages = old.length ? store.all(

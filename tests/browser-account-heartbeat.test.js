@@ -242,16 +242,71 @@ test('a re-pair whose move fails on the first beat answers an error, lists nothi
   assert.ok(revoked(d1.agentId));
 });
 
-test('an old computer the owner removed before the new one beat gives nothing to the new one', async t => {
+test('an old computer the owner removed before the new one beat still hands its accounts to the one that proved it', async t => {
+  const {store, pair, newCode, beatAs, device: d1} = await harness(t);
+  await store.update(s => {
+    s.browserAccounts = [acct(A, d1.agentId)];
+    s.groups.push({id: 'g-t', name: 'Team', bots: [{id: 'pinned', name: 'Pinned', settings: {device: d1.agentId}}]});
+  });
+  const pins = () => Object.fromEntries(store.read().groups.flatMap(g => g.bots).filter(b => b.id === 'pinned').map(b => [b.id, b.settings?.device]));
+  const code = newCode();
+  const d2 = (await pair({code, name: 'Laptop again', previous: {agentId: d1.agentId, proof: proofOf(d1.secret, code)}})).body;
+  // The owner removes the old computer between the pair and the first beat. The new one proved it is the same
+  // machine, so its accounts and pins follow the proof instead of sitting on a row nothing beats as.
+  agent.revokeAgent(store, d1.agentId);
+  const beat = await beatAs(d2, {});
+  assert.equal(beat.status, 200);
+  assert.deepEqual(beat.body.accounts, [{id: A, site: 'crm.example.com'}], 'the accounts now name the new computer');
+  assert.deepEqual(store.read().browserAccounts.map(a => a.deviceId), [d2.agentId]);
+  assert.equal(pins().pinned, d2.agentId, 'and so does the bot pin');
+  assert.equal(store.kvGet(agent.replacesKey(d2.agentId)), null, 'the finished record is gone');
+  // A second pair whose old computer was removed *before* the pair is still refused: the proof names a live row.
+  agent.revokeAgent(store, d2.agentId);
+  const again = newCode();
+  const refused = await pair({code: again, name: 'Laptop', previous: {agentId: d2.agentId, proof: proofOf(d2.secret, again)}});
+  assert.equal(refused.body.replaced, false, 'a proof against a revoked computer is not taken');
+});
+
+test('a beat that retries after the move says the replacement once, not twice', async t => {
   const {store, pair, newCode, beatAs, device: d1} = await harness(t);
   await store.update(s => { s.browserAccounts = [acct(A, d1.agentId)]; });
   const code = newCode();
   const d2 = (await pair({code, name: 'Laptop', previous: {agentId: d1.agentId, proof: proofOf(d1.secret, code)}})).body;
-  agent.revokeAgent(store, d1.agentId);
-  const beat = await beatAs(d2, {});
-  assert.equal(beat.status, 200);
-  assert.deepEqual(beat.body.accounts, [], 'the removed computer\'s accounts stay where the owner left them');
-  assert.deepEqual(store.read().browserAccounts.map(a => a.deviceId), [d1.agentId]);
+  // The move lands, but retiring the old computer fails; the next beat runs the whole move again.
+  const run = store.run.bind(store);
+  store.run = (sql, ...args) => { if (/UPDATE agents SET revoked_at/.test(sql)) { store.run = run; throw new Error('disk full'); } return run(sql, ...args); };
+  const failed = await beatAs(d2, {});
+  assert.ok(failed.status >= 500, 'the beat fails');
+  const once = store.read().events.filter(e => /was replaced by a computer that proved/.test(e.message));
+  assert.equal(once.length, 1, 'the first move said it once');
+  const run2 = store.run.bind(store);
+  store.run = (sql, ...args) => { if (/UPDATE agents SET revoked_at/.test(sql)) { store.run = run2; throw new Error('disk full'); } return run2(sql, ...args); };
+  assert.ok((await beatAs(d2, {})).status >= 500, 'the next beat fails the same way');
+  assert.equal(store.read().events.filter(e => /was replaced by a computer that proved/.test(e.message)).length, 1, 'the retry did not say it again');
+  store.run = run;
+  assert.equal((await beatAs(d2, {})).status, 200, 'the third beat finishes');
+  assert.equal(store.read().events.filter(e => /was replaced by a computer that proved/.test(e.message)).length, 1, 'still one line');
+});
+
+test('a replacement that keeps failing reads as a computer gone quiet, not one that is online with no work', async t => {
+  const {store, pair, newCode, beatAs, device: d1} = await harness(t);
+  await store.update(s => { s.browserAccounts = [acct(A, d1.agentId)]; });
+  const code = newCode();
+  const d2 = (await pair({code, name: 'Laptop', previous: {agentId: d1.agentId, proof: proofOf(d1.secret, code)}})).body;
+  const seen = () => store.get('SELECT last_seen_at FROM agents WHERE id=?', d2.agentId)?.last_seen_at;
+  const before = seen();
+  // The move write keeps failing: every beat fails before the computer is marked seen.
+  const update = store.update.bind(store);
+  store.update = () => Promise.reject(new Error('disk full'));
+  const first = await beatAs(d2, {});
+  assert.ok(first.status >= 500, `the beat fails (${first.status})`);
+  store.update = update;
+  assert.equal(seen(), before, 'a failed replacement does not mark the computer seen');
+  // The beat that finally works marks it seen and hands it its accounts.
+  const done = await beatAs(d2, {});
+  assert.equal(done.status, 200);
+  assert.notEqual(seen(), before, 'the working beat does');
+  assert.deepEqual(done.body.accounts, [{id: A, site: 'crm.example.com'}]);
 });
 
 test('a wrong proof, or an old computer in another workspace, pairs a new computer and moves nothing', async t => {

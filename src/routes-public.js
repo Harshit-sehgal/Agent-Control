@@ -206,10 +206,13 @@ export function publicRoutes(router, {auth, workspaces, version}) {
     const raw = await c.raw();
     const heartbeat = async () => {
       const device = agent.verifyAgentRequest(store, c.req.headers, 'POST', c.path, raw);
-      agent.touchAgent(store, device.id);
-      // A re-pair takes over the old computer's accounts now, before its report is read or its list is sent. A failure
-      // fails this beat: an answer whose list missed the moved accounts would have the computer wipe their jars.
+      // A re-pair takes over the old computer's accounts now, before its report is read or its list is sent, and
+      // before this computer is marked seen: a replacement that keeps failing fails every beat, and a computer that
+      // is seen but never handed work is a silent stall, so it must read as gone quiet instead (the health watch
+      // says so on its two-check rule). A failure fails this beat: an answer whose list missed the moved accounts
+      // would have the computer wipe their jars.
       await finishReplacement(store, device.id, {resumeBrowser: resumeBrowserRun});
+      agent.touchAgent(store, device.id);
       // Whether the owner's CLIs are signed in on that machine, as the CLIs' own
       // status commands said. Four words only; a malformed report changes nothing.
       let report = null, features, accounts, stopping = false;

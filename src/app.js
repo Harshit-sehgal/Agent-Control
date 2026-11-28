@@ -61,7 +61,7 @@ const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 function startAgentRetention(ws, intervalMs = 86400000) {
   return startSweep('Agent retention', async () => {
     const report = {...ws.pruneAgentRows(), files: pruneAttachments(ws)};
-    if (report.pairingCodes || report.agentTasks || report.files) console.log(`Retention pruned ${report.pairingCodes} pairing code(s), ${report.agentTasks} agent task record(s), ${report.files} unused attachment(s).`);
+    if (report.pairingCodes || report.agentTasks || report.replacements || report.files) console.log(`Retention pruned ${report.pairingCodes} pairing code(s), ${report.agentTasks} agent task record(s), ${report.replacements} abandoned re-pair record(s), ${report.files} unused attachment(s).`);
   }, {intervalMs, ws});
 }
 
