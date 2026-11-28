@@ -481,6 +481,53 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   if (path === '/api/goals/intake' && method === 'POST') return intake(body.sentence, {services: state.services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});
   if (path === '/api/goal-templates' && method === 'GET') return {builtIn: BUILT_IN_GOAL_TEMPLATES.map(t => ({name: t.name, title: t.title, about: t.about, blanks: t.blanks, powers: t.powers})), saved: state.goalTemplates || []};
   if (path === '/api/services' && method === 'GET') return {services: (state.services || []).map(publicProfile)};
+  // The kill switch, the same two routes the server serves: every waiting schedule pauses, or only what it paused resumes.
+  if ((path === '/api/automation/pause-all' || path === '/api/automation/resume-all') && method === 'POST') {
+    const paused = path.endsWith('pause-all');
+    state.schedulesPaused = paused;
+    for (const task of state.tasks || []) {
+      if (task.kind !== 'bot-task') continue;
+      if (paused && task.status === 'queued') { task.status = 'paused'; task.payload = {...task.payload, pausedBy: 'switch'}; }
+      else if (!paused && task.status === 'paused' && task.payload?.pausedBy === 'switch') { task.status = 'queued'; task.payload = {...task.payload, pausedBy: null}; }
+    }
+    save(state);
+    return {schedulesPaused: paused};
+  }
+  // A goal's lane pause, and a blueprint version restored: both pure rules, both the demo's own state (spec §13.2).
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/lanes\/([A-Za-z0-9_-]+)\/pause$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const paused = Boolean(body.paused);
+    if (Array.isArray(goal.lanes)) { const lane = goal.lanes.find(l => (l.key || l.name) === m[2]); if (!lane) throw Object.assign(new Error('That lane is not one this goal has.'), {status: 404}); lane.paused = paused; }
+    else if (goal.lanes?.[m[2]]) goal.lanes[m[2]].paused = paused;
+    else throw Object.assign(new Error('That lane is not one this goal has.'), {status: 404});
+    save(state);
+    return {lane: {key: m[2], ...laneSettings(goal, m[2])}};
+  }
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/blueprint\/restore\/(\d+)$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const found = (goal.versions || []).find(v => v.version === Number(m[2]));
+    if (!found) throw Object.assign(new Error('That version is not kept any more.'), {status: 404});
+    return {blueprint: found.blueprint};
+  }
+  // A timer's own pause and resume, and a task cancelled: the demo keeps its tasks in the snapshot too.
+  if ((m = path.match(/^\/api\/tasks\/([A-Za-z0-9_-]+)\/(pause|resume)$/)) && method === 'POST') {
+    const task = (state.tasks || []).find(t => t.id === m[1]);
+    if (!task) throw Object.assign(new Error('Task not found.'), {status: 404});
+    task.status = m[2] === 'pause' ? 'paused' : 'queued';
+    save(state);
+    return task;
+  }
+  // Undo an activity entry that carries one: the same rule as the server's (an entry with `undoUntil` past is refused).
+  if ((m = path.match(/^\/api\/activity\/([A-Za-z0-9_-]+)\/undo$/)) && method === 'POST') {
+    const entry = (state.activity || []).find(a => a.id === m[1]);
+    if (!entry) throw Object.assign(new Error('That entry is not in the activity log.'), {status: 404});
+    if (!entry.undoUntil || Date.parse(entry.undoUntil) <= Date.now()) throw Object.assign(new Error('The window to undo that has ended.'), {status: 409});
+    entry.undoneAt = new Date().toISOString();
+    save(state);
+    return {undone: true};
+  }
   // First boot of the demo: start from the same workspace the server seeds.
   if (path === '/api/reset-workspace' && method === 'POST') { const fresh = migrate(initialState()); save(fresh); return {state: fresh}; }
   throw Object.assign(new Error(`Not available in the browser-local demo: ${method} ${path}`), {status: 404});
