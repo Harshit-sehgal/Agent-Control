@@ -72,7 +72,15 @@ test('an outside event starts a run with no session, and a bad one starts nothin
     const held = await fetch(`${t.base}${eventPath}`, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Hub-Signature-256': sign(secret, during)}, body: during});
     assert.equal((await held.json()).status, 'held', 'the kill switch stops an event too');
 
-    const state = await (await owner('GET', '/api/state')).json();
+    // The kill switch comes back off: what it paused is queued again, and what was never paused is left alone.
+    const resumed = await owner('POST', '/api/automation/resume-all');
+    assert.equal(resumed.status, 200);
+    const after = await (await owner('GET', '/api/state')).json();
+    assert.equal(after.guard?.paused, false, 'schedules run again');
+    for (const task of after.tasks || []) {
+      assert.notEqual(task.status, 'paused', `nothing stays paused by the switch (${task.id})`);
+    }
+    const state = after;
     assert.equal('triggers' in state, false, 'the snapshot never carries trigger secrets ids or dedup records');
     const runs = (state.tasks || []).filter(task => task.kind === 'bot-task' && task.payload?.botId === 'atlas');
     assert.equal(runs.length, 1, 'only the first, accepted event queued a run');
