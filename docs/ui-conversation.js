@@ -7,34 +7,34 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=f5b4940752';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=f5b4940752';
-import {requestOfMessage} from './bot-browser.js?v=f5b4940752';
-import {validHttpUrl} from './core.js?v=f5b4940752';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=f5b4940752';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=f5b4940752';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=f5b4940752';
-import {isPrimary} from './company.js?v=f5b4940752';
-import {hasJob, modelChip} from './ui-profile-model.js?v=f5b4940752';
-import {scheduleTaskBody} from './schedules.js?v=f5b4940752';
-import {briefingTaskBody} from './briefing.js?v=f5b4940752';
-import {feed, fileStrip} from './ui-feed.js?v=f5b4940752';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=f5b4940752';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=f5b4940752';
-import {askCard} from './ui-asks.js?v=f5b4940752';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=f5b4940752';
-import {undoToast} from './ui-settings.js?v=f5b4940752';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=f5b4940752';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=f5b4940752';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=f5b4940752';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=f5b4940752';
-import {toast, confirmSheet} from './ui-dialogs.js?v=f5b4940752';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=f5b4940752';
-import {cliChoice} from './ui-connect-model.js?v=f5b4940752';
-import {connectAppNow} from './ui-connect.js?v=f5b4940752';
-import {appById} from './app-catalog.js?v=f5b4940752';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=f5b4940752';
-import {usageWords} from './usage.js?v=f5b4940752';
+import {OFFJOB_CHOICES} from './off-job.js?v=467f51b282';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=467f51b282';
+import {requestOfMessage} from './bot-browser.js?v=467f51b282';
+import {validHttpUrl} from './core.js?v=467f51b282';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=467f51b282';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=467f51b282';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=467f51b282';
+import {isPrimary} from './company.js?v=467f51b282';
+import {hasJob, modelChip} from './ui-profile-model.js?v=467f51b282';
+import {scheduleTaskBody} from './schedules.js?v=467f51b282';
+import {briefingTaskBody} from './briefing.js?v=467f51b282';
+import {feed, fileStrip} from './ui-feed.js?v=467f51b282';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=467f51b282';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=467f51b282';
+import {askCard} from './ui-asks.js?v=467f51b282';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=467f51b282';
+import {undoToast} from './ui-settings.js?v=467f51b282';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=467f51b282';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=467f51b282';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=467f51b282';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=467f51b282';
+import {toast, confirmSheet} from './ui-dialogs.js?v=467f51b282';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=467f51b282';
+import {cliChoice} from './ui-connect-model.js?v=467f51b282';
+import {connectAppNow} from './ui-connect.js?v=467f51b282';
+import {appById} from './app-catalog.js?v=467f51b282';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=467f51b282';
+import {usageWords} from './usage.js?v=467f51b282';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -127,12 +127,14 @@ function browserEntry(m, conv) {
   const request = requestOfMessage(store.state, m.id);
   if (!request) return `<div class="cv-note"><span>${esc(m.text)}</span></div>`;
   const [label, tone] = BROWSER_STATUS[request.status] || [request.status, ''];
-  const where = request.status === 'pending' ? '' : ` · ${request.via === 'server' ? 'this server' : 'your device'}`;
+  const where = ['pending', 'signin'].includes(request.status) ? '' : ` · ${request.via === 'server' ? 'this server' : 'your device'}`;
   const steps = request.steps?.length ? `<ol class="cv-steps">${request.steps.map(s => `<li>${esc(s.op)} ${esc(s.url || (s.index ? `#${s.index}` : s.selector) || '')}${s.text ? ` · "${esc(String(s.text).slice(0, 60))}"` : ''}</li>`).join('')}</ol>` : '';
   const decline = btn("Don't allow", 'deny-browser', {id: request.id, small: true});
   // A page behind a sign-in: an admin can drive it (the routes are admin's). Only the Node build has a server browser.
   const takeover = isAdmin() && !isStaticDemo() && request.status === 'pending' ? btn('Take over', 'takeover-browser', {id: request.id, small: true}) : '';
-  const acts = !canWrite() ? '' : request.status === 'pending' ? `<div class="acts">${btn('Allow once', 'approve-browser', {id: request.id, small: true, kind: 'primary'})}${takeover}${decline}</div>`
+  // A held page waits for the account's sign-in card, not for an Allow: its own card carries the Take control button, so this
+  // one offers nothing (handoff §6.2 #43).
+  const acts = !canWrite() || request.status === 'signin' ? '' : request.status === 'pending' ? `<div class="acts">${btn('Allow once', 'approve-browser', {id: request.id, small: true, kind: 'primary'})}${takeover}${decline}</div>`
     : request.status === 'dispatched' ? `<div class="acts">${decline}</div>` : '';
   const bot = findBot(request.botId) || askerOf(conv);
   const waiting = request.status === 'pending' ? `<div class="cv-wait">${botFace(bot, request.botName || 'A bot', 30, {state: 'waiting'})}<span>${esc(request.botName || bot?.name || 'A bot')} is waiting on you<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></span></div>` : '';

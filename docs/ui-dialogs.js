@@ -1,7 +1,7 @@
 /** Overlays: the toast, the bottom sheet (#modal) and its confirm/ask helpers.
  * Sheets replace `window.confirm`/`prompt` so a decision never leaves the chat's
  * visual language, and they hand focus back to whatever opened them. */
-import {esc, btn, iconBtn} from './ui-kit.js?v=f5b4940752';
+import {esc, btn, iconBtn} from './ui-kit.js?v=467f51b282';
 
 const el = id => document.getElementById(id);
 let toastTimer = null, lastFocus = null, settle = null, dismiss = null;

@@ -127,12 +127,14 @@ function browserEntry(m, conv) {
   const request = requestOfMessage(store.state, m.id);
   if (!request) return `<div class="cv-note"><span>${esc(m.text)}</span></div>`;
   const [label, tone] = BROWSER_STATUS[request.status] || [request.status, ''];
-  const where = request.status === 'pending' ? '' : ` · ${request.via === 'server' ? 'this server' : 'your device'}`;
+  const where = ['pending', 'signin'].includes(request.status) ? '' : ` · ${request.via === 'server' ? 'this server' : 'your device'}`;
   const steps = request.steps?.length ? `<ol class="cv-steps">${request.steps.map(s => `<li>${esc(s.op)} ${esc(s.url || (s.index ? `#${s.index}` : s.selector) || '')}${s.text ? ` · "${esc(String(s.text).slice(0, 60))}"` : ''}</li>`).join('')}</ol>` : '';
   const decline = btn("Don't allow", 'deny-browser', {id: request.id, small: true});
   // A page behind a sign-in: an admin can drive it (the routes are admin's). Only the Node build has a server browser.
   const takeover = isAdmin() && !isStaticDemo() && request.status === 'pending' ? btn('Take over', 'takeover-browser', {id: request.id, small: true}) : '';
-  const acts = !canWrite() ? '' : request.status === 'pending' ? `<div class="acts">${btn('Allow once', 'approve-browser', {id: request.id, small: true, kind: 'primary'})}${takeover}${decline}</div>`
+  // A held page waits for the account's sign-in card, not for an Allow: its own card carries the Take control button, so this
+  // one offers nothing (handoff §6.2 #43).
+  const acts = !canWrite() || request.status === 'signin' ? '' : request.status === 'pending' ? `<div class="acts">${btn('Allow once', 'approve-browser', {id: request.id, small: true, kind: 'primary'})}${takeover}${decline}</div>`
     : request.status === 'dispatched' ? `<div class="acts">${decline}</div>` : '';
   const bot = findBot(request.botId) || askerOf(conv);
   const waiting = request.status === 'pending' ? `<div class="cv-wait">${botFace(bot, request.botName || 'A bot', 30, {state: 'waiting'})}<span>${esc(request.botName || bot?.name || 'A bot')} is waiting on you<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></span></div>` : '';

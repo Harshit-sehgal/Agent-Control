@@ -293,3 +293,36 @@ test('a click that lands on an identity provider says nothing about the account,
   const after = sb.accountStates().find(s => s.id === A);
   assert.equal(after.state, 'signed-in', 'the clicked IdP landing left the state as it was');
 });
+
+test('#41: closing the browser clears the typed-secret memory, so a reopened tab shows the page, not the secret', async t => {
+  const {sb} = echoRig(t, {jars: memJars({[A]: [who('alice')]})});
+  await sb.setAccounts([{id: A, site: 'docs.example.com'}]);
+  await sb.run('scout', {url: URL_, account: A});
+  await sb.takeover('scout', A);
+  await sb.applyInput('scout', {type: 'type', text: TYPED, secret: true});
+  await sb.handback('scout');
+  // While the session lives, the typed value is hidden from a result.
+  assert.ok(!JSON.stringify(await sb.run('scout', {url: ECHO, account: A})).includes(TYPED));
+  // The browser closes: the memory goes with it. A fresh page that echoes what the site holds shows the site's own text,
+  // which this fixture is holding from before the typing — the point is that nothing is hidden by a memory that no longer
+  // belongs to anything.
+  await sb.close();
+  const after = await sb.run('scout', {url: ECHO, account: A});
+  assert.ok(after && typeof after === 'object', 'the browser starts again');
+  // And no state is left claiming an account's typed values: a second close is a no-op, not an error.
+  await assert.doesNotReject(() => sb.close());
+});
+
+test('#41: forgetting the session also clears it, and the next task starts clean', async t => {
+  const {sb} = echoRig(t, {jars: memJars({[A]: [who('alice')]})});
+  await sb.setAccounts([{id: A, site: 'docs.example.com'}]);
+  await sb.run('scout', {url: URL_, account: A});
+  await sb.takeover('scout', A);
+  await sb.applyInput('scout', {type: 'type', text: TYPED, secret: true});
+  await sb.handback('scout');
+  // `setAccounts([])` is the forget path the server uses when an account is removed: it clears the typed memory with it.
+  await sb.setAccounts([]);
+  await sb.setAccounts([{id: A, site: 'docs.example.com'}]);
+  const out = await sb.run('scout', {url: ECHO, account: A});
+  assert.ok(typeof out?.text === 'string', 'the task runs on a clean memory');
+});

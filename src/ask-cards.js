@@ -57,7 +57,14 @@ export function addAskLine(state, key, ask, bot, runId = null) {
 
 /** Where tapping a sign-in notice opens: the bot's chat, or `#chat/team-<groupId>`, which the app resolves to the
  * thread, or to the lead's chat for any other team chat (a schedule's, the primary group's). */
-export const signinRoute = chatKey => (String(chatKey || '').startsWith('team-') ? `#chat/${chatKey}` : `#bot/${chatKey}`);
+export const signinRoute = chatKey => {
+  // A chat key is a server-made id, but it can carry characters a raw route would break (`team-th-1.2`, a key with a space).
+  // Each segment is percent-encoded, so the route opens the chat whatever the id holds (handoff §6.2 #38).
+  const key = String(chatKey || '');
+  // `encodeURIComponent` leaves `(` and `)` as they are, and neither is in a route's set, so those are encoded too.
+  const encoded = encodeURIComponent(key).replace(/\(/g, '%28').replace(/\)/g, '%29');
+  return key.startsWith('team-') ? `#chat/${encoded}` : `#bot/${encoded}`;
+};
 
 /** Push the one notice for a new sign-in card. Quiet (never urgent): the owner signs in when they next pick up the
  * phone. Fire and forget, like `notifyAsks`.

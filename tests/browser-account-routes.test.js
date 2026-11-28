@@ -176,3 +176,23 @@ test('#19: the cap is twenty, and the twenty-first is refused by name', async t 
   assert.equal(over.status, 400);
   assert.match(over.body.error, /At most 20/);
 });
+
+test('#45: deleting an account takes its open sign-in card with it, in one write', async t => {
+  const {owner, store, pcId} = await rig(t);
+  const made = await owner('POST', '/api/browser-accounts', {name: 'CRM', site: 'crm.example.com', deviceId: pcId});
+  const id = made.body.id;
+  // An open sign-in card on that account, and a pending browser request held on it.
+  await store.update(s => {
+    const ask = {id: 'k1', kind: 'signin', action: 'signin', botId: 'scout', runId: null, chatKey: 'scout', accountId: id, accountName: 'CRM', site: 'crm.example.com', url: 'https://crm.example.com/', detail: 'signing in', target: '', grantScope: '', status: 'pending', scope: null, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600000).toISOString()};
+    s.asks = [...(s.asks || []), ask];
+    s.signinPending = {...(s.signinPending || {}), [id]: 'k1'};
+  });
+  const deleted = await owner('DELETE', `/api/browser-accounts/${id}`);
+  assert.equal(deleted.status, 200);
+  const after = store.read();
+  assert.equal((after.browserAccounts || []).some(a => a.id === id), false, 'the account is gone');
+  assert.equal((after.asks || []).find(a => a.id === 'k1')?.status, 'declined', 'its card is closed, not left pointing at nothing');
+  assert.equal(after.signinPending?.[id], undefined, 'and its sign-in entry is cleaned up');
+  // Deleting one that is not there is a 404, and nothing changes.
+  assert.equal((await owner('DELETE', '/api/browser-accounts/nope')).status, 404);
+});

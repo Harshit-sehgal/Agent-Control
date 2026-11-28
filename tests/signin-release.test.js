@@ -619,3 +619,42 @@ test('#33: declining a card counts the round, so it does not buy a free one', as
   // than incremented — the same rule `resumeBrowserRun` follows for a declined page.
   assert.equal(Number(after.failStreak) || 0, 0, 'a declined card is the owner\'s answer, not a failed page');
 });
+
+test('#42: a failed re-dispatch is logged, and the other waiters still go on', async t => {
+  const rg = await rig(t);
+  // Two runs on one account, both parked on one card, plus a 1:1 page with no run.
+  const one = await rg.parked('scholar');
+  const two = await rg.parked('scribe', 'Check the CRM too');
+  const [card] = rg.cards();
+  const solo = {
+    id: 'solo', status: 'dispatched', kind: 'browser.capture', url: CRM, steps: [], botId: rg.ids.plan, botName: 'Planner', chatKey: rg.ids.plan,
+    groupId: 'home', depth: 0, account: A, accountName: 'Sales', via: 'agent', agentTaskIds: [], result: null, error: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  await rg.store.update(s => { s.browserRequests.push(solo); });
+  await browser.finishBrowserRequest(rg.store, rg.request('solo'), {ok: true, result: wall}, rg.hooks);
+  assert.equal(rg.cards().length, 1, 'one card for the account');
+  // The store refuses the first run's resume, as a closing or restoring workspace does. `carryOn` logs that one and must
+  // still carry the rest on (handoff §6.2 #42).
+  const update = rg.store.update.bind(rg.store);
+  let failed = false, calls = 0;
+  rg.store.update = fn => {
+    calls += 1;
+    // The first write is the card's own answer; the next ones are the resumes. Fail exactly one resume.
+    if (!failed && calls === 2) { failed = true; return Promise.reject(new Error('the workspace is closing')); }
+    return update(fn);
+  };
+  const errors = [];
+  const spy = console.error;
+  console.error = (...args) => errors.push(args.join(' '));
+  try {
+    await answerSigninFlow(rg.store, card.id, {signedIn: true, executor: rg.ai.executor});
+  } finally {
+    console.error = spy;
+    rg.store.update = update;
+  }
+  // The card is answered either way, the failure is logged with its run, and something went on.
+  assert.equal(rg.store.read().asks.find(a => a.id === card.id).status, 'allowed', 'the card is answered');
+  assert.ok(errors.some(line => /Sign-in release/.test(line) && /closing/.test(line)), `the failure was logged (saw ${errors.join(' | ')})`);
+  const moved = [rg.run(one.run.id), rg.run(two.run.id), rg.request('solo')];
+  assert.ok(moved.some(r => r.status !== 'awaiting_ask' && r.status !== 'signin'), 'at least one waiter went on');
+});

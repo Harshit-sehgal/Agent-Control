@@ -7,7 +7,8 @@ import {addAccount, updateAccount, removeAccount} from '../shared/browser-accoun
 import {readAccountReports} from './agent.js';
 import {fail} from './http.js';
 import {isSigninAsk} from '../shared/asks.js';
-import {answerSigninFlow} from './ask-runs.js';
+import {releaseSignin} from './signin-wait.js';
+import {carryOn} from './ask-runs.js';
 import {reply} from './router.js';
 
 /** An account as the owner's page reads it: the record, and what its computer last reported of it (signed out when
@@ -40,10 +41,19 @@ export function browserAccountRoutes(router) {
   });
   // A deleted account has no one left to sign in as it: its open card is closed like Not now, so its runs go on.
   router.add('DELETE', '/api/browser-accounts/:id', 'owner', async c => {
-    const state = c.store.read(), card = (state.asks || []).find(a => a.id === state.signinPending?.[c.params.id] && isSigninAsk(a) && a.status === 'pending');
-    await c.store.update(s => { removeAccount(s, c.params.id); return {ok: true}; });
-    // The card may be answered between the read and the delete (it lapsed, a hand back): the delete still happened.
-    if (card) await answerSigninFlow(c.store, card.id, {signedIn: false, actor: c.actor.email}).catch(error => { if (error?.status !== 409) throw error; });
+    // The account and its open sign-in card are removed in one store update, so a failure cannot leave a card pointing at an
+    // account that is gone — or an account gone with a card still open on it (handoff §6.2 #45). `releaseSignin` is pure over
+    // the state, so it runs inside the same write; a card that lapsed meanwhile is simply not pending any more.
+    const out = await c.store.update(s => {
+      const card = (s.asks || []).find(a => a.id === s.signinPending?.[c.params.id] && isSigninAsk(a) && a.status === 'pending') || null;
+      const released = card ? releaseSignin(s, card.id, {signedIn: false, byBotId: null}) : null;
+      removeAccount(s, c.params.id);
+      return {ok: true, card: card?.id || null, runIds: released?.runIds || [], openIds: released?.openIds || []};
+    });
+    // Whatever waited on that card goes on, through the same release path an answer takes: each run is resumed and each
+    // chat's page sent again, a failure is logged and the rest still go on. A failure does not undo the delete, which is
+    // already committed, and a run whose resume write fails is retried by the ask sweep (`orphanedRuns`).
+    await carryOn(c.store, out, {actor: c.actor.email});
     return {ok: true};
   });
 }

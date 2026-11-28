@@ -43,8 +43,9 @@ function quiet(m, run, state) {
   if (m.role !== 'system') return false;
   // An ask is a card only while it waits; once answered (or gone) it leaves the chat, and the work goes on.
   if (m.kind === 'ask') return (state?.asks || []).find(a => a.id === m.askId)?.status !== 'pending';
-  // A page request is only a card while it waits on a person; a bot-to-bot message lives behind the run's line.
-  if (m.kind === 'browser') return requestOfMessage(state, m.id)?.status !== 'pending';
+  // A page request is a card while it waits on a person: for their Allow, or for the account's sign-in (a held page shows
+  // its own `signin` label and says why it is waiting). A bot-to-bot message lives behind the run's line.
+  if (m.kind === 'browser') return !['pending', 'signin'].includes(requestOfMessage(state, m.id)?.status);
   if (m.kind === 'browser-result' || m.kind === 'peer') return true;
   // A send held for Undo, and what became of it, are the owner's to see; every other connector line is not.
   if (m.kind === 'connector' || m.kind === 'connector-error') return !(m.undoUntil || m.activityId || String(m.id).startsWith('send-'));

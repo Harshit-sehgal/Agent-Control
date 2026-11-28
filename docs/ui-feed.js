@@ -9,14 +9,14 @@
  * Atlas") and opens the hops, the cards that wait on the owner, and a failure that
  * ended a run. What a bot read, which connector it used, and the lines a page or
  * connector call left on the way are stored but not shown (tests/clean-feed.test.js). */
-import {handoffs, hopLine, progressPill} from './ui-company.js?v=f5b4940752';
-import {isRunNote, runBelongsToChat} from './ui-model.js?v=f5b4940752';
-import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=f5b4940752';
-import {setupCardOf, setupDone} from './setup.js?v=f5b4940752';
-import {requestOfMessage} from './bot-browser.js?v=f5b4940752';
-import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=f5b4940752';
-import {esc, icon} from './ui-kit.js?v=f5b4940752';
-import {inWords} from './ui-goal.js?v=f5b4940752';
+import {handoffs, hopLine, progressPill} from './ui-company.js?v=467f51b282';
+import {isRunNote, runBelongsToChat} from './ui-model.js?v=467f51b282';
+import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=467f51b282';
+import {setupCardOf, setupDone} from './setup.js?v=467f51b282';
+import {requestOfMessage} from './bot-browser.js?v=467f51b282';
+import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=467f51b282';
+import {esc, icon} from './ui-kit.js?v=467f51b282';
+import {inWords} from './ui-goal.js?v=467f51b282';
 
 const isActive = status => status === 'queued' || status === 'running';
 const isAwaiting = status => String(status || '').startsWith('awaiting');
@@ -43,8 +43,9 @@ function quiet(m, run, state) {
   if (m.role !== 'system') return false;
   // An ask is a card only while it waits; once answered (or gone) it leaves the chat, and the work goes on.
   if (m.kind === 'ask') return (state?.asks || []).find(a => a.id === m.askId)?.status !== 'pending';
-  // A page request is only a card while it waits on a person; a bot-to-bot message lives behind the run's line.
-  if (m.kind === 'browser') return requestOfMessage(state, m.id)?.status !== 'pending';
+  // A page request is a card while it waits on a person: for their Allow, or for the account's sign-in (a held page shows
+  // its own `signin` label and says why it is waiting). A bot-to-bot message lives behind the run's line.
+  if (m.kind === 'browser') return !['pending', 'signin'].includes(requestOfMessage(state, m.id)?.status);
   if (m.kind === 'browser-result' || m.kind === 'peer') return true;
   // A send held for Undo, and what became of it, are the owner's to see; every other connector line is not.
   if (m.kind === 'connector' || m.kind === 'connector-error') return !(m.undoUntil || m.activityId || String(m.id).startsWith('send-'));

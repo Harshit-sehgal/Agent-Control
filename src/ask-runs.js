@@ -55,8 +55,10 @@ export async function answerAskFlow(store, askId, answer, {actor = null, runtime
 
 /** Do what a released sign-in card means: resume each run that waited on it (it goes on only when nothing else holds
  * it), and send each request with no run out again. Returns how many went on. One that fails is logged and the rest
- * still go on, so a store error on one run never leaves the others parked on a card that is already answered. */
-async function carryOn(store, {runIds, openIds}, {actor, runtime, executor}) {
+ * still go on, so a store error on one run never leaves the others parked on a card that is already answered. Every
+ * path that closes a card — an answer, a hand back, a lapse, a deleted account — goes through here, so they all log
+ * the same way and a failed re-dispatch is finished as a failed page, never left `pending`. */
+export async function carryOn(store, {runIds, openIds}, {actor, runtime, executor}) {
   let resumed = 0;
   for (const runId of runIds) {
     try { if (await resumeAfterAsks(store, runId, {executor, runtime, actor})) resumed++; }
