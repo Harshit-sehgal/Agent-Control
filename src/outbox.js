@@ -254,10 +254,14 @@ export async function sendOne(store, id, {now: at = Date.now(), use = null, devi
   const sent = await settleSent(store, id, result, {now: at});
   await store.update(s => {
     logActivity(s, {kind: 'outside', text: `A goal sent an email to ${(call.args?.to || []).join(', ') || 'a recipient'}: "${String(call.args?.subject || '').slice(0, 80)}".`});
-    // A sent item writes its link and id into a collection, so a report can find it (spec §8.2).
+    // A sent item writes its link and id into a collection, so a report can find it (spec §8.2). A goal that keeps no
+    // `sent` collection, or has reached its record cap, is not a failed send: the item itself still carries the result.
+    // Anything else is a bug worth hearing about, so it is not swallowed silently.
     try {
       recordsModuleImport.addRecord(s, claimed.goalId, 'sent', {site: call.args?.to?.[0] || '', lane: claimed.lane, itemId: claimed.id, externalId: result.externalId, url: result.url, sentAt: sent.sentAt}, {fromOutside: false});
-    } catch { /* the goal may keep no `sent` collection; the item itself still has the result */ }
+    } catch (error) {
+      if (!/at most 20,000 records/.test(String(error?.message || ''))) console.error('Outbox sent-record:', error?.message ?? error);
+    }
     return true;
   });
   return {ok: true, status: 'sent', item: itemOf(store, id), result, goal};

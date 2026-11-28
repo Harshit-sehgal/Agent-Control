@@ -69,6 +69,12 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
   };
   walk(blueprint, '');
 
+  // Each part must be a list when it is there. `list()` reads a missing part as empty, but a part of the wrong shape (a
+  // string, an object) would be silently dropped by every later step, so it is refused here instead (found by the hostile-body
+  // walk: `{roles: "nope"}` was applied as an empty team).
+  for (const part of ['roles', 'playbooks', 'lanes', 'collections']) {
+    if (blueprint[part] !== undefined && !Array.isArray(blueprint[part])) add(`A blueprint's ${part} must be a list.`);
+  }
   const roles = list(blueprint.roles), playbooks = list(blueprint.playbooks), lanes = list(blueprint.lanes), collections = list(blueprint.collections);
   if (roles.length > MAX_ROLES) add(`A blueprint may name at most ${MAX_ROLES} roles.`);
   if (playbooks.length > MAX_PLAYBOOKS) add(`A blueprint may name at most ${MAX_PLAYBOOKS} playbooks.`);

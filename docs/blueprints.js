@@ -8,8 +8,8 @@
  *   applies through the card; a model's block cannot widen what a bot may do.
  * - **Only the owner's Apply changes the team.** In Phase 7 every change is a card; the sorting below only classifies.
  */
-import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=80404da484';
-import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=80404da484';
+import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=0635472b3a';
+import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=0635472b3a';
 
 /** The newest versions kept per goal, oldest dropped first (spec §9.4). */
 export const MAX_VERSIONS = 50;
@@ -69,6 +69,12 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
   };
   walk(blueprint, '');
 
+  // Each part must be a list when it is there. `list()` reads a missing part as empty, but a part of the wrong shape (a
+  // string, an object) would be silently dropped by every later step, so it is refused here instead (found by the hostile-body
+  // walk: `{roles: "nope"}` was applied as an empty team).
+  for (const part of ['roles', 'playbooks', 'lanes', 'collections']) {
+    if (blueprint[part] !== undefined && !Array.isArray(blueprint[part])) add(`A blueprint's ${part} must be a list.`);
+  }
   const roles = list(blueprint.roles), playbooks = list(blueprint.playbooks), lanes = list(blueprint.lanes), collections = list(blueprint.collections);
   if (roles.length > MAX_ROLES) add(`A blueprint may name at most ${MAX_ROLES} roles.`);
   if (playbooks.length > MAX_PLAYBOOKS) add(`A blueprint may name at most ${MAX_PLAYBOOKS} playbooks.`);
