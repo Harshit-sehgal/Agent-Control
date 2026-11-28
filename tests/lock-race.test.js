@@ -71,3 +71,19 @@ test('a refresh does nothing to a lock another process replaced', t => {
   assert.notEqual(new Date(fs.statSync(file).mtime).getTime(), at.getTime(), 'it did not touch the other lock');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).token, 'other');
 });
+
+test('a server-started run holds the lock through its drain, so a pair is refused until it finishes', t => {
+  const d = dir(t), file = path.join(d, 'state.lock');
+  // The run took the lock at start-up (`lockOrFail({required: false})`).
+  const running = takeLock(file, {pid: 606});
+  assert.equal(running.status, 'taken');
+  // The server tells it to stop. The pool drains — running tasks finish and report — and only then is the lock given back.
+  // For that whole window the lock is still this process's, so a `pair` that starts now is refused, not run against a
+  // config the draining run may still write.
+  assert.equal(takeLock(file, {pid: 707, alive: pid => pid === 606}).status, 'held', 'a pair waits for the drain');
+  // The drain finished: the run releases, and the pair takes it.
+  releaseLock(running.lock);
+  const paired = takeLock(file, {pid: 707});
+  assert.equal(paired.status, 'taken', 'the pair goes once the run has drained');
+  releaseLock(paired.lock);
+});

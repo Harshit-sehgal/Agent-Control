@@ -152,6 +152,20 @@ test('#19: the owner-only routes answer 404, the limit and a duplicate by name',
   assert.equal((await member('DELETE', `/api/browser-accounts/${first.body.id}`)).status, 403);
 });
 
+test('a route body naming `storage: "profile"` is refused with the one sentence, never stored', async t => {
+  const {owner, pcId, store} = await rig(t);
+  // The pure rule refuses it; the route must reach that rule rather than store the field as it came.
+  const refused = await owner('POST', '/api/browser-accounts', {name: 'Own browser', site: 'crm.example.com', deviceId: pcId, storage: 'profile'});
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error, 'An account with its own browser is not available yet. Use cookies.');
+  // Nothing was written.
+  assert.equal((store.read().browserAccounts || []).length, 0);
+  // And the default is still cookies, so a body that says nothing gets the working kind.
+  const made = await owner('POST', '/api/browser-accounts', {name: 'CRM', site: 'crm.example.com', deviceId: pcId});
+  assert.equal(made.status, 201);
+  assert.equal(made.body.storage, 'cookies');
+});
+
 test('#19: the cap is twenty, and the twenty-first is refused by name', async t => {
   const {owner, pcId} = await rig(t);
   for (let i = 0; i < 20; i++) {
