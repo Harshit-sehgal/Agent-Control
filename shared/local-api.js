@@ -509,6 +509,16 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
     return {service: publicProfile(found)};
   }
+  // A goal's own status (and its title or brief): the same fields the server's PATCH reads, so Pause and Archive work here.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)$/)) && method === 'PATCH') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    if (body.status !== undefined && !['active', 'paused', 'archived'].includes(body.status)) throw Object.assign(new Error('That is not a goal status.'), {status: 400});
+    for (const field of ['title', 'brief', 'status']) if (body[field] !== undefined) goal[field] = cleanText(body[field], field === 'title' ? 200 : 4000);
+    goal.updatedAt = new Date().toISOString();
+    save(state);
+    return {goal};
+  }
   // A goal's notebook: the demo keeps its lines in the snapshot, so the page and the stand-up read the same thing here.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/notes$/)) && (method === 'GET' || method === 'POST')) {
     const goal = (state.goals || []).find(g => g.id === m[1]);
