@@ -131,6 +131,11 @@ export function createLiveHub({now = Date.now, waitMs = LIVE_WAIT_MS} = {}) {
     const early = spaces.get(keyOf(workspaceId, null));
     if (early && !spaces.has(keyOf(workspaceId, agentId))) { spaces.delete(keyOf(workspaceId, null)); early.agentId = agentId; spaces.set(keyOf(workspaceId, agentId), early); }
     lastPoller.set(workspaceId, agentId);
+    // Every poll is a chance to forget a computer that stopped for good. A space is only dropped by `drop()` when the
+    // owner revokes a computer; one that was simply unplugged left its viewers, tabs, holds and frames in memory for the
+    // life of the process. A parked space is kept (its poll still answers on its own timer), and a dead one is not alive
+    // by definition, so this cannot take a live one.
+    if (spaces.size > 4) for (const [key, other] of [...spaces]) if (!alive(other)) spaces.delete(key);
     const sp = space(workspaceId, agentId);
     sp.polledAt = now();
     sp.tabs = new Map((Array.isArray(report?.tabs) ? report.tabs : []).slice(0, 50).filter(t => typeof t?.botId === 'string')

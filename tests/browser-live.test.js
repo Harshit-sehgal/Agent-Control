@@ -282,3 +282,43 @@ test('a frame is never written to the database or any file', async t => {
     assert.equal(bytes.includes(Buffer.from('secret.example.com/inbox')), false, `${name} holds no page address from the live view`);
   }
 });
+
+test('a computer that simply stopped does not keep its space for the life of the process', async () => {
+  // `drop()` removes a space when the owner revokes a computer. One that was unplugged, crashed or was re-paired away
+  // left its viewers, tabs, holds and frames behind until the process ended. Every poll now forgets the dead ones.
+  const {createLiveHub, AGENT_FRESH_MS} = await import('../src/browser-live.js');
+  let clock = Date.now();
+  const hub = createLiveHub({now: () => clock});
+  // Ten computers poll once, each with a viewer and a held tab.
+  for (let i = 0; i < 10; i++) {
+    hub.agentSync(WS, `dev-${i}`, {tabs: [{botId: 'bot-a', url: 'https://docs.example.com/', title: 'Docs'}]});
+    hub.view(WS, 'bot-a', {agentId: `dev-${i}`});
+  }
+  // Every one of them goes quiet for longer than a space may live.
+  clock += AGENT_FRESH_MS + 1000;
+  // One live computer polls: the pass that forgets the others runs here.
+  hub.agentSync(WS, 'still-here', {tabs: []});
+  // Nothing of the ten is reachable, and the live one still is.
+  assert.deepEqual(hub.view(WS, 'bot-a', {agentId: 'dev-3'}).agent, false, 'the dead computer serves nobody');
+  assert.equal(hub.view(WS, 'bot-a', {agentId: 'still-here'}).botId, 'bot-a');
+  hub.close();
+});
+
+test('a parked poll is not forgotten, because its answer is still owed', async () => {
+  const {createLiveHub, AGENT_FRESH_MS} = await import('../src/browser-live.js');
+  let clock = Date.now();
+  const hub = createLiveHub({now: () => clock, waitMs: 60000});
+  hub.agentSync(WS, 'dev-1', {tabs: []});
+  // This poll parks: nothing to say, so it waits for a viewer.
+  const parked = hub.agentSync(WS, 'dev-2', {tabs: []});
+  await new Promise(r => setTimeout(r, 10));
+  // Both computers are now past freshness, and a third polls — the pass that would prune a dead space.
+  clock += AGENT_FRESH_MS + 1000;
+  hub.agentSync(WS, 'dev-3', {tabs: []});
+  // dev-2 polls again, which is what wakes a parked poll (`deliver`); if the space had been pruned this would build a new
+  // one with nothing parked, and the old poll would hang for ever.
+  hub.agentSync(WS, 'dev-2', {tabs: []});
+  const answered = await Promise.race([parked, new Promise(r => setTimeout(() => r('never answered'), 2000))]);
+  assert.notEqual(answered, 'never answered', 'a parked space is not pruned');
+  hub.close();
+});
