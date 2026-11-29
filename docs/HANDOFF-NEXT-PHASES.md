@@ -1242,6 +1242,17 @@ These come from Phase 3's final whole-branch review and its per-task reviews. Th
 - two weak tests;
 - the doc wording.
 
+The review of the Phase 3 follow-up PR (#19) also fixed:
+- a card follows its account, not its bot (`signinBotFor` in `shared/asks.js`): Take control opens the tab of a bot
+  that still signs in as the account, so a card whose bot was moved to another account is answered too;
+- the wall is decided by the host showing the form, never by its `next` or `continue` address (`accountWall`);
+- a beat that reports a sign-out late makes no second card after a wall's card was answered (`since` from
+  `recordAccountReports`, used by `signinFromKeeper`), while a sign-out after a card the owner signed in from still
+  makes a new card (the newest card decides).
+
+One edge is left on purpose: when no bot signs in as the account any more, Take control says so and the owner taps
+Not now (or the card lapses after 24 hours).
+
 Every item that was open here at handoff is now closed. Line numbers are from
 Phase 3's tree, so grep before you trust them.
 
@@ -1268,7 +1279,7 @@ Phase 3's tree, so grep before you trust them.
 
 **Optional**
 - **The card of a deleted bot strands another bot's run — DONE.** *Fixed:* a card belongs to its account. When the bot
-  that made it is gone, `openSigninAsk` hands it to another bot that signs in as the account (`signsInAs`), and
+  that made it is gone, `openSigninAsk` hands it to another bot that signs in as the account (`signinBotFor`), and
   `releaseSignin` records the bot that answered it, so the card keeps a name that exists. A card nobody can take over
   is dropped and `signin_pending` cleaned up. Tests: `tests/signin-card-owner.test.js`, and the end-to-end case in
   `tests/signin-release.test.js`.

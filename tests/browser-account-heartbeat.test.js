@@ -505,7 +505,7 @@ test('a first report of signed out, a new account or one after a restore, posts 
   assert.deepEqual(agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-out'}]), [], 'a first finding after a restore is not a fall');
   // And a fall from a real signed-in finding still is, so the rule did not just stop telling anyone.
   agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-in'}]);
-  assert.deepEqual(agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-out'}]), [A], 'a real fall is still told');
+  assert.deepEqual(agent.recordAccountReports(store, deviceId, [{id: A, state: 'signed-out'}]).map(f => f.id), [A], 'a real fall is still told');
 });
 
 test('a restored jar found lost after a restart posts the card: unknown, then signed out', async t => {

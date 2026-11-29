@@ -29,7 +29,7 @@
 import {fail} from './errors.js';
 import {cleanText} from './core.js';
 import {logActivity} from './activity-log.js';
-import {MAX_CONTEXT_MESSAGES} from './bot-settings.js';
+import {MAX_CONTEXT_MESSAGES, botSettings} from './bot-settings.js';
 import {botKey} from './memory.js';
 
 /** What every bot may do without a grant. */
@@ -428,28 +428,30 @@ export function createSigninAsk(state, {botId, runId = null, chatKey = null, acc
   return ask;
 }
 
-/** The account's open sign-in card, or null. An entry whose ask is gone or settled, or whose bot left the roster, is
- * dropped from the map here, so a stale one never blocks a new card. */
-/** The bot that signs in as an account, if any: the first in roster order whose owner-only `browserAccount` names it. */
-function signsInAs(state, accountId) {
-  for (const group of state.groups || []) for (const bot of group.bots || []) if (bot.settings?.browserAccount === accountId) return bot;
-  return null;
+/** The bot whose tab answers a sign-in card: the card's own bot while it still signs in as the card's account, else the
+ * first bot in the roster that does, else null. Take control and Hand back act on a bot's current account, so a card
+ * whose bot moved to another account, or was deleted, is answered through a bot that still uses its account. */
+export function signinBotFor(state, ask) {
+  if (!ask?.accountId) return null;
+  const bots = (state?.groups || []).flatMap(g => g.bots || []);
+  const uses = bot => bot && botSettings(bot).browserAccount === ask.accountId;
+  return (uses(bots.find(b => b.id === ask.botId)) ? ask.botId : bots.find(uses)?.id) || null;
 }
 
 /** The account's open sign-in card, or null.
  *
- * A card belongs to its account, not to the bot that happened to make it: when that bot is deleted, another bot that
- * signs in as the same account takes it over, so the pages held on the card still find it and Hand back still answers
- * it. Only when no bot signs in as the account any more is the card dropped (and `signin_pending` cleaned up). */
+ * A card belongs to its account, not to the bot that happened to make it: when that bot is deleted or moved to another
+ * account, another bot that signs in as the same account takes it over (`signinBotFor`, and `ask.botId` is re-homed),
+ * so the pages held on the card still find it and Hand back still answers it. Only when no bot signs in as the account
+ * any more, or the ask is gone or settled, is the entry dropped from `signin_pending`, so a stale one never blocks a
+ * new card. */
 export function openSigninAsk(state, accountId) {
   const map = state.signinPending;
   if (!map || typeof map !== 'object' || !(accountId in map)) return null;
   const ask = (state.asks || []).find(a => a.id === map[accountId]);
   if (ask && isSigninAsk(ask) && ask.status === 'pending') {
-    if (botIds(state).has(ask.botId)) return ask;
-    // The bot that made it is gone: hand the card to another bot that still signs in as this account.
-    const next = signsInAs(state, accountId);
-    if (next) { ask.botId = next.id; return ask; }
+    const botId = signinBotFor(state, ask);
+    if (botId) { ask.botId = botId; return ask; }
   }
   delete map[accountId];
   return null;

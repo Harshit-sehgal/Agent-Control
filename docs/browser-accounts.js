@@ -7,10 +7,10 @@
  *
  * Pure and browser-safe, no secrets: a jar never reaches this file. The route checks that `deviceId` is a paired
  * computer of the workspace; the rules here check only its shape. */
-import {cleanText} from './core.js?v=8f4a73d71e';
-import {fail} from './errors.js?v=8f4a73d71e';
-import {hostOf, onSite, isSigninHost, signinPage, localHost} from './bot-browser.js?v=8f4a73d71e';
-import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js?v=8f4a73d71e';
+import {cleanText} from './core.js?v=7ac5b56400';
+import {fail} from './errors.js?v=7ac5b56400';
+import {hostOf, onSite, isSigninHost, signinPage, localHost} from './bot-browser.js?v=7ac5b56400';
+import {ACCOUNT_ID, DEVICE_ID, botSettings, pinnedDevice} from './bot-settings.js?v=7ac5b56400';
 
 export const MAX_ACCOUNTS = 20;
 export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'unknown'];
@@ -110,25 +110,24 @@ export {onSite};
 /** Did a task's steps act on the page, with a click or a type? */
 export const stepsAct = steps => (Array.isArray(steps) ? steps : []).some(step => step?.op === 'click' || step?.op === 'type');
 
-/** Is this page the account's sign-in wall? True when the page is a sign-in page (or shows a password field) on the
- * account's site, or when a page on the site ended on an identity provider's sign-in host, whatever its return
- * parameter says. A sign-in page on another site is that site's wall, never this account's. `url` is what was asked
+/** Is this page the account's sign-in wall? True when the page is a sign-in page (or shows a password field) whose own
+ * host is on the account's site, or when a page on the site ended on an identity provider's sign-in host, whatever its
+ * return parameter says. The host showing the form decides, never where its `next` or `continue` would send the
+ * browser: a sign-in page on another site is that site's wall, never this account's, even when it returns here. `url` is what was asked
  * for, `result` is the browser's answer. `clicked` (the task clicked or typed, `stepsAct`): a page that then ends on
  * an identity provider is the bot going through a sign-in it chose ("Continue with Google", an OAuth connect), not
  * the account's wall. A plain read or a navigate the site sends there still is, and so is a click that ends on the
- * site's own sign-in page. The device and the server both decide with this. */
-/** Whether a page came back as its account's own sign-in wall. `url` is the address that was asked for, so a two-step
- * login whose second page has no path word (only a password field) is still found: the page that was *asked for* was
- * the sign-in path. `clicked` is whether the task clicked or typed, because a click on Continue with Google is the bot's
- * own step and a landing on an identity provider after it says nothing about the account. */
+ * site's own sign-in page. A password field on the page that was asked for still counts when the page it ended on has no
+ * path word (a two-step login). The device and the server both decide with this. */
 export function accountWall(site, url, result, {clicked = false} = {}) {
   const r = result && typeof result === 'object' ? result : {};
   const landing = hostOf(r.finalUrl || r.url);
   // The bot's own click took it to an identity provider: that is not a detected wall, and the account's state is left as
   // it was. This also covers a site that is the parent of the IdP host (`google.com` and `accounts.google.com`).
   if (clicked && isSigninHost(landing)) return false;
-  const page = signinPage(result);
-  if (page && onSite(page, site)) return true;
+  // A sign-in page is this account's wall only when the host showing it is on the site, never because its `next` or
+  // `continue` address returns there.
+  if (signinPage(result) && onSite(landing, site)) return true;
   // A password field on the page that was asked for, when the page it ended on has no path word: a two-step login.
   if (signinPage({...r, url: r.finalUrl || r.url}) === null && signinPage({url}) !== null && Array.isArray(r.elements)
     && r.elements.some(e => e && e.tag === 'input' && e.type === 'password') && onSite(landing, site)) return true;
