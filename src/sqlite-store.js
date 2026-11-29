@@ -19,6 +19,7 @@ import path from 'node:path';
 import {initialState} from '../shared/core.js';
 import crypto from 'node:crypto';
 import {sqlite} from './sqlite.js';
+import {fail} from './http.js';
 import * as wf from '../shared/workflow.js';
 import {freshGuard} from '../shared/runaway.js';
 
@@ -834,6 +835,26 @@ export class SqliteStore {
    * waiting. Every change to the cache has to pass through here: a mutation made
    * outside the queue is overwritten by the clone of whichever write was already
    * in flight, and the next write then persists that stale document. */
+  /** Several changes in one read-copy-write: one clone, one commit, one `version` bump.
+   *
+   * A model turn makes several related writes — the bot-work counter, the run's step, the chat line, a memory mark — and
+   * each one cloned the whole document and diffed every table. `structuredClone` of a realistic workspace is 1.4 ms, so a
+   * turn with five of them paid 7 ms of copying to change five fields.
+   *
+   * The steps run in order against one document, and if any throws nothing is written: the same all-or-nothing an update
+   * already gives, for a burst. It returns what the last step returned, so a caller that only wanted the first can still
+   * `await store.update(...)` as before.
+   */
+  batch(steps) {
+    const list = Array.isArray(steps) ? steps : [steps];
+    if (!list.length) fail('A batch needs at least one step.', 400);
+    return this.enqueue(async state => {
+      let result;
+      for (const step of list) result = await step(state);
+      return result;
+    });
+  }
+
   enqueue(fn) {
     const op = this.serial.then(async () => {
       const next = structuredClone(this.cache);

@@ -252,7 +252,16 @@ export async function runBotTask(store,task,{queue=queueGroupRun,available=aiAva
   if(chatIsBusy(s.groupRuns,group,chatKey))throw Object.assign(new Error('A group run is already active. Wait or retry later.'),{status:409});
   // A timer is bot-initiated work: it counts against the runaway guard and is
   // skipped, with a line in its chat, while bots are paused.
-  if(await store.update(st=>noteBotWork(st,'run').paused)){await note(`Scheduled task "${label}" skipped: bots are paused.`);return {skipped:'paused'};}
+  // Two writes for one decision (the guard's counter and the line saying why), so they go in one burst: the same clone and
+  // commit, and a skip cannot leave the counter moved with no line to explain it.
+  // One step, because the guard's counter must be moved once: it answers whether bots are paused, and the line saying so is
+  // written in the same document. A second `noteBotWork` would count the skip twice.
+  const pausedNow=await store.update(st=>{
+    const paused=noteBotWork(st,'run').paused;
+    if(paused)addChatMessages(st,chatKey,[{role:'system',text:`Scheduled task "${label}" skipped: bots are paused.`}],{trusted:true});
+    return paused;
+  });
+  if(pausedNow)return {skipped:'paused'};
   // Queue first. A 409 or a validation error must not leave a "Scheduled task"
   // line for a run that never started; the queue retries those.
   // The daily briefing is given the workspace's facts as they are now (shared/briefing.js), so it reports real work.

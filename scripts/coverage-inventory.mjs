@@ -49,6 +49,7 @@ const REASONS = {
   // Scripts are operator tools run by hand.
   'scripts/backup.mjs': 'Operator script: run by the nightly job, not by the test suite',
   'scripts/coverage-inventory.mjs': 'This inventory itself: a read-only report, checked by its own output and exit code',
+  'scripts/bench.mjs': 'Operator benchmark: builds a throwaway workspace and prints timings; it measures, it does not assert',
   'scripts/reset-password.mjs': 'Operator script: run by hand to reset the owner password',
   // The device process's own entry point.
   'agent/agent.mjs': 'Device entry point: reads argv and a config on disk; the work it drives is tested through agent/*.mjs',
