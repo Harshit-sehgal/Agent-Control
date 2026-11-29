@@ -166,7 +166,7 @@ function scheduleList(bot) {
   const kill = write ? `<p class="pr-note"><button type="button" class="btn" data-action="schedules-kill" data-id="${esc(bot.id)}">${store.state.schedulesPaused ? 'Resume every schedule' : 'Pause every schedule (kill switch)'}</button> ${store.state.schedulesPaused ? 'Every schedule is paused. New ones start paused too.' : 'Stops every timer in the company until you resume it. Runs already in progress finish.'}</p>` : '';
   if (!rows.length) return `${kill}<p class="pr-note">Nothing on a timer. Tell ${esc(bot.name)} something like “every morning at 8, sum up my inbox”, or add one below.</p>`;
   const next = at => { const d = new Date(at); return Number.isNaN(d.getTime()) ? '' : ` · next ${d.toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'})}`; };
-  return `${kill}<div class="cd">${rows.map(r => `<div class="rw memo"><span class="w">${esc(r.what)}<small>${r.paused ? 'Paused · ' : ''}${esc(r.when)}${esc(next(r.nextAt))}</small>${r.lastError ? `<small class="sc-err">Last try failed: ${esc(r.lastError)}</small>` : ''}</span>${write ? `<button type="button" class="memo-x" data-action="${r.paused ? 'schedule-resume' : 'schedule-pause'}" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="${r.paused ? 'Resume' : 'Pause'} this schedule">${r.paused ? 'Resume' : 'Pause'}</button><button type="button" class="memo-x" data-action="schedule-stop" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="Stop this schedule">Stop</button>` : ''}</div>`).join('')}</div>`;
+  return `${kill}<div class="cd">${rows.map(r => `<div class="rw memo"><span class="w">${esc(r.what)}<small>${r.paused ? 'Paused · ' : ''}${esc(r.when)}${esc(next(r.nextAt))}</small>${r.lastError ? `<small class="sc-err">Last try failed: ${esc(r.lastError)}</small>` : ''}</span>${write ? `<button type="button" class="memo-x" data-action="${r.paused ? 'schedule-resume' : 'schedule-pause'}" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="${r.paused ? 'Resume' : 'Pause'} this schedule">${r.paused ? 'Resume' : 'Pause'}</button><button type="button" class="memo-x" data-action="schedule-stop" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="Stop this schedule">Stop</button>${r.lastError ? `<button type="button" class="memo-x" data-action="schedule-retry" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="Try this schedule again">Retry</button>` : ''}` : ''}</div>`).join('')}</div>`;
 }
 /** A bot's watched pages: each says what and how often, when it last looked and last saw a change, and any problem,
  * with Check now, Pause or Resume, and Remove. The page is compared by code; the owner hears only when it changes. */
@@ -441,6 +441,20 @@ export const profileActions = {
     await sync();
     changed();
   },
+  // Moving a bot into this goal: one goal at a time, and the tap that moves it is the owner's (spec §9.2).
+  'goal-move-bot-form': async (form, values) => {
+    await api(`/api/goals/${encodeURIComponent(form.dataset.goal)}/move-bot`, 'POST', {botId: values.botId});
+    await sync();
+    changed();
+    toast('Moved. It works in this goal now.');
+  },
+  // Making a bot the goal's lead: the same PATCH that sets any other field, and the one place the lead is chosen.
+  'goal-lead': async b => {
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}`, 'PATCH', {leadBotId: b.dataset.bot});
+    await sync();
+    changed();
+    toast(`${botName(b.dataset.bot)} leads this goal now.`);
+  },
   // A goal's own status: paused stops its timers, playbooks and runs; archived is done. Both are the owner's, and a paused
   // goal is a state the owner has to be able to leave again.
   'goal-status': async b => {
@@ -453,6 +467,18 @@ export const profileActions = {
     await sync();
     changed();
     toast(verb === 'active' ? 'The goal runs again.' : verb === 'paused' ? 'Paused. Nothing of its own starts until you start it again.' : 'Archived.');
+  },
+  // Deleting every record and notebook line of a goal: the one irreversible thing on this page, so the sheet names the
+  // goal and what goes, and the owner has to type the goal's title to do it (spec §9.1: data is removed only when you
+  // archive a goal and choose to delete it).
+  'goal-data-delete': async b => {
+    const typed = await askSheet('Delete this goal\'s data?', {sub: `Every record and notebook line of "${b.dataset.title}" goes. The goal, its bots and its blueprint stay. This cannot be undone.`, placeholder: 'Type the goal\'s title to confirm', submit: 'Delete the data'});
+    if (typed === null) return;
+    if (String(typed).trim() !== String(b.dataset.title || '').trim()) throw new Error('That is not the goal\'s title, so nothing was deleted.');
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/data`, 'DELETE', {});
+    await sync();
+    changed();
+    toast('The goal\'s data is gone.');
   },
   // The stand-up, on demand: the same run the daily timer starts, with its one line in the group chat.
   'goal-standup': async b => {
@@ -475,6 +501,14 @@ export const profileActions = {
   'watch-check': async b => { await api(`/api/watches/${encodeURIComponent(b.dataset.watch)}/check`, 'POST'); await sync(); refillWatches(b.dataset.id); toast('Checking it within a minute.'); },
   'watch-toggle': async b => { const on = !watchRows(store.state, b.dataset.id).find(r => r.id === b.dataset.watch)?.on; await api(`/api/watches/${encodeURIComponent(b.dataset.watch)}`, 'PATCH', {on}); await sync(); refillWatches(b.dataset.id); toast(on ? 'Watching again.' : 'Paused.'); },
   'watch-remove': async b => { await api(`/api/watches/${encodeURIComponent(b.dataset.watch)}`, 'DELETE'); await sync(); refillWatches(b.dataset.id); toast('No longer watched.'); },
+  // A schedule whose last try failed: retry it now, through the same task route the server serves. It is offered only
+  // where the failure is shown, so a healthy schedule has no extra button.
+  'schedule-retry': async b => {
+    await api(`/api/tasks/${encodeURIComponent(b.dataset.task)}/retry`, 'POST', {});
+    await sync();
+    refillSchedule(b.dataset.id);
+    toast('Trying it again now.');
+  },
   'schedules-kill': async b => { const paused = !!store.state.schedulesPaused; await api(`/api/automation/${paused ? 'resume-all' : 'pause-all'}`, 'POST'); await sync(); refillSchedule(b.dataset.id); toast(paused ? 'Schedules resumed.' : 'All schedules paused.'); },
   'bot-menu': b => (botMenuOpen() ? closeBotMenu() : openBotMenu(b.dataset.id, {opener: b})),
   // The whole job, to read and (for a member) to edit in place: the header shows only its first line.
@@ -657,7 +691,14 @@ export function goalPage(route) {
     </p>
     <h3 class="gl-h3">Brief</h3><p class="gl-brief">${esc(goal.brief) || '<i>No brief yet.</i>'}</p>
     ${metrics ? `<h3 class="gl-h3">Metrics</h3><ul class="gl-list">${metrics}</ul>` : ''}
-    <h3 class="gl-h3">The team</h3><ul class="gl-list">${bots.map(b => `<li class="gl-row"><span class="gl-name">${esc(b.name)}</span></li>`).join('') || '<li class="gl-row"><span class="gl-name">No bots yet.</span></li>'}</ul>
+    <h3 class="gl-h3">The team</h3><ul class="gl-list">${bots.map(b => `<li class="gl-row" data-bot="${esc(b.id)}">
+      <span class="gl-name">${esc(b.name)}</span><span class="gl-value">${esc(b.job || '')}</span>
+      <span class="gl-acts"><button class="mini" data-action="goal-lead" data-goal="${esc(goal.id)}" data-bot="${esc(b.id)}"${b.isLead ? ' disabled' : ''}>${b.isLead ? 'Leads it' : 'Make it lead'}</button></span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">No bots yet.</span></li>'}</ul>
+    ${(view.movable || []).length ? `<form id="goal-move-bot-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a bot to this goal</span>
+      <select name="botId">${view.movable.map(b => `<option value="${esc(b.id)}">${esc(b.name)} — ${esc(b.from)}</option>`).join('')}</select></label>
+      <p class="fld-hint">A bot works in one goal at a time. Moving it here takes it out of its other group.</p>
+      <button class="mini" type="submit">Move it here</button></form>` : ''}
     <h3 class="gl-h3">Ceilings</h3><ul class="gl-list">${ceiling}</ul>
     <h3 class="gl-h3">Outbox</h3><ul class="gl-list">${outbox || '<li class="gl-row"><span class="gl-name">Nothing waiting.</span></li>'}</ul>
     <h3 class="gl-h3">Timers</h3><ul class="gl-list">${timers || '<li class="gl-row"><span class="gl-name">No timers.</span></li>'}</ul>
@@ -670,6 +711,7 @@ export function goalPage(route) {
       <span class="gl-acts"><button class="mini" data-action="lane-toggle" data-id="${esc(l.key)}" data-goal="${esc(goal.id)}" data-verb="${esc(l.action)}">${esc(l.action === 'pause' ? GOAL_CONTROLS.pauseLane : GOAL_CONTROLS.resumeLane)}</button></span>
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
     <h3 class="gl-h3">Records</h3>${recordBlock}
+    <p class="pr-note">${goal.counts?.records || goal.counts?.notes ? `<button class="mini" data-action="goal-data-delete" data-goal="${esc(goal.id)}" data-title="${esc(goal.title)}">Delete the goal's data…</button> <small>${esc(String(goal.counts?.records || 0))} record${(goal.counts?.records || 0) === 1 ? '' : 's'}, ${esc(String(goal.counts?.notes || 0))} notebook line${(goal.counts?.notes || 0) === 1 ? '' : 's'}</small>` : ''}</p>
     <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
     <h3 class="gl-h3">Notebook</h3>
     <form id="goal-note-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a line</span><input name="text" maxlength="500" placeholder="What the team should remember"></label><button class="mini" type="submit">Add</button></form>

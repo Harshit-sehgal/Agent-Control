@@ -200,3 +200,24 @@ test('a goal can be paused, started again and archived from its own page', async
   assert.match(html, /data-action="goal-status"[^>]*data-verb="active"/);
   assert.doesNotMatch(html, /data-action="goal-status"[^>]*data-verb="archived"/);
 });
+
+test('a goal page can take a bot from another group, and name its lead', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  const {store} = await import('../shared/ui-store.js');
+  const s = state();
+  s.groups = [...(s.groups || []), {id: 'lab', name: 'Lab', bots: [{id: 'finder', name: 'Finder', instructions: 'Finds things.'}]}];
+  store.state = s;
+  store.route = {goal: 'g1'};
+  const html = goalPage({goal: 'g1'});
+  // A bot in another group is offered, named with where it comes from.
+  assert.match(html, /id="goal-move-bot-form"/);
+  assert.match(html, /value="finder"[^>]*>Finder/);
+  assert.match(html, /Lab/);
+  // Each bot in the team says its job and can be made the lead.
+  assert.match(html, /data-action="goal-lead"[^>]*data-bot=/);
+  assert.match(html, /Finder/);
+  // A goal with no other group offers no move form at all.
+  s.groups = s.groups.filter(g => g.id !== 'lab');
+  store.state = s;
+  assert.doesNotMatch(goalPage({goal: 'g1'}), /goal-move-bot-form/);
+});

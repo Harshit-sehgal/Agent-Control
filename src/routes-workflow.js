@@ -8,6 +8,7 @@ import * as notifications from './notifications.js';
 import {aiModel} from './ai.js';
 import {aiAvailable, publicAi} from './ai-providers.js';
 import {fail} from './http.js';
+import {goalRecords as rowsOf} from './records.js';
 import {activityPage} from '../shared/activity-log.js';
 import {addWatch, setWatchOn, removeWatch, publicWatch} from '../shared/watches.js';
 import {checkNow} from './watches.js';
@@ -42,7 +43,7 @@ const tagHash = value => crypto.createHash('sha1').update(value).digest('base64u
 /** Keys the browser snapshot may carry. An allowlist: a key added to the document later stays server-side until
  * someone decides the browser needs it. Triggers, held sends and the activity log are deliberately absent. */
 export const SNAPSHOT_KEYS = ['createdAt', 'ai', 'askBasics', 'asks', 'browserRequests', 'chats', 'connectors', 'events', 'goals', 'grants',
-  'groupMessages', 'groupRuns', 'groups', 'guard', 'handsOff', 'limits', 'memory', 'outboxItems', 'runs', 'schedulesPaused', 'settings',
+  'goalRecords', 'groupMessages', 'groupRuns', 'groups', 'guard', 'handsOff', 'limits', 'memory', 'outboxItems', 'runs', 'schedulesPaused', 'settings',
   'tasks', 'templates', 'usage', 'version', 'watches'];
 export function snapshotOf(doc) {
   const s = {};
@@ -79,6 +80,23 @@ export function workflowRoutes(router, {auth}) {
         ...(r.result ? {result: (() => { try { return JSON.parse(r.result); } catch { return null; } })()} : {}),
       }));
     } catch { s.outboxItems = []; }
+    // A goal's records and notebook, newest few per collection: `goalView` reads `state.goalRecords`, and nothing ever set
+    // it, so the goal page's Records and Notebook sections were empty on the real server (the demo filled it in). Bounded
+    // hard here, because the snapshot is metadata and a collection can hold 20,000 rows: 20 per collection, 200 in all.
+    try {
+      const cols = c.store.all?.('SELECT goal_id, collection, COUNT(*) AS n FROM records GROUP BY goal_id, collection') || [];
+      const goalRecords = {};
+      let budget = 200;
+      for (const col of cols.sort((a, b) => String(a.goal_id).localeCompare(String(b.goal_id)))) {
+        if (budget <= 0) break;
+        const take = Math.min(20, budget);
+        goalRecords[col.goal_id] ??= {};
+        // The newest rows of this collection, through the module that owns their shape.
+        goalRecords[col.goal_id][col.collection] = rowsOf(c.store, col.goal_id, col.collection).slice(-take);
+        budget -= take;
+      }
+      s.goalRecords = goalRecords;
+    } catch { s.goalRecords = {}; }
     const hasSavedDefault = s.ai?.providers?.some(provider => provider.id === s.ai.defaultProviderId);
     const model = live ? (s.ai?.defaultModel || (hasSavedDefault ? 'auto' : aiModel())) : null;
     const extra = {aiEnabled: live, aiModel: model, me: {email: me.email, role: me.role, hasPassword: auth.hasPassword?.(me.userId) ?? true}, workspaces: auth.listWorkspaces(me.userId).map(w => ({...w, current: w.id === me.workspaceId})), canCreateWorkspace: auth.roleOf(me.userId) === 'owner', retention: retentionSettings(s),

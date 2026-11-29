@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=3592ccec04';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=3592ccec04';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=3592ccec04';
-import {ceilingsOf, refuseCeiling, ceilingChanges} from './goals.js?v=3592ccec04';
-import {intake} from './intake.js?v=3592ccec04';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=3592ccec04';
-import {publicProfile} from './services.js?v=3592ccec04';
-import {addTemplate, removeTemplate} from './templates.js?v=3592ccec04';
-import {initialState, cleanText} from './core.js?v=3592ccec04';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=3592ccec04';
-import {RETENTION_DEFAULTS} from './retention.js?v=3592ccec04';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=3592ccec04';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=3592ccec04';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=3592ccec04';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=3592ccec04';
-import {createThread, titleFrom} from './threads.js?v=3592ccec04';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=3592ccec04';
-import {simulateGroup} from './group-simulator.js?v=3592ccec04';
-import {BUSY_STATUSES} from './run-state.js?v=3592ccec04';
-import {botSettings} from './bot-settings.js?v=3592ccec04';
-import {denyBrowserRequest} from './bot-browser.js?v=3592ccec04';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=3592ccec04';
-import {applyPreset} from './presets.js?v=3592ccec04';
-import {setLimits} from './limits.js?v=3592ccec04';
-import {activityPage} from './activity-log.js?v=3592ccec04';
-import {withLocalLock} from './locks.js?v=3592ccec04';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=3592ccec04';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=3592ccec04';
+import {briefingMessage} from './briefing.js?v=bc688391ac';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=bc688391ac';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=bc688391ac';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=bc688391ac';
+import {intake} from './intake.js?v=bc688391ac';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=bc688391ac';
+import {publicProfile} from './services.js?v=bc688391ac';
+import {addTemplate, removeTemplate} from './templates.js?v=bc688391ac';
+import {initialState, cleanText} from './core.js?v=bc688391ac';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=bc688391ac';
+import {RETENTION_DEFAULTS} from './retention.js?v=bc688391ac';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=bc688391ac';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=bc688391ac';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=bc688391ac';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=bc688391ac';
+import {createThread, titleFrom} from './threads.js?v=bc688391ac';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=bc688391ac';
+import {simulateGroup} from './group-simulator.js?v=bc688391ac';
+import {BUSY_STATUSES} from './run-state.js?v=bc688391ac';
+import {botSettings} from './bot-settings.js?v=bc688391ac';
+import {denyBrowserRequest} from './bot-browser.js?v=bc688391ac';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=bc688391ac';
+import {applyPreset} from './presets.js?v=bc688391ac';
+import {setLimits} from './limits.js?v=bc688391ac';
+import {activityPage} from './activity-log.js?v=bc688391ac';
+import {withLocalLock} from './locks.js?v=bc688391ac';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=bc688391ac';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=bc688391ac';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -153,6 +153,27 @@ function settleParkedRun(state, runId, ask) {
   storeRunLines(state, run, [{id: crypto.randomUUID(), role: 'system', text: ask.status === 'declined'
     ? `The owner declined: ${ask.detail || ask.action}.`
     : DEMO_ALLOWED[ask.action] || 'This offline demo cannot open pages, so the run stopped here.'}]);
+}
+
+/** A goal as the app reads it: `publicGoal` in `src/routes-goals.js`, field for field, so a demo page and a server page
+ * cannot disagree about what a goal has. The demo keeps its notebook on the goal itself, so `notes` reads the same way. */
+function publicGoalHere(state, goal) {
+  const group = (state.groups || []).find(g => g.id === goal.groupId) || null;
+  const notes = Array.isArray(goal.notes) ? goal.notes : [];
+  const items = (state.outboxItems || []).filter(i => i.goalId === goal.id);
+  return {
+    ...goal,
+    ceilings: ceilingsOf(goal),
+    bots: (group?.bots || []).map(b => ({id: b.id, name: b.name})),
+    standupKey: standupKey(goal.id),
+    notes: notes.slice(-40).reverse(),
+    counts: {
+      records: 0,
+      notes: notes.length,
+      outbox: items.length,
+      drafts: items.filter(i => i.status === 'draft').length,
+    },
+  };
 }
 
 /** One answer to an ask, the same rules and the same reply shape as the server's `POST /api/asks/:id`. */
@@ -447,7 +468,9 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   // A goal's page and the outbox run on the same pure rules here (spec §13.2). A send shows as "sent (demo)" and nothing
   // leaves the page; a timer runs on this page's clock while it is open; a blueprint is checked, diffed and sorted exactly
   // as the server does, and its Apply changes the demo's own state. Devices, accounts and sign-in need the server.
-  if (path === '/api/goals' && method === 'GET') return {goals: (state.goals || []).map(g => ({...g, bots: ((state.groups || []).find(x => x.id === g.groupId)?.bots || []).map(b => ({id: b.id, name: b.name}))}))};
+  // The same shape `publicGoal` serves: a goal page reads `ceilings`, `standupKey`, `notes` and `counts`, so a demo that
+  // spread the raw record showed no ceilings and an empty notebook where the server had both.
+  if (path === '/api/goals' && method === 'GET') return {goals: (state.goals || []).map(g => publicGoalHere(state, g))};
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox$/)) && method === 'GET') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
     if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
@@ -519,6 +542,33 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
     return {goal};
   }
+  // Deleting a goal's data: the goal, its bots and its blueprint stay; every record and notebook line goes.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/data$/)) && method === 'DELETE') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const removed = (goal.notes || []).length;
+    delete goal.notes;
+    save(state);
+    return {removed};
+  }
+  // Moving a bot into a goal: the same `refuseMove` the server calls, so one goal at a time holds here too.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/move-bot$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const botId = String(body.botId || '');
+    const refusal = refuseMove(state, botId, goal.groupId);
+    if (refusal) throw Object.assign(new Error(refusal), {status: 409});
+    const target = (state.groups || []).find(g => g.id === goal.groupId);
+    for (const group of state.groups || []) {
+      const at = (group.bots || []).findIndex(b => b.id === botId);
+      if (at >= 0 && group.id !== goal.groupId) group.bots.splice(at, 1);
+    }
+    const moving = (state.groups || []).flatMap(g => g.bots || []).find(b => b.id === botId);
+    if (moving) target.bots = [...(target.bots || []), moving];
+    delete goal.leadBotId;
+    save(state);
+    return {ok: true, groupId: goal.groupId};
+  }
   // A goal's notebook: the demo keeps its lines in the snapshot, so the page and the stand-up read the same thing here.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/notes$/)) && (method === 'GET' || method === 'POST')) {
     const goal = (state.goals || []).find(g => g.id === m[1]);
@@ -562,6 +612,15 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     change.undoneAt = new Date().toISOString();
     save(state);
     return {ok: true, change};
+  }
+  // A service's acting paths: a navigation to one of them always asks, whatever the profile's `update` says.
+  if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/action-paths$/)) && method === 'POST') {
+    const found = (state.services || []).find(x => x.service === m[1]);
+    if (!found) throw Object.assign(new Error('That service is not defined.'), {status: 404});
+    if (!Array.isArray(body.paths)) throw Object.assign(new Error('Send the paths as a list.'), {status: 400});
+    found.actionPaths = body.paths.map(p => String(p || '').trim()).filter(p => p.startsWith('/') && p.length <= 200).slice(0, 50);
+    save(state);
+    return {service: publicProfile(found)};
   }
   // Trusting a skill: the demo keeps the same `status` the server does, so an untrusted draft stays unrunnable here too.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills\/([A-Za-z0-9_-]+)\/trust$/)) && method === 'POST') {

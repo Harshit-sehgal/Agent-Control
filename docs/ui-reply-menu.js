@@ -8,13 +8,13 @@
  * It closes on Escape, a press outside, a real scroll of the chat (not the one a phone keyboard causes when the ask
  * box gets focus), a route change, and after an action; focus goes back to the reply. On open the first button has
  * focus, never the ask box, so a phone keyboard does not jump up uninvited. */
-import {esc, icon} from './ui-kit.js?v=3592ccec04';
-import {menuItems, showFeedback, quoteText, askText, threadText, askedBefore, togglePin, isPinned, placePopover, PINS_MSG_KEY, HINT_KEY} from './reply-menu.js?v=3592ccec04';
-import {store, conversation, findBot, canWrite, api, sync, loadLocal, saveLocal, changed, onChange} from './ui-store.js?v=3592ccec04';
-import {sendChat, startThread, rerun} from './ui-chat.js?v=3592ccec04';
-import {retryTarget} from './ui-model.js?v=3592ccec04';
-import {botSettings} from './bot-settings.js?v=3592ccec04';
-import {toast} from './ui-dialogs.js?v=3592ccec04';
+import {esc, icon} from './ui-kit.js?v=bc688391ac';
+import {menuItems, showFeedback, quoteText, askText, threadText, askedBefore, togglePin, isPinned, placePopover, PINS_MSG_KEY, HINT_KEY} from './reply-menu.js?v=bc688391ac';
+import {store, conversation, findBot, canWrite, api, sync, loadLocal, saveLocal, changed, onChange} from './ui-store.js?v=bc688391ac';
+import {sendChat, startThread, rerun} from './ui-chat.js?v=bc688391ac';
+import {retryTarget} from './ui-model.js?v=bc688391ac';
+import {botSettings} from './bot-settings.js?v=bc688391ac';
+import {toast} from './ui-dialogs.js?v=bc688391ac';
 
 const REPLY = '#cv-log .cv-bot';
 const HOLD = 420, SLOP = 9, SCROLL_CLOSE = 24, SETTLE_MS = 600;

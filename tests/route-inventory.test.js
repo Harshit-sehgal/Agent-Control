@@ -67,18 +67,41 @@ test('every owner-facing route has a control in the app, and the rest are named 
     'POST /api/tasks/zone',
     // The kill switch is called through a template (`/api/automation/${paused ? ... }`), which a literal scan cannot read.
     'POST /api/automation/pause-all', 'POST /api/automation/resume-all',
+    // `/api/me` is what the sign-in screen asks before there is a snapshot; once signed in, the same three fields arrive in
+    // the snapshot (`extra.me`), so the app never needs it twice.
+    'GET /api/me',
+    // A task queued on a paired computer: the server's own modules queue these, never the UI (the route refuses anything
+    // but a plain browser task, and its own comment says a connector call or a model run never comes through it).
+    'POST /api/agents/:id/tasks',
+    // A goal's records are on its page from the snapshot now, so the query route is for a report or a script, not a tap.
+    'GET /api/goals/:goal/records/:collection', 'POST /api/goals/:goal/records/:collection',
   ]);
   const uiText = fs.readdirSync(path.join(root, 'shared'))
     .filter(f => /^ui-.*\.js$|^app\.js$/.test(f))
     .map(f => fs.readFileSync(path.join(root, 'shared', f), 'utf8')).join('\n');
-  const called = [...uiText.matchAll(/api\(\s*[`'"]([^`'"]+)[`'"]/g)].map(m => m[1]);
+  // Every path the UI names, however it names it: an `api(...)` call, a `fetch('/api/...')`, or a literal in a template.
+  const called = [...uiText.matchAll(/[`'"](\/api\/[^`'"\s]*)/g)].map(m => m[1]);
+  /** A route and a call as the same shape: every `${…}`, `:param` and template segment is `*`, and a path that stops at a
+   * literal segment covers the routes beneath it (`/api/attachments/${id}` is one segment after the prefix). Comparing
+   * whole shapes is what this check needs — a prefix match let `/api/goals/x/records` hide behind any `/api/goals/…`. */
+  const shape = value => String(value)
+    .replace(/\$\{[^}]*\}/g, '*')
+    .replace(/\/:[A-Za-z0-9_]+/g, '/*')
+    .replace(/\?.*$/, '')
+    .replace(/\/$/, '');
+  const calledShapes = called.map(shape);
   const missing = [];
   for (const route of routes()) {
     const key = `${route.method} ${route.path}`;
     if (NOT_UI.has(key)) continue;
-    // A route with a parameter is reached by its literal head; one without, by its whole path.
-    const head = route.path.includes('/:') ? route.path.split('/:')[0] : route.path;
-    if (!called.some(c => c.startsWith(head))) missing.push(key);
+    const want = shape(route.path).split('/').filter(Boolean);
+    const hit = calledShapes.some(call => {
+      const got = call.split('/').filter(Boolean);
+      // The call must reach at least as deep as the route, and agree on every segment it names.
+      if (got.length < want.length) return false;
+      return want.every((seg, i) => seg === got[i] || seg === '*' || got[i] === '*');
+    });
+    if (!hit) missing.push(key);
   }
   assert.deepEqual(missing.sort(), [], 'a route the owner cannot reach is a feature with no door');
 });

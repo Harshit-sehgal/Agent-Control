@@ -613,13 +613,24 @@ async function servicesPanel() {
   const rows = (res.services || []).map(p => entry('key', esc(p.service),
     `${(p.domains || []).join(', ')} · ${Object.keys(p.actions || {}).length} action${Object.keys(p.actions || {}).length === 1 ? '' : 's'}`,
     tag(p.rules?.confirmedByOwner ? 'Rules confirmed' : 'Rules unconfirmed', p.rules?.confirmedByOwner ? 'good' : 'warn'),
-    acts(btn('Confirm rules', 'service-confirm', {id: p.service, small: true})) + (skillLines(p) ? `<div class="ad-skills">${skillLines(p)}</div>` : ''))).join('');
+    acts(btn('Confirm rules', 'service-confirm', {id: p.service, small: true}) + btn('Acting paths', 'service-paths', {id: p.service, small: true, data: {paths: (p.actionPaths || []).join(' ')}})) + (skillLines(p) ? `<div class="ad-skills">${skillLines(p)}</div>` : ''))).join('');
   const installs = `<div class="ad-lbl">Start a goal from a template</div><div class="ad-acts">${BUILT_IN_NAMES.map(n => btn(n, 'goal-template', {id: n, small: true})).join('')}</div>`;
   return group('Services', (rows || note('No service profiles yet. A goal can add one, and its actions ask until you confirm its rules.')) + installs);
 }
 
 /** The event triggers a workspace has: each one's name, its signed webhook address, and Rotate or Delete. The secret comes
  * back once, when a trigger is made, and is never shown again. */
+/** The stdio MCP servers on this computer: named here, added through Connectors, and removable only from here — the list
+ * route existed and nothing called it, so a server added by mistake stayed for ever with no way to see it. */
+async function localServersPanel() {
+  const res = await api('/api/agents/local/mcp').catch(() => null);
+  if (!res || !(res.servers || []).length) return '';
+  const rows = res.servers.map(name => entry('key', esc(name), 'Runs on this computer',
+    tag('stdio', 'good'),
+    acts(btn('Remove', 'local-mcp-remove', {kind: 'danger', id: name, small: true, data: {name}})))).join('');
+  return group('MCP servers on this computer', rows);
+}
+
 async function triggersPanel() {
   const res = await api('/api/triggers').catch(() => null);
   if (!res) return '';
@@ -637,7 +648,7 @@ async function triggersPanel() {
 export async function adminPage(kind) {
   // Connectors and event triggers are the two ways work comes in from outside, so they share one page: the connectors, then
   // the signed webhooks a trigger makes. The trigger routes had no UI at all before this, so nothing could make one.
-  if (kind === 'connectors') return `${connectorsPanel(await loadConnectors())}${await servicesPanel()}${await triggersPanel()}`;
+  if (kind === 'connectors') return `${connectorsPanel(await loadConnectors())}${await servicesPanel()}${await localServersPanel()}${await triggersPanel()}`;
   if (kind === 'ai') {
     const res = await api('/api/ai');
     // The browser-only demo has no providers to manage and says so.
@@ -706,6 +717,24 @@ export const adminActions = {
     await api(`/api/services/${encodeURIComponent(button.dataset.id)}/skills/${encodeURIComponent(button.dataset.action)}/trust`, 'POST', Number.isInteger(version) && button.dataset.version !== '' ? {version} : {});
     await ctx.reload();
     toast('Skill trusted. It can run from the outbox now.');
+  },
+  // Which paths on this service act (a form POST, a delete link). A navigation to one of them always asks, whatever the
+  // profile's `update` says, so a service with no paths declared has no acting-path guard at all (spec §11.4).
+  // Removing a stdio MCP server from this computer. It is the owner's own machine, so the tap is theirs too.
+  'local-mcp-remove': async (button, ctx) => {
+    const ok = await confirmSheet('Remove this MCP server?', {confirm: 'Remove', danger: true, detail: `"${button.dataset.name}" is removed from this computer. A connector using it stops working.`});
+    if (!ok) return;
+    await api(`/api/agents/local/mcp/${encodeURIComponent(button.dataset.name)}`, 'DELETE', {});
+    await ctx.reload();
+    toast('Removed.');
+  },
+  'service-paths': async (button, ctx) => {
+    const typed = await askSheet(`Acting paths for ${button.dataset.id}`, {sub: 'One path per line or space-separated, each starting with /. A visit to one of them always asks before it runs.', value: button.dataset.paths || '', placeholder: '/cart/remove /orders/new', submit: 'Save'});
+    if (typed === null) return;
+    const paths = String(typed).split(/[\s,]+/).map(x => x.trim()).filter(x => x.startsWith('/'));
+    await api(`/api/services/${encodeURIComponent(button.dataset.id)}/action-paths`, 'POST', {paths});
+    await ctx.reload();
+    toast(paths.length ? `${paths.length} acting path${paths.length === 1 ? '' : 's'} saved.` : 'No acting paths: every page on this service is a plain read.');
   },
   'service-confirm': async (button, ctx) => {
     await api(`/api/services/${encodeURIComponent(button.dataset.id)}/confirm`, 'POST', {});
