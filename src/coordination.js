@@ -38,7 +38,7 @@ import {extendLimits, ASK_CEILING} from '../shared/ask-limits.js';
 import {noteBotWork,paused as botsPaused,resumeGuard} from '../shared/runaway.js';
 import {parseOffJob,offJobMessage} from '../shared/off-job.js';
 import {STOPPABLE_STATUSES} from '../shared/run-state.js';
-import {botSettings,groupSettings,threadContext,MAX_STEPS_LIMIT} from '../shared/bot-settings.js';
+import {botSettings,groupSettings,threadContext} from '../shared/bot-settings.js';
 import {stepsCap,limitsOf,FAIL_STREAK,runBudget} from '../shared/limits.js';
 import {addChatMessages} from '../shared/chats.js';
 import {notesToKeep, stripNoteBlocks} from '../shared/notebook.js';

@@ -4,7 +4,6 @@ import https from 'node:https';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import crypto from 'node:crypto';
 import {openStore as openSqliteStore} from './sqlite-store.js';
 import {HSTS_ENABLED} from './http.js';
 import {aiEnabled,aiModel,aiProvider} from './ai.js';

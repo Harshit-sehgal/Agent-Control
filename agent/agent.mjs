@@ -52,7 +52,7 @@ import {reportResult, skipExpired} from './report-result.mjs';
 import {hostAllowed, hostOf, parseAllowlist} from '../shared/bot-browser.js';
 import {resolvePublicAddress, pinnedRequest} from './net-guard.mjs';
 import {findBrowser} from './browser.mjs';
-import {readableHtml, PLAIN_AGENT, readableBody, followRedirect, RedirectRefused, mainImages} from './page-fetch.mjs';
+import {PLAIN_AGENT, readableBody, followRedirect, RedirectRefused, mainImages} from './page-fetch.mjs';
 import {createTaskPool, concurrencyOf} from './task-pool.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

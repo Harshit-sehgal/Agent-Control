@@ -50,7 +50,7 @@ import {browserAccountRoutes} from './routes-browser-accounts.js';
 import {fileRoutes} from './routes-files.js';
 import {goalRoutes} from './routes-goals.js';
 import {serviceRoutes} from './routes-services.js';
-import {startOutbox, settleRestoredItems} from './outbox.js';
+import {startOutbox} from './outbox.js';
 import {pruneAttachments} from './attachments.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'shared');

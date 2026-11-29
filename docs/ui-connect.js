@@ -7,11 +7,11 @@
  *
  * Secrets: an MCP address or header is typed here and sent once; sign-in clients live in the server's .env. The server never
  * answers with one, so nothing on this page can show or log one. */
-import {esc, icon, btn, note, tag, field, textInput, runFullApp, demoList} from './ui-kit.js?v=48c1a0acd0';
-import {api, sync} from './ui-store.js?v=48c1a0acd0';
-import {toast, confirmSheet, openSheet, closeSheet} from './ui-dialogs.js?v=48c1a0acd0';
-import {mcpRows, mcpDraft, statusOf} from './ui-connect-model.js?v=48c1a0acd0';
-import {catalogView, appById, appInputs, connectRequest, connectHow, clientSetupLine, APPS} from './app-catalog.js?v=48c1a0acd0';
+import {esc, icon, btn, note, tag, field, textInput, runFullApp, demoList} from './ui-kit.js?v=8f4a73d71e';
+import {api, sync} from './ui-store.js?v=8f4a73d71e';
+import {toast, confirmSheet, openSheet, closeSheet} from './ui-dialogs.js?v=8f4a73d71e';
+import {mcpRows, mcpDraft, statusOf} from './ui-connect-model.js?v=8f4a73d71e';
+import {catalogView, appById, appInputs, connectRequest, connectHow, clientSetupLine, APPS} from './app-catalog.js?v=8f4a73d71e';
 
 const tools = (connector, label) => {
   const list = Array.isArray(connector?.actions) ? connector.actions : [];

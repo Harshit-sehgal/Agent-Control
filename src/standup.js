@@ -8,9 +8,9 @@
  * Server only. The inside-data rule itself lives in `standupFacts` (`shared/goals.js`), so the demo can run it too; this
  * module assembles the facts from the real tables and writes the two lines.
  */
-import {standupFacts, ceilingsOf, isActive} from '../shared/goals.js';
+import {standupFacts, isActive} from '../shared/goals.js';
 import {NOTES, isMarked} from '../shared/records-rules.js';
-import {notesOf, addRecord, goalRecords} from './records.js';
+import {notesOf, goalRecords} from './records.js';
 import {itemsOf} from './outbox.js';
 import {usageOfGoal} from './usage.js';
 import {addChatMessages, goalOfStandup} from '../shared/chats.js';

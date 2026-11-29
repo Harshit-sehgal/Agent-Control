@@ -1,7 +1,7 @@
 import {cleanText} from '../shared/core.js';
 import {botSettings,maxTokensFor} from '../shared/bot-settings.js';
 import {SUBAGENT_PERMISSION} from '../shared/subagents.js';
-import {normaliseProtocol,inferProtocol,normaliseBaseUrl,isChatModel,DEFAULT_PROTOCOL,cleanEffort} from '../shared/ai-presets.js';
+import {normaliseProtocol,inferProtocol,normaliseBaseUrl,isChatModel,cleanEffort} from '../shared/ai-presets.js';
 import {imageNote} from '../shared/attachments.js';
 import {turnFiles} from './attachments.js';
 import {noteUsage, turnNote} from './usage.js';

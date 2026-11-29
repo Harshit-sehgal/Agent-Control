@@ -7,11 +7,8 @@
 import crypto from 'node:crypto';
 import {fail} from './http.js';
 import {logActivity} from '../shared/activity-log.js';
-import {
-  makeGoal, MAX_GOALS, MAX_VERSIONS, ceilingsOf, ceilingChanges, refuseCeiling, refuseMove, goalOfGroup, goalOfBot,
-  MOVE_REFUSALS, standupKey, budgetLeft, CEILING_BACKSTOP_WORDS,
-} from '../shared/goals.js';
-import {addRecord, upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats, recordsGroups} from './records.js';
+import {makeGoal, MAX_GOALS, MAX_VERSIONS, ceilingsOf, ceilingChanges, refuseCeiling, refuseMove, goalOfGroup, standupKey} from '../shared/goals.js';
+import {upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats} from './records.js';
 import {keepVersion, versionOf, versionIndex} from './goal-versions.js';
 import {collectionShape} from '../shared/records-rules.js';
 import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';

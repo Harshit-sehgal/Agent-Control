@@ -7,7 +7,6 @@
  */
 import {activity,cleanText,initialState} from './core.js';
 import {fail} from './errors.js';
-import {cancelTask} from './tasks.js';
 import {normalizeRetention} from './retention.js';
 import * as contracts from './contracts.js';
 import {pruneChats, releaseChatWork} from './chats.js';
