@@ -7,34 +7,34 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=2a5c7ceebc';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=2a5c7ceebc';
-import {requestOfMessage} from './bot-browser.js?v=2a5c7ceebc';
-import {validHttpUrl} from './core.js?v=2a5c7ceebc';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=2a5c7ceebc';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=2a5c7ceebc';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=2a5c7ceebc';
-import {isPrimary} from './company.js?v=2a5c7ceebc';
-import {hasJob, modelChip} from './ui-profile-model.js?v=2a5c7ceebc';
-import {scheduleTaskBody} from './schedules.js?v=2a5c7ceebc';
-import {briefingTaskBody} from './briefing.js?v=2a5c7ceebc';
-import {feed, fileStrip} from './ui-feed.js?v=2a5c7ceebc';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=2a5c7ceebc';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=2a5c7ceebc';
-import {askCard} from './ui-asks.js?v=2a5c7ceebc';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=2a5c7ceebc';
-import {undoToast} from './ui-settings.js?v=2a5c7ceebc';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=2a5c7ceebc';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=2a5c7ceebc';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=2a5c7ceebc';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=2a5c7ceebc';
-import {toast, confirmSheet} from './ui-dialogs.js?v=2a5c7ceebc';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=2a5c7ceebc';
-import {cliChoice} from './ui-connect-model.js?v=2a5c7ceebc';
-import {connectAppNow} from './ui-connect.js?v=2a5c7ceebc';
-import {appById} from './app-catalog.js?v=2a5c7ceebc';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=2a5c7ceebc';
-import {usageWords} from './usage.js?v=2a5c7ceebc';
+import {OFFJOB_CHOICES} from './off-job.js?v=cf722337cf';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=cf722337cf';
+import {requestOfMessage} from './bot-browser.js?v=cf722337cf';
+import {validHttpUrl} from './core.js?v=cf722337cf';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=cf722337cf';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=cf722337cf';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=cf722337cf';
+import {isPrimary} from './company.js?v=cf722337cf';
+import {hasJob, modelChip} from './ui-profile-model.js?v=cf722337cf';
+import {scheduleTaskBody} from './schedules.js?v=cf722337cf';
+import {briefingTaskBody} from './briefing.js?v=cf722337cf';
+import {feed, fileStrip} from './ui-feed.js?v=cf722337cf';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=cf722337cf';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=cf722337cf';
+import {askCard} from './ui-asks.js?v=cf722337cf';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=cf722337cf';
+import {undoToast} from './ui-settings.js?v=cf722337cf';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=cf722337cf';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=cf722337cf';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=cf722337cf';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=cf722337cf';
+import {toast, confirmSheet} from './ui-dialogs.js?v=cf722337cf';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=cf722337cf';
+import {cliChoice} from './ui-connect-model.js?v=cf722337cf';
+import {connectAppNow} from './ui-connect.js?v=cf722337cf';
+import {appById} from './app-catalog.js?v=cf722337cf';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=cf722337cf';
+import {usageWords} from './usage.js?v=cf722337cf';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -557,13 +557,17 @@ function timerEntry(entry) {
   </div>`;
 }
 
-/** Answer one outbox item; every repaint reads the new status from the snapshot. */
+/** Answer one outbox item; every repaint reads the new status from the snapshot. Each answer says what it did: an Edit
+ * puts the item back to `draft` for the team to change it, so the owner is told that rather than left wondering why the
+ * card came back. */
 async function answerOutbox(id, answer) {
   const item = (store.state?.outboxItems || []).find(i => i.id === id);
   if (!item) throw new Error('That draft is no longer waiting.');
   await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, 'POST', {answer});
   await sync();
   changed();
+  const words = {approve: 'Approved. It goes out in its lane\'s own slot.', edit: 'Sent back to the team as a draft to change. Nothing goes out until it comes back for approval.', drop: 'Dropped. It will not go out.'};
+  if (words[answer]) toast(words[answer]);
 }
 
 export const conversationActions = {
