@@ -36,6 +36,13 @@ export const hashPassword = password => {
   const hash = crypto.scryptSync(String(password), salt, 64, SCRYPT).toString('hex');
   return `scrypt$${SCRYPT.N}$${salt}$${hash}`;
 };
+/** The same hash on the thread pool. scrypt is ~110 ms of CPU by design, and `scryptSync` holds the event loop for all of
+ * it — measured: one hash stalled every other request for 121 ms. Every path a request can reach uses this one. */
+export const hashPasswordAsync = password => {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return new Promise((resolve, reject) => crypto.scrypt(String(password), salt, 64, SCRYPT,
+    (error, hash) => error ? reject(error) : resolve(`scrypt$${SCRYPT.N}$${salt}$${hash.toString('hex')}`)));
+};
 // The stored form is `scrypt$N$salt$hash`. Anything else fails verification.
 const parseStored = stored => {
   const [scheme, n, salt, hash] = String(stored || '').split('$');
@@ -363,6 +370,34 @@ export class Auth {
       this.store.run('UPDATE users SET password_hash=? WHERE id=?', hashPassword(newPassword), row.user_id);
       this.store.run('UPDATE password_resets SET used_at=? WHERE token_hash=?', now(), sha256(String(token)));
       // Any session opened with the old password is no longer trustworthy.
+      this.store.run('UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), row.user_id);
+    });
+    return {ok: true};
+  }
+  /** `changePassword`, with both hashes on the thread pool: verifying the old password and hashing the new one were two
+   * blocking hashes, so one password change stalled the server for ~220 ms. Same answers, same order of checks. */
+  async changePasswordAsync(userId, currentPassword, newPassword, keepSessionId = null) {
+    const row = this.store.get('SELECT password_hash FROM users WHERE id=?', userId);
+    if (!row) throw Object.assign(new Error('Account not found.'), {status: 404});
+    if (parseStored(row.password_hash) && !(await verifyPasswordAsync(currentPassword, row.password_hash))) throw Object.assign(new Error('Current password is incorrect.'), {status: 401});
+    if (String(newPassword || '').length < 8) throw Object.assign(new Error('Password must be at least 8 characters.'), {status: 400});
+    const hash = await hashPasswordAsync(newPassword);
+    this.store.transaction(() => {
+      this.store.run('UPDATE users SET password_hash=? WHERE id=?', hash, userId);
+      this.store.run('UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND id<>?', now(), userId, keepSessionId || '');
+    });
+    return {ok: true};
+  }
+  /** `consumePasswordReset`, with the new hash on the thread pool. */
+  async consumePasswordResetAsync(token, newPassword) {
+    const row = this.store.get('SELECT user_id, expires_at, used_at FROM password_resets WHERE token_hash=?', sha256(String(token || '')));
+    if (!row || row.used_at) throw Object.assign(new Error('This reset link is not valid.'), {status: 400});
+    if (Date.parse(row.expires_at) < Date.now()) throw Object.assign(new Error('This reset link has expired. Request a new one.'), {status: 400});
+    if (String(newPassword || '').length < 8) throw Object.assign(new Error('Password must be at least 8 characters.'), {status: 400});
+    const hash = await hashPasswordAsync(newPassword);
+    this.store.transaction(() => {
+      this.store.run('UPDATE users SET password_hash=? WHERE id=?', hash, row.user_id);
+      this.store.run('UPDATE password_resets SET used_at=? WHERE token_hash=?', now(), sha256(String(token)));
       this.store.run('UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), row.user_id);
     });
     return {ok: true};

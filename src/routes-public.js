@@ -185,7 +185,7 @@ export function publicRoutes(router, {auth, workspaces, version, metrics = null}
     // Cheap to try many tokens locally; same per-IP budget as forgot/login.
     attempt(`reset:${clientIp(c.req)}`, LOGIN_ATTEMPTS);
     const b = await c.body();
-    auth.consumePasswordReset(b.token, b.password);
+    await auth.consumePasswordResetAsync(b.token, b.password);
     return {ok: true};
   });
 
