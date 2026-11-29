@@ -376,8 +376,20 @@ export function groupRoutes(router) {
     return {closed: true, requestId: requestId || null, url: page?.url || null};
   });
 
-  // Conversation history. It is part of the state snapshot, so there is no
-  // separate read route; these two keep it current.
+  // Conversation history. The snapshot carries a window of each chat (see `snapshotOf`), and this route reads further
+  // back: a page that scrolls up asks for the messages before the ones it has, `limit` at a time, so a 300-message chat
+  // does not have to be in every poll. A key the caller may not read is refused by the same check the snapshot uses.
+  router.add('GET', '/api/chats/:key/messages', 'member', c => {
+    const query = new URL(c.req.url, 'http://local').searchParams;
+    const limit = Math.min(Math.max(Number(query.get('limit')) || 100, 1), chats.MAX_CHAT_MESSAGES);
+    const before = query.get('before') || null;
+    const list = (c.store.read().chats || {})[c.params.key] || [];
+    // `before` is a message id: everything older than it. A message that has since left the window is no anchor, so the
+    // newest `limit` are returned, which is what a caller that lost its place wants.
+    const at = before ? list.findIndex(m => m.id === before) : -1;
+    const end = at > 0 ? at : list.length;
+    return {messages: list.slice(Math.max(0, end - limit), end), total: list.length};
+  });
   router.add('POST', '/api/chats/:key/messages', 'member', async c => {
     const b = await c.body();
     return c.store.update(s => chats.addChatMessages(s, c.params.key, Array.isArray(b.messages) ? b.messages : [b]));

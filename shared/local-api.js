@@ -413,6 +413,16 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   if ((m = path.match(/^\/api\/tasks\/([a-f0-9-]+)$/)) && method === 'DELETE') { const r = cancelTask(state, m[1]); save(state); return r; }
   // Conversation history, stored with the rest of the browser-local state.
   if (path === '/api/attachments' && method === 'POST') { const r = attachLocal(state, body); save(state); return r; }
+  // Reading a chat's history before the snapshot's window: the same window the server keeps.
+  if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'GET') {
+    const q = new URL('http://local' + (path.includes('?') ? path.slice(path.indexOf('?')) : ''), 'http://local').searchParams;
+    const list = (state.chats || {})[m[1]] || [];
+    const limit = Math.min(Math.max(Number(q.get('limit')) || 100, 1), 300);
+    const before = q.get('before');
+    const at = before ? list.findIndex(x => x.id === before) : -1;
+    const end = at > 0 ? at : list.length;
+    return {messages: list.slice(Math.max(0, end - limit), end), total: list.length};
+  }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'POST') { const r = addChatMessages(state, m[1], Array.isArray(body.messages) ? body.messages : [body]); save(state); return r; }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)$/)) && method === 'DELETE') { const r = clearChat(state, m[1]); cancelRunsForChat(state, m[1], 'Chat cleared.'); save(state); return r; }
   // Durable memory: the rulebook and chat recap are part of local state, so a
