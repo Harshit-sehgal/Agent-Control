@@ -39,7 +39,7 @@ function needsStore(store) {
 }
 
 const goalOf = (store, id) => {
-  const goal = (store.read().goals || []).find(g => g.id === id);
+  const goal = (store.readonly().goals || []).find(g => g.id === id);
   if (!goal) fail('Goal not found.', 404);
   return goal;
 };
@@ -222,7 +222,7 @@ export async function rescheduleBatch(store, goalId, laneKey, {now: at = Date.no
 /** The timers that are waiting now, one per scheduled item of a goal: the queue's own rows, so a restart does not move
  * a drawn window (spec §8.1, §9.4). */
 export async function pendingTimers(store, goalId) {
-  return (store.read().tasks || []).filter(t => t.kind === 'timer' && t.payload?.goalId === goalId && ['queued', 'paused'].includes(t.status));
+  return (store.readonly().tasks || []).filter(t => t.kind === 'timer' && t.payload?.goalId === goalId && ['queued', 'paused'].includes(t.status));
 }
 
 /** Send one approved item, now. Claimed `sending` before the call, so a crash is `unknown` rather than a second send;
@@ -239,7 +239,7 @@ export async function sendOne(store, id, {now: at = Date.now(), use = null, devi
   // The claim is the gate: a second caller gets the 409 that says it is under way or already settled.
   const claimed = await claimSend(store, id, {now: at});
   const send = use || ((connector, tool, args) => import('./connector-use.js').then(m => m.useConnector(store, connector, tool, args, {deviceId})));
-  const goal = (store.read().goals || []).find(g => g.id === claimed.goalId) || null;
+  const goal = (store.readonly().goals || []).find(g => g.id === claimed.goalId) || null;
   const call = claimed.action?.connector || null;
   const skillRef = claimed.action?.skill || null;
   const refuse = async (reason) => {
@@ -249,7 +249,7 @@ export async function sendOne(store, id, {now: at = Date.now(), use = null, devi
   };
   if (!call && !skillRef) return refuse('This item names no connector call and no skill, so nothing went out.');
   if (!call) return sendSkillItem(store, claimed, skillRef, {at, goal, refuse, dispatch});
-  const connector = (store.read().connectors || []).find(c => c.id === call.id) || null;
+  const connector = (store.readonly().connectors || []).find(c => c.id === call.id) || null;
   if (!connector) return refuse(`${call.id} was removed, so nothing was sent.`);
   if ((connector.status || 'ready') !== 'ready') return refuse(`${connector.name} needs reconnecting, so nothing was sent.`);
   let outcome;

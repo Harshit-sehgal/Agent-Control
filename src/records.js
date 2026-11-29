@@ -27,7 +27,7 @@ function needsStore(store) {
 
 /** The goal record, or a 404. Every entry point goes through it, so a row can never name a goal that is gone. */
 function goalOf(store, goalId) {
-  const goal = (store.read().goals || []).find(g => g.id === goalId);
+  const goal = (store.readonly().goals || []).find(g => g.id === goalId);
   if (!goal) fail('Goal not found.', 404);
   return goal;
 }

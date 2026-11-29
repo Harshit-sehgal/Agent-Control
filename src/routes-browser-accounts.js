@@ -28,7 +28,7 @@ function assertPaired(c, body) {
 }
 
 export function browserAccountRoutes(router) {
-  router.add('GET', '/api/browser-accounts', 'owner', c => ({accounts: (c.store.read().browserAccounts || []).map(a => publicAccount(c.store, a))}));
+  router.add('GET', '/api/browser-accounts', 'owner', c => ({accounts: (c.store.readonly().browserAccounts || []).map(a => publicAccount(c.store, a))}));
   router.add('POST', '/api/browser-accounts', 'owner', async c => {
     const b = await c.body();
     assertPaired(c, b);

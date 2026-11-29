@@ -34,7 +34,7 @@ async function open(store, requestId, {actor, runtime}) {
 export async function answerAskFlow(store, askId, answer, {actor = null, runtime, executor, until = null} = {}) {
   // A sign-in card is closed by Not now here, or by a hand back (`finishSignin`); Allow and Always allow fall through to
   // `answerAsk`, which refuses them.
-  if (answer === 'decline' && isSigninAsk(store.read().asks.find(a => a.id === askId))) {
+  if (answer === 'decline' && isSigninAsk(store.readonly().asks.find(a => a.id === askId))) {
     const {ask, resumed} = await answerSigninFlow(store, askId, {signedIn: false, actor, runtime, executor});
     return {ask, resumed: resumed > 0};
   }

@@ -57,7 +57,7 @@ export function timerRefusal(state, timer, {nowMs = Date.now(), items = null} = 
  * under a pinned test (or a replayed one) — every time read here goes through it. */
 export async function fireTimer(store, task, {now = Date.now()} = {}) {
   const timer = task.payload?.timer || {};
-  const goal = (store.read().goals || []).find(g => g.id === task.payload?.goalId);
+  const goal = (store.readonly().goals || []).find(g => g.id === task.payload?.goalId);
   const {itemOf, itemsOf, sendOne} = await import('./outbox.js');
   const item = timer.then?.outbox ? itemOf(store, timer.then.outbox) : null;
   // A forged or stale payload must not release another goal's item: the item has to belong to this timer's goal.
@@ -121,7 +121,7 @@ export async function noteFailure(store, goalId, playbookKey) {
 
 export async function runPlaybookStep(store, task, {enqueue} = {}) {
   const {goalId, playbook, step = 0} = task.payload || {};
-  const goal = (store.read().goals || []).find(g => g.id === goalId);
+  const goal = (store.readonly().goals || []).find(g => g.id === goalId);
   if (!goal) return {stopped: 'goal-gone'};
   // A paused goal is a check a step re-runs like any other, so it says so in the chat rather than stopping silently.
   if (!isActive(goal)) { await say(store, goal, `The playbook "${playbook}" stopped: its goal is paused.`); return {stopped: 'its goal is paused'}; }

@@ -819,6 +819,10 @@ export class SqliteStore {
    * not mutate it: every update replaces the cache with a new object instead
    * of changing the old one, so what a caller holds stays a consistent view. */
   peek() { return this.cache; }
+  /** Read a document that is only looked at: `read()` without the clone. Use it when the caller reads fields off the
+   * document and hands them on, never writing into it — `read()` deep-clones 686 KB, and it was 1.26 ms of two thirds of
+   * this server's request time. `read()` stays the default so a caller that *does* mutate still gets a private copy. */
+  readonly() { return this.cache; }
   /** Rows were written outside `writeCollections` (a restore): forget what the
    * diff remembers, so the next update compares against the file again, and
    * give the document a new version. */

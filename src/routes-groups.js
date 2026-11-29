@@ -187,7 +187,7 @@ function assertAccountPin(c, settings) {
   if (!allows(c.actor.role, 'owner')) fail("Only the owner can choose which browser account a bot signs in as.", 403);
   const id = settings.browserAccount;
   if (typeof id !== 'string' || !id) return; // empty or null clears it
-  if (!(c.store.read().browserAccounts || []).some(a => a.id === id)) fail("That browser account does not exist. Choose one in Settings → Local agents, or use the computer's own browser.");
+  if (!(c.store.readonly().browserAccounts || []).some(a => a.id === id)) fail("That browser account does not exist. Choose one in Settings → Local agents, or use the computer's own browser.");
 }
 
 /** Which connected apps a bot may use is the owner's choice, and only connections that exist (spec §5.4). A body with no
@@ -197,7 +197,7 @@ function assertConnectionPin(c, settings) {
   if (!allows(c.actor.role, 'owner')) fail('Only the owner can choose which connected apps a bot may use.', 403);
   const list = settings.connections;
   if (!Array.isArray(list)) return;
-  const have = new Set((c.store.read().connectors || []).map(x => x.id));
+  const have = new Set((c.store.readonly().connectors || []).map(x => x.id));
   const gone = list.filter(id => !have.has(id));
   if (gone.length) fail(`That connection does not exist: ${gone.join(', ')}. Choose one in Settings → Connectors.`);
 }
@@ -329,19 +329,19 @@ export function groupRoutes(router) {
   // aliases for one phase: approve is Allow, deny is Decline. A request with no ask (made before asks
   // existed) still goes the old way. Both need the owner or an admin, like the asks.
   router.add('POST', '/api/browser-requests/:id/approve', 'admin', async c => {
-    const request = (c.store.read().browserRequests || []).find(r => r.id === c.params.id);
+    const request = (c.store.readonly().browserRequests || []).find(r => r.id === c.params.id);
     if (request?.askId) {
       await answerAskFlow(c.store, request.askId, 'allow', {actor: c.actor.email});
-      return c.store.read().browserRequests.find(r => r.id === c.params.id);
+      return c.store.readonly().browserRequests.find(r => r.id === c.params.id);
     }
     return dispatchBrowserRequest(c.store, c.params.id, {actor: c.actor.email});
   });
   router.add('POST', '/api/browser-requests/:id/deny', 'admin', async c => {
-    const current = (c.store.read().browserRequests || []).find(r => r.id === c.params.id);
+    const current = (c.store.readonly().browserRequests || []).find(r => r.id === c.params.id);
     if (!current) fail('Browser request not found.', 404);
     if (current.askId && current.status === 'pending') {
       await answerAskFlow(c.store, current.askId, 'decline', {actor: c.actor.email});
-      return c.store.read().browserRequests.find(r => r.id === c.params.id);
+      return c.store.readonly().browserRequests.find(r => r.id === c.params.id);
     }
     if (current.status === 'dispatched') cancelQueuedBrowserTasks(c.store, current.agentTaskIds);
     const request = await c.store.update(s => denyBrowserRequest(s, c.params.id));
