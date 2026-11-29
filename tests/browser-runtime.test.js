@@ -408,8 +408,10 @@ test('a takeover on one bot is looked at and acted on without waiting for anothe
   const live = await runtime.beginLive({url: 'https://example.com/a', lane: A});
   const busy = runtime.run({url: 'https://example.com/b', lane: B});
   await pause(20);
-  assert.equal((await within(runtime.liveView(live.id), 1000, 'the look waited for B')).title, 'T');
-  assert.equal((await within(runtime.liveAct(live.id, {op: 'click', index: 1}), 1000, 'the action waited for B')).ok, true);
+  // A hang detector: B's step is not released until after these, so a real wait never resolves at all. Generous, because
+  // a tight bound here only fails a loaded machine (`release()` below is what makes it finish).
+  assert.equal((await within(runtime.liveView(live.id), 10000, 'the look waited for B')).title, 'T');
+  assert.equal((await within(runtime.liveAct(live.id, {op: 'click', index: 1}), 10000, 'the action waited for B')).ok, true);
   release();
   await busy;
   await runtime.endLive(live.id);

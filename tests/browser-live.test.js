@@ -36,7 +36,9 @@ test('a poll with nothing to say is answered empty when its wait ends, and a vie
   hub.view(WS, 'bot-a', {});
   const woke = Date.now();
   assert.deepEqual(await parked, {commands: [], watch: 'bot-a'});
-  assert.ok(Date.now() - woke < 30, 'and a viewer woke it at once');
+  // A wake-up is immediate; waiting out the poll would take `LIVE_WAIT_MS` (20 s). One second keeps that distinction and
+  // no longer fails a loaded machine — 30 ms did.
+  assert.ok(Date.now() - woke < 1000, `and a viewer woke it at once (${Date.now() - woke} ms)`);
   hub.close();
 });
 
@@ -158,7 +160,8 @@ test('a task queued for the device answers its parked poll at once, says so once
   const started = Date.now();
   hub.taskQueued(WS, 'dev-1');
   assert.deepEqual(await parked, {commands: [], watch: null, tasks: true});
-  assert.ok(Date.now() - started < 100, 'it did not wait out the poll');
+  // Same shape: a poll is `LIVE_WAIT_MS`, so one second is unambiguous evidence it did not wait for one.
+  assert.ok(Date.now() - started < 1000, `it did not wait out the poll (${Date.now() - started} ms)`);
   hub.taskQueued(WS, 'someone-else');
   assert.deepEqual(await live(hub), {commands: [], watch: null}, 'the flag is said once, and only for this device');
   assert.deepEqual(await other, {commands: [], watch: null});

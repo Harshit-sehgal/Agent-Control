@@ -25,7 +25,9 @@ test('a stopped queue drops out of the health check, and a started one is in it 
     assert.equal(lastSweepAt(store), 0);
     assert.equal(healthOf([store], {lastSweep: lastSweepAt, now: Date.now() + 120000}), true, 'a restore that takes two minutes is not an outage');
     const again = queue.start();
-    assert.ok(Date.now() - lastSweepAt(store) < 1000);
+    // A restart sweeps at once, and the queue's own interval is far longer than a second, so this still tells "ticking"
+    // from "not ticking" while tolerating a loaded machine.
+    assert.ok(Date.now() - lastSweepAt(store) < 10000, 'a restarted queue ticks at once');
     await again();
   } finally {
     await store.close();
