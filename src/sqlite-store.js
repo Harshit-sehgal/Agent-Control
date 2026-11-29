@@ -472,6 +472,14 @@ const MIGRATIONS = [
       created_at TEXT NOT NULL, updated_at TEXT NOT NULL, scheduled_at TEXT, sent_at TEXT);
       CREATE INDEX IF NOT EXISTS outbox_goal ON outbox_items(goal_id, status, fire_at);
       CREATE INDEX IF NOT EXISTS outbox_lane ON outbox_items(lane, status, scheduled_at);`);
+  }},
+  // A goal's kept blueprint versions: each holds a whole blueprint document, so 50 of them per goal in the state document
+  // meant every single store update re-serialised ~500 KB of them. They are read one at a time (Restore), which is a table's
+  // job, not a document's.
+  {to: 18, up(db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS goal_versions (
+      goal_id TEXT NOT NULL, version INTEGER NOT NULL, at TEXT NOT NULL, blueprint TEXT NOT NULL,
+      PRIMARY KEY (goal_id, version));`);
   }}];
 /** Current schema version, derived from the migration list so it cannot drift.
  * Tests and operators read it. */

@@ -528,6 +528,8 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     // The diff the card and the line show is what the apply changed — computed before the record moves, or it
     // would compare the new blueprint with itself and always say "nothing".
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
+    // No table here, so the whole document rides on the record; the page reads `{version, at}` either way.
+    goal.versions = [...(goal.versions || []), {version: (goal.blueprintVersion || 0) + 1, at: new Date().toISOString(), blueprint: goal.blueprint || emptyBlueprint()}].slice(-50);
     goal.blueprint = next;
     goal.blueprintVersion = (goal.blueprintVersion || 0) + 1;
     save(state);

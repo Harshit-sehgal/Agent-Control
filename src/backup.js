@@ -50,7 +50,7 @@ export {fail};
 const EXPORT_TABLES = ['users', 'password_resets', 'workspaces', 'workspace_members', 'agents', 'agent_tasks', 'jobs', 'notifications', 'notification_prefs', 'settings', 'tasks', 'groups', 'bots', 'runs', 'events', 'group_runs', 'group_messages'];
 // Added after the first backups were written: exported when present, and an
 // older file that lacks them still restores.
-const OPTIONAL_TABLES = ['chat_messages', 'memory', 'asks', 'grants', 'activity', 'records', 'outbox_items'];
+const OPTIONAL_TABLES = ['chat_messages', 'memory', 'asks', 'grants', 'activity', 'records', 'outbox_items', 'goal_versions'];
 // X-engage's tables, dropped at schema v11. A backup written before then lists
 // them; it still restores, and their rows are ignored.
 const RETIRED_TABLES = ['candidates', 'drafts', 'evidence'];
@@ -512,6 +512,14 @@ export function importBackup(store, document, {force = false, primaryWorkspace =
       // A goal's records: each row is checked, so a hand-edited file cannot restore a row under a goal that is gone, a
       // collection name that is not one, or a `data` blob that is not JSON (spec §9.4).
       if (name === 'records') rows = rows.map(checkRestoredRecord).filter(Boolean);
+      // A goal's kept blueprint versions: a version is a recorded fact with its own number, so a hand-edited row is dropped
+      // rather than trusted. Its goal must be one the backup restores, and the document must be a blueprint's shape.
+      if (name === 'goal_versions') {
+        const goalIds = new Set((tables.goals || []).map(g => g?.id).filter(Boolean));
+        rows = rows.filter(row => row && goalIds.has(row.goal_id) && Number.isInteger(row.version) && row.version > 0 && typeof row.at === 'string' && typeof row.blueprint === 'string')
+          .map(row => { try { const doc = JSON.parse(row.blueprint); return doc && typeof doc === 'object' ? row : null; } catch { return null; } })
+          .filter(Boolean);
+      }
       if (!rows.length) continue;
       // Column names go into the statement, so only the table's own are used.
       const known = new Set(store.all(`PRAGMA table_info(${name})`).map(c => c.name));
