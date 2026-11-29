@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=d1a4e65c10';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=d1a4e65c10';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=d1a4e65c10';
-import {ceilingsOf, refuseCeiling, ceilingChanges} from './goals.js?v=d1a4e65c10';
-import {intake} from './intake.js?v=d1a4e65c10';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=d1a4e65c10';
-import {publicProfile} from './services.js?v=d1a4e65c10';
-import {addTemplate, removeTemplate} from './templates.js?v=d1a4e65c10';
-import {initialState, cleanText} from './core.js?v=d1a4e65c10';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=d1a4e65c10';
-import {RETENTION_DEFAULTS} from './retention.js?v=d1a4e65c10';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=d1a4e65c10';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=d1a4e65c10';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=d1a4e65c10';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=d1a4e65c10';
-import {createThread, titleFrom} from './threads.js?v=d1a4e65c10';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=d1a4e65c10';
-import {simulateGroup} from './group-simulator.js?v=d1a4e65c10';
-import {BUSY_STATUSES} from './run-state.js?v=d1a4e65c10';
-import {botSettings} from './bot-settings.js?v=d1a4e65c10';
-import {denyBrowserRequest} from './bot-browser.js?v=d1a4e65c10';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=d1a4e65c10';
-import {applyPreset} from './presets.js?v=d1a4e65c10';
-import {setLimits} from './limits.js?v=d1a4e65c10';
-import {activityPage} from './activity-log.js?v=d1a4e65c10';
-import {withLocalLock} from './locks.js?v=d1a4e65c10';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=d1a4e65c10';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=d1a4e65c10';
+import {briefingMessage} from './briefing.js?v=6d2482c1a7';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=6d2482c1a7';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=6d2482c1a7';
+import {ceilingsOf, refuseCeiling, ceilingChanges} from './goals.js?v=6d2482c1a7';
+import {intake} from './intake.js?v=6d2482c1a7';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=6d2482c1a7';
+import {publicProfile} from './services.js?v=6d2482c1a7';
+import {addTemplate, removeTemplate} from './templates.js?v=6d2482c1a7';
+import {initialState, cleanText} from './core.js?v=6d2482c1a7';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=6d2482c1a7';
+import {RETENTION_DEFAULTS} from './retention.js?v=6d2482c1a7';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=6d2482c1a7';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=6d2482c1a7';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=6d2482c1a7';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=6d2482c1a7';
+import {createThread, titleFrom} from './threads.js?v=6d2482c1a7';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=6d2482c1a7';
+import {simulateGroup} from './group-simulator.js?v=6d2482c1a7';
+import {BUSY_STATUSES} from './run-state.js?v=6d2482c1a7';
+import {botSettings} from './bot-settings.js?v=6d2482c1a7';
+import {denyBrowserRequest} from './bot-browser.js?v=6d2482c1a7';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=6d2482c1a7';
+import {applyPreset} from './presets.js?v=6d2482c1a7';
+import {setLimits} from './limits.js?v=6d2482c1a7';
+import {activityPage} from './activity-log.js?v=6d2482c1a7';
+import {withLocalLock} from './locks.js?v=6d2482c1a7';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=6d2482c1a7';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=6d2482c1a7';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -508,6 +508,16 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     found.rules = {...found.rules, confirmedByOwner: true, confirmedAt: new Date().toISOString()};
     save(state);
     return {service: publicProfile(found)};
+  }
+  // A goal's own status (and its title or brief): the same fields the server's PATCH reads, so Pause and Archive work here.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)$/)) && method === 'PATCH') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    if (body.status !== undefined && !['active', 'paused', 'archived'].includes(body.status)) throw Object.assign(new Error('That is not a goal status.'), {status: 400});
+    for (const field of ['title', 'brief', 'status']) if (body[field] !== undefined) goal[field] = cleanText(body[field], field === 'title' ? 200 : 4000);
+    goal.updatedAt = new Date().toISOString();
+    save(state);
+    return {goal};
   }
   // A goal's notebook: the demo keeps its lines in the snapshot, so the page and the stand-up read the same thing here.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/notes$/)) && (method === 'GET' || method === 'POST')) {

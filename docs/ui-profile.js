@@ -5,24 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=d1a4e65c10';
-import {botStatus, botIsManager} from './ui-company.js?v=d1a4e65c10';
-import {primaryOf} from './company.js?v=d1a4e65c10';
-import {resetModelSearch} from './ui-admin.js?v=d1a4e65c10';
-import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=d1a4e65c10';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=d1a4e65c10';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=d1a4e65c10';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=d1a4e65c10';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=d1a4e65c10';
-import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=d1a4e65c10';
-import {sendChat} from './ui-chat.js?v=d1a4e65c10';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=d1a4e65c10';
+import {SHAPES, COLORS, face} from './ui-face.js?v=6d2482c1a7';
+import {botStatus, botIsManager} from './ui-company.js?v=6d2482c1a7';
+import {primaryOf} from './company.js?v=6d2482c1a7';
+import {resetModelSearch} from './ui-admin.js?v=6d2482c1a7';
+import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=6d2482c1a7';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=6d2482c1a7';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=6d2482c1a7';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=6d2482c1a7';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=6d2482c1a7';
+import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=6d2482c1a7';
+import {sendChat} from './ui-chat.js?v=6d2482c1a7';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=6d2482c1a7';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
-} from './ui-profile-model.js?v=d1a4e65c10';
-import {WATCH_EVERY} from './watches.js?v=d1a4e65c10';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=d1a4e65c10';
+} from './ui-profile-model.js?v=6d2482c1a7';
+import {WATCH_EVERY} from './watches.js?v=6d2482c1a7';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=6d2482c1a7';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -441,6 +441,19 @@ export const profileActions = {
     await sync();
     changed();
   },
+  // A goal's own status: paused stops its timers, playbooks and runs; archived is done. Both are the owner's, and a paused
+  // goal is a state the owner has to be able to leave again.
+  'goal-status': async b => {
+    const verb = b.dataset.verb;
+    if (verb === 'archived') {
+      const ok = await confirmSheet('Archive this goal?', {confirm: 'Archive', danger: true, detail: 'Its timers and playbooks stop, and its team stops working. You can bring it back later.'});
+      if (!ok) return;
+    }
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}`, 'PATCH', {status: verb});
+    await sync();
+    changed();
+    toast(verb === 'active' ? 'The goal runs again.' : verb === 'paused' ? 'Paused. Nothing of its own starts until you start it again.' : 'Archived.');
+  },
   // The stand-up, on demand: the same run the daily timer starts, with its one line in the group chat.
   'goal-standup': async b => {
     const out = await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/standup`, 'POST', {});
@@ -636,7 +649,12 @@ export function goalPage(route) {
   }).join('') : '<p class="pr-note">No records yet.</p>';
   const metrics = metricRows(goal, {}, {}).map(m => `<li class="gl-row"><span class="gl-name">${esc(m.name)}</span><span class="gl-value">${esc(m.of)}</span></li>`).join('');
   return `<section class="pg goal" data-goal="${esc(goal.id)}">${bar(back, esc(goal.title))}<div class="pg-body">
-    <p class="pr-note gl-status">${esc(goalStatusLine(view))}</p>
+    <p class="pr-note gl-status">${esc(goalStatusLine(view))}
+      ${goal.status === 'active' ? `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="paused">Pause it</button>`
+        : goal.status === 'paused' ? `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="active">Start it again</button>`
+        : `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="active">Bring it back</button>`}
+      ${goal.status !== 'archived' ? `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="archived">Archive it</button>` : ''}
+    </p>
     <h3 class="gl-h3">Brief</h3><p class="gl-brief">${esc(goal.brief) || '<i>No brief yet.</i>'}</p>
     ${metrics ? `<h3 class="gl-h3">Metrics</h3><ul class="gl-list">${metrics}</ul>` : ''}
     <h3 class="gl-h3">The team</h3><ul class="gl-list">${bots.map(b => `<li class="gl-row"><span class="gl-name">${esc(b.name)}</span></li>`).join('') || '<li class="gl-row"><span class="gl-name">No bots yet.</span></li>'}</ul>

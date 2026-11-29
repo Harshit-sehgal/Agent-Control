@@ -175,3 +175,28 @@ test('a collection says how many rows it holds, and says when the page stops sho
   assert.match(goalPage({goal: 'g1'}), /1 row</);
   assert.doesNotMatch(goalPage({goal: 'g1'}), /more</);
 });
+
+test('a goal can be paused, started again and archived from its own page', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  const {store} = await import('../shared/ui-store.js');
+  const s = state();
+  store.route = {goal: 'g1'};
+  // Running: Pause it, and Archive it.
+  s.goals[0].status = 'active';
+  store.state = s;
+  let html = goalPage({goal: 'g1'});
+  assert.match(html, /data-action="goal-status"[^>]*data-verb="paused"/);
+  assert.match(html, /data-action="goal-status"[^>]*data-verb="archived"/);
+  // Paused: it can be started again, not paused again.
+  s.goals[0].status = 'paused';
+  store.state = s;
+  html = goalPage({goal: 'g1'});
+  assert.match(html, /data-action="goal-status"[^>]*data-verb="active"/);
+  assert.doesNotMatch(html, /data-action="goal-status"[^>]*data-verb="paused"/);
+  // Archived: it can be brought back, and is not offered an Archive tap again.
+  s.goals[0].status = 'archived';
+  store.state = s;
+  html = goalPage({goal: 'g1'});
+  assert.match(html, /data-action="goal-status"[^>]*data-verb="active"/);
+  assert.doesNotMatch(html, /data-action="goal-status"[^>]*data-verb="archived"/);
+});
