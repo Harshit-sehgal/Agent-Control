@@ -5,19 +5,19 @@
  *
  * The look is Settings and Connectors: a titled card (`.st-g`, `.cd`), rows with a switch or a small
  * button on the right, a segmented pill for a choice of few, and one primary action per card. */
-import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=e9e2a55b7c';
-import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=e9e2a55b7c';
-import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=e9e2a55b7c';
-import {templateRows} from './ui-goal.js?v=e9e2a55b7c';
-import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=e9e2a55b7c';
-import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=e9e2a55b7c';
-import {pushStatus, enablePush, disablePush} from './ui-push.js?v=e9e2a55b7c';
-import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=e9e2a55b7c';
-import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=e9e2a55b7c';
-import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=e9e2a55b7c';
-import {updateNeeded} from './device-features.js?v=e9e2a55b7c';
-import {accountRows, accountComputers} from './ui-profile-model.js?v=e9e2a55b7c';
-import {parsePrices, pricesText} from './usage.js?v=e9e2a55b7c';
+import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=4a84c32f94';
+import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=4a84c32f94';
+import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=4a84c32f94';
+import {templateRows} from './ui-goal.js?v=4a84c32f94';
+import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=4a84c32f94';
+import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=4a84c32f94';
+import {pushStatus, enablePush, disablePush} from './ui-push.js?v=4a84c32f94';
+import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=4a84c32f94';
+import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=4a84c32f94';
+import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=4a84c32f94';
+import {updateNeeded} from './device-features.js?v=4a84c32f94';
+import {accountRows, accountComputers} from './ui-profile-model.js?v=4a84c32f94';
+import {parsePrices, pricesText} from './usage.js?v=4a84c32f94';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
 export const ADMIN_PAGES = {notifications: true, workspaces: true, team: true, agents: true, data: true, connectors: true, ai: true};
@@ -623,6 +623,13 @@ async function servicesPanel() {
 /** The stdio MCP servers on this computer: named here, added through Connectors, and removable only from here — the list
  * route existed and nothing called it, so a server added by mistake stayed for ever with no way to see it. */
 async function localServersPanel() {
+  // A stdio MCP server lives on the paired computer's own config, which the Pages demo has not, and its static host serves
+  // no `/api` at all: asking there is a request the browser logs as failed. Ask only where a computer can be.
+  if (isStaticDemo()) return '';
+  // The route answers 409 when this server runs no local agent of its own (`runningAgentDataFile`), and a request that
+  // fails is logged by the browser. Ask only when there is a computer to ask about.
+  const agents = (await api('/api/agents').catch(() => null))?.agents || [];
+  if (!agents.length) return '';
   const res = await api('/api/agents/local/mcp').catch(() => null);
   if (!res || !(res.servers || []).length) return '';
   const rows = res.servers.map(name => entry('key', esc(name), 'Runs on this computer',
