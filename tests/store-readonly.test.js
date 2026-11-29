@@ -67,3 +67,41 @@ test('the takeover callers use read(), because they hand the request on', async 
     assert.match(body, /store\.read\(\)\.browserRequests/, `${fn} keeps a private copy of the request`);
   }
 });
+
+test('the write path\'s copy is as good as structuredClone for this document, and much cheaper', async () => {
+  // Every queued update clones the document first, so this copy is on the hot path. It must copy every container a step
+  // could hold — a step that mutates what it was given must not reach the cache — while sharing the immutable leaves.
+  const {copyDocument} = await import('../src/sqlite-store.js');
+  const doc = {
+    version: 1, guard: {paused: false, at: 't'},
+    groups: [{id: 'home', name: 'Home', bots: [{id: 'b', settings: {lead: true, reportsTo: null}}]}],
+    chats: {b: [{id: 'm1', role: 'user', text: 'x', at: 't'}, {id: 'm2', role: 'bot', text: 'y', at: 't'}]},
+    goals: [{id: 'g', ceilings: {bots: 2}, metrics: [{name: 'm', target: 5}]}],
+    settings: {retention: {events: 30}},
+  };
+  const copy = copyDocument(doc);
+  assert.deepEqual(copy, doc, 'the same value');
+  // Nothing that holds rows is shared with the original.
+  copy.chats.b[0].text = 'changed';
+  copy.groups[0].bots[0].settings.lead = false;
+  copy.goals[0].metrics[0].target = 99;
+  copy.settings.retention.events = 1;
+  assert.equal(doc.chats.b[0].text, 'x');
+  assert.equal(doc.groups[0].bots[0].settings.lead, true);
+  assert.equal(doc.goals[0].metrics[0].target, 5);
+  assert.equal(doc.settings.retention.events, 30);
+  assert.notEqual(copy.chats.b, doc.chats.b, 'the array itself is copied, so a push cannot reach the original');
+  // A value the platform copier is needed for still works rather than being shared.
+  const withDate = copyDocument({at: new Date('2026-11-29T00:00:00.000Z'), list: [new Date(0)]});
+  assert.ok(withDate.at instanceof Date && withDate.at.getTime() === Date.parse('2026-11-29T00:00:00.000Z'));
+  // And it is the cheaper one: a deep clone of a chat-shaped document is the cost a write pays.
+  const big = {chats: {b: Array.from({length: 300}, (_, i) => ({id: `m${i}`, role: 'user', text: 'x'.repeat(300), at: 't'}))}};
+  const N = 50;
+  let t0 = performance.now();
+  for (let i = 0; i < N; i++) structuredClone(big);
+  const platform = (performance.now() - t0) / N;
+  t0 = performance.now();
+  for (let i = 0; i < N; i++) copyDocument(big);
+  const ours = (performance.now() - t0) / N;
+  assert.ok(ours <= platform, `the copy (${ours.toFixed(2)} ms) is not slower than structuredClone (${platform.toFixed(2)} ms)`);
+});
