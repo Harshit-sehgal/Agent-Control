@@ -7,12 +7,12 @@
  *
  * Messages are display records only. Nothing here runs a bot or publishes.
  */
-import {cleanText} from './core.js?v=d5521ffebb';
-import {fail} from './errors.js?v=d5521ffebb';
-import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=d5521ffebb';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=d5521ffebb';
-import {orphanAsks} from './asks.js?v=d5521ffebb';
-import {attachmentRefs} from './attachments.js?v=d5521ffebb';
+import {cleanText} from './core.js?v=ba54038aeb';
+import {fail} from './errors.js?v=ba54038aeb';
+import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=ba54038aeb';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=ba54038aeb';
+import {orphanAsks} from './asks.js?v=ba54038aeb';
+import {attachmentRefs} from './attachments.js?v=ba54038aeb';
 
 export const MAX_CHAT_MESSAGES = 300;
 const MAX_TEXT = 8000;

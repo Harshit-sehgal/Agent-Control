@@ -40,7 +40,10 @@ export function goalView(state, goalId, {now = Date.now()} = {}) {
     id: goal.id,
     goal,
     group,
-    bots: (group?.bots || []).map(b => ({id: b.id, name: b.name})),
+    // The team, with what a page needs to show: its job, whether it leads, and — for the owner — the bots in other groups
+    // a goal could take, since a bot works in one goal at a time and moving it is that owner's tap (spec §9.2).
+    bots: (group?.bots || []).map(b => ({id: b.id, name: b.name, job: String(b.instructions || '').slice(0, 120), isLead: b.settings?.lead === true || goal.leadBotId === b.id})),
+    movable: (state?.groups || []).filter(g => g.id !== goal.groupId).flatMap(g => (g.bots || []).map(b => ({id: b.id, name: b.name, from: g.name || g.id}))).slice(0, 100),
     ceilings: ceilingsOf(goal),
     budget: budgetLeft(goal, used),
     used,
