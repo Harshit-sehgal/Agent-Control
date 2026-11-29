@@ -295,4 +295,19 @@ Two costs this measured, and what they were:
   re-serialised them (566 KB of the document). They are their own table now
   (`goal_versions`, schema v18): 4.2x faster per store update.
 
-If it ever gets slow again, read `slow` before changing anything.
+If it ever gets slow again, read `slow` before changing anything. `npm run bench`
+builds a throwaway workspace (six bots, 300-message chats, 200 runs, 20 goals x 50
+versions) and prints each hot path, so a change can be measured rather than argued
+about. On the machine these numbers came from, idle:
+
+| Path | Before | After | Why |
+|---|---|---|---|
+| `GET /api/state` payload | 661 KB | 131 KB | each chat's newest 50, the newest 40 runs |
+| `GET /api/state` | 1.00 ms | 0.27 ms | the payload, and no clone on the read path |
+| `store.read()` | 1.26 ms | 0.00 ms (`readonly()`) | it deep-cloned the whole document |
+| `store.update`, one field | 3.35 ms | 1.97 ms | versions out of the document, a cheaper copy |
+| five related writes | 16.3 ms | 3.3 ms | `store.batch()` |
+| reopen the database | - | 13 ms | unchanged; it was never the problem |
+
+A bench run while something else is compiling is five times slower than these: run
+it twice, idle, before believing a regression.
