@@ -70,7 +70,7 @@ test('every route the UI calls is answered by the demo, or is one it refuses on 
   // The routes the demo does not serve are the ones that need a real server, and the demo's own fallback says so with a 404
   // and a sentence. Each is named here, so a *new* unserved route fails this test instead of hiding among them.
   const REFUSED_ON_PURPOSE = [
-    '/api/agents/*', '/api/ai/bots/*', '/api/ai/providers/*', '/api/ai/providers/*/models', '/api/ai/providers/*/test',
+    '/api/agents/*', '/api/agents/local/mcp/*', '/api/ai/bots/*', '/api/ai/providers/*', '/api/ai/providers/*/models', '/api/ai/providers/*/test',
     '/api/browser-accounts/*', '/api/browser-live/*/input', '/api/browser-live/*/takeover',
     '/api/browser-requests/*/approve', '/api/browser-requests/*/deny',
     '/api/connectors/*', '/api/connectors/*/refresh', '/api/credentials/*', '/api/credentials/*/reveal',

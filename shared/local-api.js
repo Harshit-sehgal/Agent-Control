@@ -542,6 +542,15 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
     return {goal};
   }
+  // Deleting a goal's data: the goal, its bots and its blueprint stay; every record and notebook line goes.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/data$/)) && method === 'DELETE') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const removed = (goal.notes || []).length;
+    delete goal.notes;
+    save(state);
+    return {removed};
+  }
   // Moving a bot into a goal: the same `refuseMove` the server calls, so one goal at a time holds here too.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/move-bot$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
@@ -603,6 +612,15 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     change.undoneAt = new Date().toISOString();
     save(state);
     return {ok: true, change};
+  }
+  // A service's acting paths: a navigation to one of them always asks, whatever the profile's `update` says.
+  if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/action-paths$/)) && method === 'POST') {
+    const found = (state.services || []).find(x => x.service === m[1]);
+    if (!found) throw Object.assign(new Error('That service is not defined.'), {status: 404});
+    if (!Array.isArray(body.paths)) throw Object.assign(new Error('Send the paths as a list.'), {status: 400});
+    found.actionPaths = body.paths.map(p => String(p || '').trim()).filter(p => p.startsWith('/') && p.length <= 200).slice(0, 50);
+    save(state);
+    return {service: publicProfile(found)};
   }
   // Trusting a skill: the demo keeps the same `status` the server does, so an untrusted draft stays unrunnable here too.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills\/([A-Za-z0-9_-]+)\/trust$/)) && method === 'POST') {

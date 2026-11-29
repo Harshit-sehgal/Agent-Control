@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=ba54038aeb';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=ba54038aeb';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=ba54038aeb';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=ba54038aeb';
-import {intake} from './intake.js?v=ba54038aeb';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=ba54038aeb';
-import {publicProfile} from './services.js?v=ba54038aeb';
-import {addTemplate, removeTemplate} from './templates.js?v=ba54038aeb';
-import {initialState, cleanText} from './core.js?v=ba54038aeb';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=ba54038aeb';
-import {RETENTION_DEFAULTS} from './retention.js?v=ba54038aeb';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=ba54038aeb';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=ba54038aeb';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=ba54038aeb';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=ba54038aeb';
-import {createThread, titleFrom} from './threads.js?v=ba54038aeb';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=ba54038aeb';
-import {simulateGroup} from './group-simulator.js?v=ba54038aeb';
-import {BUSY_STATUSES} from './run-state.js?v=ba54038aeb';
-import {botSettings} from './bot-settings.js?v=ba54038aeb';
-import {denyBrowserRequest} from './bot-browser.js?v=ba54038aeb';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=ba54038aeb';
-import {applyPreset} from './presets.js?v=ba54038aeb';
-import {setLimits} from './limits.js?v=ba54038aeb';
-import {activityPage} from './activity-log.js?v=ba54038aeb';
-import {withLocalLock} from './locks.js?v=ba54038aeb';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=ba54038aeb';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=ba54038aeb';
+import {briefingMessage} from './briefing.js?v=5342ad5512';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=5342ad5512';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=5342ad5512';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=5342ad5512';
+import {intake} from './intake.js?v=5342ad5512';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=5342ad5512';
+import {publicProfile} from './services.js?v=5342ad5512';
+import {addTemplate, removeTemplate} from './templates.js?v=5342ad5512';
+import {initialState, cleanText} from './core.js?v=5342ad5512';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=5342ad5512';
+import {RETENTION_DEFAULTS} from './retention.js?v=5342ad5512';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=5342ad5512';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=5342ad5512';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=5342ad5512';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=5342ad5512';
+import {createThread, titleFrom} from './threads.js?v=5342ad5512';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=5342ad5512';
+import {simulateGroup} from './group-simulator.js?v=5342ad5512';
+import {BUSY_STATUSES} from './run-state.js?v=5342ad5512';
+import {botSettings} from './bot-settings.js?v=5342ad5512';
+import {denyBrowserRequest} from './bot-browser.js?v=5342ad5512';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=5342ad5512';
+import {applyPreset} from './presets.js?v=5342ad5512';
+import {setLimits} from './limits.js?v=5342ad5512';
+import {activityPage} from './activity-log.js?v=5342ad5512';
+import {withLocalLock} from './locks.js?v=5342ad5512';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=5342ad5512';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=5342ad5512';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -542,6 +542,15 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
     return {goal};
   }
+  // Deleting a goal's data: the goal, its bots and its blueprint stay; every record and notebook line goes.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/data$/)) && method === 'DELETE') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const removed = (goal.notes || []).length;
+    delete goal.notes;
+    save(state);
+    return {removed};
+  }
   // Moving a bot into a goal: the same `refuseMove` the server calls, so one goal at a time holds here too.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/move-bot$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
@@ -603,6 +612,15 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     change.undoneAt = new Date().toISOString();
     save(state);
     return {ok: true, change};
+  }
+  // A service's acting paths: a navigation to one of them always asks, whatever the profile's `update` says.
+  if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/action-paths$/)) && method === 'POST') {
+    const found = (state.services || []).find(x => x.service === m[1]);
+    if (!found) throw Object.assign(new Error('That service is not defined.'), {status: 404});
+    if (!Array.isArray(body.paths)) throw Object.assign(new Error('Send the paths as a list.'), {status: 400});
+    found.actionPaths = body.paths.map(p => String(p || '').trim()).filter(p => p.startsWith('/') && p.length <= 200).slice(0, 50);
+    save(state);
+    return {service: publicProfile(found)};
   }
   // Trusting a skill: the demo keeps the same `status` the server does, so an untrusted draft stays unrunnable here too.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills\/([A-Za-z0-9_-]+)\/trust$/)) && method === 'POST') {
