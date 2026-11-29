@@ -9,14 +9,14 @@
  * Atlas") and opens the hops, the cards that wait on the owner, and a failure that
  * ended a run. What a bot read, which connector it used, and the lines a page or
  * connector call left on the way are stored but not shown (tests/clean-feed.test.js). */
-import {handoffs, hopLine, progressPill} from './ui-company.js?v=5342ad5512';
-import {isRunNote, runBelongsToChat} from './ui-model.js?v=5342ad5512';
-import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=5342ad5512';
-import {setupCardOf, setupDone} from './setup.js?v=5342ad5512';
-import {requestOfMessage} from './bot-browser.js?v=5342ad5512';
-import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=5342ad5512';
-import {esc, icon} from './ui-kit.js?v=5342ad5512';
-import {inWords} from './ui-goal.js?v=5342ad5512';
+import {handoffs, hopLine, progressPill} from './ui-company.js?v=ee87d1f610';
+import {isRunNote, runBelongsToChat} from './ui-model.js?v=ee87d1f610';
+import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=ee87d1f610';
+import {setupCardOf, setupDone} from './setup.js?v=ee87d1f610';
+import {requestOfMessage} from './bot-browser.js?v=ee87d1f610';
+import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=ee87d1f610';
+import {esc, icon} from './ui-kit.js?v=ee87d1f610';
+import {inWords} from './ui-goal.js?v=ee87d1f610';
 
 const isActive = status => status === 'queued' || status === 'running';
 const isAwaiting = status => String(status || '').startsWith('awaiting');

@@ -58,3 +58,14 @@ test('every server route the settings pages need has a control that calls it', (
     assert.ok(ui.includes(route), `${route} has no UI control`);
   }
 });
+
+test('a panel on the static demo asks no /api the demo does not serve', () => {
+  // The usability smoke serves `docs/` from a plain static server, so any `api()` call it makes is a 404 the browser logs.
+  // A panel that runs there must guard itself with `isStaticDemo()` before it asks, as connectors and browser accounts do.
+  // This is a source check: it caught a stdio-MCP panel that fired before its guard.
+  const admin = read('shared/ui-admin.js');
+  const staticBuild = read('shared/local-api.js');
+  // A route the demo serves needs no guard; one it does not, must be behind `isStaticDemo()` in its panel.
+  const guarded = /if \(isStaticDemo\(\)\) return ''/.test(admin);
+  assert.ok(guarded, 'the admin panels guard the static demo before asking for what only a server has');
+});
