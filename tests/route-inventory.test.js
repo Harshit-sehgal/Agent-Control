@@ -53,3 +53,32 @@ test('the route table is read from every routes file, so a new area is not skipp
     if (text.includes('router.add') && !seen.has(file)) assert.fail(`${file} registers routes in a form this check does not read`);
   }
 });
+
+test('every owner-facing route has a control in the app, and the rest are named as not-for-the-UI', () => {
+  // The file inventory reached every route through a *test*; this asks the harder question: can the owner reach it? The
+  // routes with no UI control are the agent protocol (a paired computer calls them), the OAuth redirects (the browser
+  // navigates to them), and two the device or the transport sends. Each is named here, so a *new* route with no control
+  // fails instead of hiding among them.
+  const NOT_UI = new Set([
+    'POST /api/agent/frames', 'POST /api/agent/heartbeat', 'POST /api/agent/live', 'POST /api/agent/pair',
+    'POST /api/agent/tasks/:id/result',
+    'GET /api/auth/google/start', 'GET /api/connectors/google/start', 'GET /api/connectors/mcp/start',
+    'POST /api/connectors/google/setup', 'POST /api/events/:workspace/:trigger', 'POST /api/memory/consolidate',
+    'POST /api/tasks/zone',
+    // The kill switch is called through a template (`/api/automation/${paused ? ... }`), which a literal scan cannot read.
+    'POST /api/automation/pause-all', 'POST /api/automation/resume-all',
+  ]);
+  const uiText = fs.readdirSync(path.join(root, 'shared'))
+    .filter(f => /^ui-.*\.js$|^app\.js$/.test(f))
+    .map(f => fs.readFileSync(path.join(root, 'shared', f), 'utf8')).join('\n');
+  const called = [...uiText.matchAll(/api\(\s*[`'"]([^`'"]+)[`'"]/g)].map(m => m[1]);
+  const missing = [];
+  for (const route of routes()) {
+    const key = `${route.method} ${route.path}`;
+    if (NOT_UI.has(key)) continue;
+    // A route with a parameter is reached by its literal head; one without, by its whole path.
+    const head = route.path.includes('/:') ? route.path.split('/:')[0] : route.path;
+    if (!called.some(c => c.startsWith(head))) missing.push(key);
+  }
+  assert.deepEqual(missing.sort(), [], 'a route the owner cannot reach is a feature with no door');
+});
