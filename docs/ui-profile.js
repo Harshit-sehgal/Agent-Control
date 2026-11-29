@@ -5,24 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=3b5b052330';
-import {botStatus, botIsManager} from './ui-company.js?v=3b5b052330';
-import {primaryOf} from './company.js?v=3b5b052330';
-import {resetModelSearch} from './ui-admin.js?v=3b5b052330';
-import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=3b5b052330';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=3b5b052330';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=3b5b052330';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=3b5b052330';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=3b5b052330';
-import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=3b5b052330';
-import {sendChat} from './ui-chat.js?v=3b5b052330';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=3b5b052330';
+import {SHAPES, COLORS, face} from './ui-face.js?v=b6153d1bdf';
+import {botStatus, botIsManager} from './ui-company.js?v=b6153d1bdf';
+import {primaryOf} from './company.js?v=b6153d1bdf';
+import {resetModelSearch} from './ui-admin.js?v=b6153d1bdf';
+import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=b6153d1bdf';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=b6153d1bdf';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=b6153d1bdf';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=b6153d1bdf';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=b6153d1bdf';
+import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=b6153d1bdf';
+import {sendChat} from './ui-chat.js?v=b6153d1bdf';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=b6153d1bdf';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
-} from './ui-profile-model.js?v=3b5b052330';
-import {WATCH_EVERY} from './watches.js?v=3b5b052330';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=3b5b052330';
+} from './ui-profile-model.js?v=b6153d1bdf';
+import {WATCH_EVERY} from './watches.js?v=b6153d1bdf';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=b6153d1bdf';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};

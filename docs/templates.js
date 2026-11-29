@@ -3,8 +3,8 @@
  * owner to edit before sending (`fill`) or turns on the daily briefing (`briefing`, shared/briefing.js).
  * Browser-safe and Node-tested (tests/templates.test.js); the add and remove rules are shared by the server and
  * the Pages demo. */
-import {fail} from './errors.js?v=3b5b052330';
-import {briefingSchedule} from './briefing.js?v=3b5b052330';
+import {fail} from './errors.js?v=b6153d1bdf';
+import {briefingSchedule} from './briefing.js?v=b6153d1bdf';
 
 export const MAX_TEMPLATES = 30;
 const MAX_TEXT = 4000, TITLE = 40;
