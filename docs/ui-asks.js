@@ -7,8 +7,8 @@
  * An ask is a line in a chat (`{kind: 'ask', askId, text}`) whose status lives in
  * `state.asks`, so answering never rewrites a line. A grant is `{botId, action,
  * scope, choice}` in `state.grants`. */
-import {ASK_ANSWER_LABELS, GRANT_LABELS, ASK_ACTIONS, UNTIL_CHOICES, askChoices, acrossSites, grantChoices, answeredText, grantFor, isAskAction, scopeOf, grantEnded, isSigninAsk, askText} from './asks.js?v=32119e6d29';
-import {limitsOf, FAIL_STREAK} from './limits.js?v=32119e6d29';
+import {ASK_ANSWER_LABELS, GRANT_LABELS, ASK_ACTIONS, UNTIL_CHOICES, askChoices, acrossSites, grantChoices, answeredText, grantFor, isAskAction, scopeOf, grantEnded, isSigninAsk, askText} from './asks.js?v=e9e2a55b7c';
+import {limitsOf, FAIL_STREAK} from './limits.js?v=e9e2a55b7c';
 
 /** The sign-in card's note: what Take control does and what happens after Hand back. */
 export const signinNote = ask => `Take control opens ${ask?.accountName}'s browser on its computer. Sign in there, then tap Hand back, and the task carries on by itself.`;

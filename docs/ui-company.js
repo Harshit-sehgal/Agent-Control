@@ -10,9 +10,9 @@
  * A run's trace holds one entry per step: {botId, output}. A bot-to-bot ask is
  * two entries, {botId: asker, kind: 'ask', to, task} and then
  * {botId: asked, kind: 'peer', to: asker, output}. */
-import {face} from './ui-face.js?v=32119e6d29';
-import {plain} from './ui-kit.js?v=32119e6d29';
-import {waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=32119e6d29';
+import {face} from './ui-face.js?v=e9e2a55b7c';
+import {plain} from './ui-kit.js?v=e9e2a55b7c';
+import {waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=e9e2a55b7c';
 
 const teamKey = id => `team-${id}`;
 const settingsOf = bot => bot?.settings || {};

@@ -5,24 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=32119e6d29';
-import {botStatus, botIsManager} from './ui-company.js?v=32119e6d29';
-import {primaryOf} from './company.js?v=32119e6d29';
-import {resetModelSearch} from './ui-admin.js?v=32119e6d29';
-import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=32119e6d29';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=32119e6d29';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=32119e6d29';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=32119e6d29';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=32119e6d29';
-import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=32119e6d29';
-import {sendChat} from './ui-chat.js?v=32119e6d29';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=32119e6d29';
+import {SHAPES, COLORS, face} from './ui-face.js?v=e9e2a55b7c';
+import {botStatus, botIsManager} from './ui-company.js?v=e9e2a55b7c';
+import {primaryOf} from './company.js?v=e9e2a55b7c';
+import {resetModelSearch} from './ui-admin.js?v=e9e2a55b7c';
+import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=e9e2a55b7c';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=e9e2a55b7c';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=e9e2a55b7c';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=e9e2a55b7c';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=e9e2a55b7c';
+import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=e9e2a55b7c';
+import {sendChat} from './ui-chat.js?v=e9e2a55b7c';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=e9e2a55b7c';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
-} from './ui-profile-model.js?v=32119e6d29';
-import {WATCH_EVERY} from './watches.js?v=32119e6d29';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=32119e6d29';
+} from './ui-profile-model.js?v=e9e2a55b7c';
+import {WATCH_EVERY} from './watches.js?v=e9e2a55b7c';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=e9e2a55b7c';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -166,7 +166,7 @@ function scheduleList(bot) {
   const kill = write ? `<p class="pr-note"><button type="button" class="btn" data-action="schedules-kill" data-id="${esc(bot.id)}">${store.state.schedulesPaused ? 'Resume every schedule' : 'Pause every schedule (kill switch)'}</button> ${store.state.schedulesPaused ? 'Every schedule is paused. New ones start paused too.' : 'Stops every timer in the company until you resume it. Runs already in progress finish.'}</p>` : '';
   if (!rows.length) return `${kill}<p class="pr-note">Nothing on a timer. Tell ${esc(bot.name)} something like “every morning at 8, sum up my inbox”, or add one below.</p>`;
   const next = at => { const d = new Date(at); return Number.isNaN(d.getTime()) ? '' : ` · next ${d.toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'})}`; };
-  return `${kill}<div class="cd">${rows.map(r => `<div class="rw memo"><span class="w">${esc(r.what)}<small>${r.paused ? 'Paused · ' : ''}${esc(r.when)}${esc(next(r.nextAt))}</small>${r.lastError ? `<small class="sc-err">Last try failed: ${esc(r.lastError)}</small>` : ''}</span>${write ? `<button type="button" class="memo-x" data-action="${r.paused ? 'schedule-resume' : 'schedule-pause'}" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="${r.paused ? 'Resume' : 'Pause'} this schedule">${r.paused ? 'Resume' : 'Pause'}</button><button type="button" class="memo-x" data-action="schedule-stop" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="Stop this schedule">Stop</button>` : ''}</div>`).join('')}</div>`;
+  return `${kill}<div class="cd">${rows.map(r => `<div class="rw memo"><span class="w">${esc(r.what)}<small>${r.paused ? 'Paused · ' : ''}${esc(r.when)}${esc(next(r.nextAt))}</small>${r.lastError ? `<small class="sc-err">Last try failed: ${esc(r.lastError)}</small>` : ''}</span>${write ? `<button type="button" class="memo-x" data-action="${r.paused ? 'schedule-resume' : 'schedule-pause'}" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="${r.paused ? 'Resume' : 'Pause'} this schedule">${r.paused ? 'Resume' : 'Pause'}</button><button type="button" class="memo-x" data-action="schedule-stop" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="Stop this schedule">Stop</button>${r.lastError ? `<button type="button" class="memo-x" data-action="schedule-retry" data-id="${esc(bot.id)}" data-task="${esc(r.id)}" aria-label="Try this schedule again">Retry</button>` : ''}` : ''}</div>`).join('')}</div>`;
 }
 /** A bot's watched pages: each says what and how often, when it last looked and last saw a change, and any problem,
  * with Check now, Pause or Resume, and Remove. The page is compared by code; the owner hears only when it changes. */
@@ -468,6 +468,18 @@ export const profileActions = {
     changed();
     toast(verb === 'active' ? 'The goal runs again.' : verb === 'paused' ? 'Paused. Nothing of its own starts until you start it again.' : 'Archived.');
   },
+  // Deleting every record and notebook line of a goal: the one irreversible thing on this page, so the sheet names the
+  // goal and what goes, and the owner has to type the goal's title to do it (spec §9.1: data is removed only when you
+  // archive a goal and choose to delete it).
+  'goal-data-delete': async b => {
+    const typed = await askSheet('Delete this goal\'s data?', {sub: `Every record and notebook line of "${b.dataset.title}" goes. The goal, its bots and its blueprint stay. This cannot be undone.`, placeholder: 'Type the goal\'s title to confirm', submit: 'Delete the data'});
+    if (typed === null) return;
+    if (String(typed).trim() !== String(b.dataset.title || '').trim()) throw new Error('That is not the goal\'s title, so nothing was deleted.');
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/data`, 'DELETE', {});
+    await sync();
+    changed();
+    toast('The goal\'s data is gone.');
+  },
   // The stand-up, on demand: the same run the daily timer starts, with its one line in the group chat.
   'goal-standup': async b => {
     const out = await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/standup`, 'POST', {});
@@ -489,6 +501,14 @@ export const profileActions = {
   'watch-check': async b => { await api(`/api/watches/${encodeURIComponent(b.dataset.watch)}/check`, 'POST'); await sync(); refillWatches(b.dataset.id); toast('Checking it within a minute.'); },
   'watch-toggle': async b => { const on = !watchRows(store.state, b.dataset.id).find(r => r.id === b.dataset.watch)?.on; await api(`/api/watches/${encodeURIComponent(b.dataset.watch)}`, 'PATCH', {on}); await sync(); refillWatches(b.dataset.id); toast(on ? 'Watching again.' : 'Paused.'); },
   'watch-remove': async b => { await api(`/api/watches/${encodeURIComponent(b.dataset.watch)}`, 'DELETE'); await sync(); refillWatches(b.dataset.id); toast('No longer watched.'); },
+  // A schedule whose last try failed: retry it now, through the same task route the server serves. It is offered only
+  // where the failure is shown, so a healthy schedule has no extra button.
+  'schedule-retry': async b => {
+    await api(`/api/tasks/${encodeURIComponent(b.dataset.task)}/retry`, 'POST', {});
+    await sync();
+    refillSchedule(b.dataset.id);
+    toast('Trying it again now.');
+  },
   'schedules-kill': async b => { const paused = !!store.state.schedulesPaused; await api(`/api/automation/${paused ? 'resume-all' : 'pause-all'}`, 'POST'); await sync(); refillSchedule(b.dataset.id); toast(paused ? 'Schedules resumed.' : 'All schedules paused.'); },
   'bot-menu': b => (botMenuOpen() ? closeBotMenu() : openBotMenu(b.dataset.id, {opener: b})),
   // The whole job, to read and (for a member) to edit in place: the header shows only its first line.
@@ -691,6 +711,7 @@ export function goalPage(route) {
       <span class="gl-acts"><button class="mini" data-action="lane-toggle" data-id="${esc(l.key)}" data-goal="${esc(goal.id)}" data-verb="${esc(l.action)}">${esc(l.action === 'pause' ? GOAL_CONTROLS.pauseLane : GOAL_CONTROLS.resumeLane)}</button></span>
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
     <h3 class="gl-h3">Records</h3>${recordBlock}
+    <p class="pr-note">${goal.counts?.records || goal.counts?.notes ? `<button class="mini" data-action="goal-data-delete" data-goal="${esc(goal.id)}" data-title="${esc(goal.title)}">Delete the goal's data…</button> <small>${esc(String(goal.counts?.records || 0))} record${(goal.counts?.records || 0) === 1 ? '' : 's'}, ${esc(String(goal.counts?.notes || 0))} notebook line${(goal.counts?.notes || 0) === 1 ? '' : 's'}</small>` : ''}</p>
     <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
     <h3 class="gl-h3">Notebook</h3>
     <form id="goal-note-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a line</span><input name="text" maxlength="500" placeholder="What the team should remember"></label><button class="mini" type="submit">Add</button></form>
