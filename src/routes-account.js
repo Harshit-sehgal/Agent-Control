@@ -165,7 +165,7 @@ export function accountRoutes(router, {auth, workspaces}) {
     return item;
   });
   router.add('DELETE', '/api/credentials/:id', 'admin', async c => {
-    const provider = c.store.read().ai?.providers?.find(p => p.credentialId === c.params.id);
+    const provider = c.store.readonly().ai?.providers?.find(p => p.credentialId === c.params.id);
     const result = provider
       ? await deleteProvider(c.store, c.actor.workspaceId, provider.id)
       : credentials.deleteCredential(c.store, c.actor.workspaceId, c.params.id);

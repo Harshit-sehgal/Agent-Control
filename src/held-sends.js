@@ -53,7 +53,7 @@ export async function releaseSend(store, id) {
   if (!held) return;
   let outcome;
   try {
-    const connector = store.read().connectors.find(c => c.id === held.connectorId);
+    const connector = store.readonly().connectors.find(c => c.id === held.connectorId);
     if (!connector || connector.status !== 'ready') throw new Error('Google is not connected any more.');
     outcome = await callGoogle(store, connector, 'gmail.send', held.args);
   } catch (error) { outcome = {ok: false, text: cleanText(error.message, 200) || 'It failed.'}; }

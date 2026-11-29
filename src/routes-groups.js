@@ -236,9 +236,9 @@ export function groupRoutes(router) {
   router.add('POST', '/api/guard', 'admin', async c => {
     const b = await c.body();
     if (typeof b?.paused !== 'boolean') fail('Say whether bots are paused: {"paused": true} or {"paused": false}.');
-    if (b.paused) { await c.store.update(s => pauseAll(s)); return {guard: c.store.read().guard, resumed: 0, cancelled: 0}; }
+    if (b.paused) { await c.store.update(s => pauseAll(s)); return {guard: c.store.readonly().guard, resumed: 0, cancelled: 0}; }
     const result = await resumeGuardedRuns(c.store, {stop: b.stop === true});
-    return {guard: c.store.read().guard, resumed: result.resumed.length, cancelled: result.cancelled.length};
+    return {guard: c.store.readonly().guard, resumed: result.resumed.length, cancelled: result.cancelled.length};
   });
 
   // Durable text-only bot coordination. Humans approve every external action separately.
@@ -265,7 +265,7 @@ export function groupRoutes(router) {
   // does not exist) could be continued, stopped or planned through a URL that
   // reads as if it never touched it.
   const ownRun = c => {
-    const run = c.store.read().groupRuns.find(r => r.id === c.params.run);
+    const run = c.store.readonly().groupRuns.find(r => r.id === c.params.run);
     if (!run || run.groupId !== c.params.group) fail('Run not found.', 404);
     return run;
   };
@@ -383,7 +383,7 @@ export function groupRoutes(router) {
     const query = new URL(c.req.url, 'http://local').searchParams;
     const limit = Math.min(Math.max(Number(query.get('limit')) || 100, 1), chats.MAX_CHAT_MESSAGES);
     const before = query.get('before') || null;
-    const list = (c.store.read().chats || {})[c.params.key] || [];
+    const list = (c.store.readonly().chats || {})[c.params.key] || [];
     // `before` is a message id: everything older than it. A message that has since left the window is no anchor, so the
     // newest `limit` are returned, which is what a caller that lost its place wants.
     const at = before ? list.findIndex(m => m.id === before) : -1;

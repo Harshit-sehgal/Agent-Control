@@ -173,7 +173,7 @@ export async function dispatchBrowserRequest(store, id, {actor = null, runtime =
  * the chat exactly like a device failure, and the request is finished either
  * way, so nothing is left reading `dispatched` with no task behind it. */
 async function runHere(store, id, runtime) {
-  const request = (store.readonly().browserRequests || []).find(r => r.id === id);
+  const request = (store.read().browserRequests || []).find(r => r.id === id);
   if (!request) return;
   try {
     const result = await runtime.run({url: request.url, steps: request.steps || [], approved: approvedOf(request), lane: browserLane(store, request.botId)});
@@ -277,7 +277,7 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
     // §6.2 #36). It was only hidden before by `captured` carrying a title line the stored page does not.
     const others = peers.filter(r => r.id !== done.id && r.status === 'done').map(r => r.result?.page).filter(Boolean);
     const capturedAll = [...others, captured || text].filter(Boolean).join('\n\n---\n\n');
-    const host = store.read().groups.find(g => g.id === done.groupId), own = host?.bots.some(b => b.id === done.botId);
+    const host = store.readonly().groups.find(g => g.id === done.groupId), own = host?.bots.some(b => b.id === done.botId);
     const follow = `${own ? '' : `@${done.botName} `}Here is the page you asked for. Continue the task with it.`;
     // The agent POST times out at 15s. A 1:1 model turn can take minutes, so
     // do not hold that request open for it.
@@ -471,7 +471,7 @@ export async function finishReplacement(store, agentId, hooks = {}) {
 
 /** An agent reported on a task. A task that will retry changes nothing yet. */
 export async function onAgentTaskResult(store, taskId, hooks = {}) {
-  const request = (store.readonly().browserRequests || []).find(r => (r.agentTaskIds || []).includes(taskId));
+  const request = (store.read().browserRequests || []).find(r => (r.agentTaskIds || []).includes(taskId));
   if (!request || typeof store.get !== 'function') return null;
   const row = store.get('SELECT status,result,error FROM agent_tasks WHERE id=?', taskId);
   if (!row || !['done', 'failed'].includes(row.status)) return null;

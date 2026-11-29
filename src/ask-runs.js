@@ -24,7 +24,7 @@ import {fail} from './http.js';
 async function open(store, requestId, {actor, runtime}) {
   try { await dispatchBrowserRequest(store, requestId, {actor, ...(runtime ? {runtime} : {})}); }
   catch (error) {
-    const request = store.read().browserRequests.find(r => r.id === requestId);
+    const request = store.readonly().browserRequests.find(r => r.id === requestId);
     if (request) await finishBrowserRequest(store, request, {ok: false, error: error.message});
   }
 }
@@ -45,7 +45,7 @@ export async function answerAskFlow(store, askId, answer, {actor = null, runtime
     if (answer === 'decline' && request?.status === 'pending') denyBrowserRequest(s, request.id);
     return {...result, requestId: request?.status === 'pending' ? request.id : null};
   });
-  const ask = store.read().asks.find(a => a.id === askId);
+  const ask = store.readonly().asks.find(a => a.id === askId);
   let resumed = false;
   if (out.resumeRunId) resumed = await resumeAfterAsks(store, out.resumeRunId, {executor, runtime, actor});
   // A conversation with no run to park (a 1:1 chat): the answer itself is the approval.
@@ -86,7 +86,7 @@ export async function answerSigninFlow(store, askId, {signedIn = false, actor = 
   // is not read as a fresh fall and does not echo the card the owner just answered.
   if (!signedIn) agent.markAccountSignedOut(store, out.ask.accountId);
   const resumed = await carryOn(store, out, {actor, runtime, executor});
-  return {ask: store.read().asks.find(a => a.id === askId), resumed};
+  return {ask: store.readonly().asks.find(a => a.id === askId), resumed};
 }
 
 /** The account's hand back: its open card (if any) is answered as signed in. Null when the account has none. */
@@ -101,7 +101,7 @@ export async function finishSignin(store, accountId, opts = {}) {
   });
   if (!out) return null;
   const resumed = await carryOn(store, out, {actor: opts.actor ?? null, runtime: opts.runtime, executor: opts.executor});
-  return {ask: store.read().asks.find(a => a.id === out.ask.id), resumed};
+  return {ask: store.readonly().asks.find(a => a.id === out.ask.id), resumed};
 }
 
 /** A sign-in card made inside QUIET_HOURS had its one push dropped. Once the window is over, push each such card that

@@ -8,7 +8,7 @@ import {fail} from './http.js';
 import {cleanProfile, publicProfile, cleanSkill, publicSkill, tighten, SERVICE_REFUSALS, MAX_SERVICES} from '../shared/services.js';
 import {logActivity} from '../shared/activity-log.js';
 
-const services = c => (c.store.read().services || []);
+const services = c => (c.store.readonly().services || []);
 const find = (c, name) => services(c).find(s => s.service === name) || null;
 
 export function serviceRoutes(router) {

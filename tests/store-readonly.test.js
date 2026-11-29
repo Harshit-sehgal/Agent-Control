@@ -39,6 +39,23 @@ test('a write replaces the cache, so a readonly() holder keeps the document it r
   assert.notEqual(store.readonly(), before);
 });
 
+test('every caller that hands a request to finishBrowserRequest keeps read()', async () => {
+  // The general rule the two takeovers are one case of: `finishBrowserRequest` settles the request it is given, so any
+  // function that passes a request to it must hold a private copy. Written as a source check so a new caller cannot make
+  // the same mistake quietly — the suite caught three of these one at a time.
+  const {readFileSync} = await import('node:fs');
+  const root = path.dirname(path.dirname(new URL(import.meta.url).pathname));
+  const source = readFileSync(path.join(root, 'src/bot-browser.js'), 'utf8');
+  // Every function body that calls `finishBrowserRequest(store, request, …)`.
+  for (const m of source.matchAll(/finishBrowserRequest\(store,\s*(request|done|row)[,)]/g)) {
+    const at = m.index;
+    // The nearest preceding lookup of that name, in the same function.
+    const before = source.slice(Math.max(0, at - 4000), at);
+    const lookup = [...before.matchAll(new RegExp(`const ${m[1]} = \\(?([\\w.$]*)\\.(readonly|read)\\(\\)`, 'g'))].at(-1);
+    if (lookup) assert.equal(lookup[2], 'read', `${m[1]} passed to finishBrowserRequest must come from read()`);
+  }
+});
+
 test('the takeover callers use read(), because they hand the request on', async () => {
   // This is the case the suite caught: `beginTakeover` and `handBackTakeover` pass the request object to the live view and
   // to `finishBrowserRequest`, so they must not hold the cached document.

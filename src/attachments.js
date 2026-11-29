@@ -56,7 +56,7 @@ export function attachmentHeaders(file) {
 export function pruneAttachments(store, {now: at = Date.now(), graceMs = 86400000} = {}) {
   if (typeof store?.all !== 'function') return 0;
   const used = new Set();
-  for (const list of Object.values(store.read().chats || {})) for (const m of list || []) for (const a of m.attachments || []) used.add(a.id);
+  for (const list of Object.values(store.readonly().chats || {})) for (const m of list || []) for (const a of m.attachments || []) used.add(a.id);
   const cutoff = new Date(at - graceMs).toISOString();
   let removed = 0;
   for (const row of store.all('SELECT id FROM attachments WHERE created_at < ?', cutoff)) {

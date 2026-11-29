@@ -197,10 +197,10 @@ export function goalRoutes(router) {
   // and it never applies anything: the card's Apply is the only way any of it takes effect.
   router.add('POST', '/api/goals/intake', 'owner', async c => {
     const body = (await c.body()) || {};
-    const out = intake(body.sentence, {services: c.store.read().services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});
+    const out = intake(body.sentence, {services: c.store.readonly().services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});
     if (!out.ok) fail(out.problems[0] || 'Say what the goal should do.', 400);
     // The drafted blueprint is checked before the owner sees it, so the card cannot offer something that would be refused.
-    const checked = validateBlueprint(out.blueprint, {ceilings: out.ceilings, accounts: c.store.read().browserAccounts || [], connectors: c.store.read().connectors || []});
+    const checked = validateBlueprint(out.blueprint, {ceilings: out.ceilings, accounts: c.store.readonly().browserAccounts || [], connectors: c.store.readonly().connectors || []});
     return {...out, ok: checked.ok, problems: checked.problems, card: {kind: 'intake', title: out.restated, pattern: out.pattern, assumed: out.assumed, questions: out.questions, services: out.services, unknownSites: out.unknownSites, note: out.note}};
   });
 
@@ -252,8 +252,8 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const next = body.blueprint || null;
     const ceilings = ceilingsOf(goal);
-    const accounts = c.store.read().browserAccounts || [];
-    const connectors = c.store.read().connectors || [];
+    const accounts = c.store.readonly().browserAccounts || [];
+    const connectors = c.store.readonly().connectors || [];
     const checked = validateBlueprint(next, {goal, ceilings, accounts, connectors});
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
     const ops = checked.ok ? botOps(next, {group: groupOf(c, goal.groupId), limits: ceilings}) : {ok: false, problems: []};
@@ -273,8 +273,8 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const next = body.blueprint || null;
     const ceilings = ceilingsOf(goal);
-    const accounts = c.store.read().browserAccounts || [];
-    const connectors = c.store.read().connectors || [];
+    const accounts = c.store.readonly().browserAccounts || [];
+    const connectors = c.store.readonly().connectors || [];
     const checked = validateBlueprint(next, {goal, ceilings, accounts, connectors});
     if (!checked.ok) fail(checked.problems[0] || 'That blueprint is not valid.', 400);
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
@@ -384,7 +384,7 @@ export function goalRoutes(router) {
     });
     // A lane that is not there is a 404 rather than a silent success: `laneSettings` fills in defaults for any key, so the
     // lane's own record is what says it exists.
-    const after = c.store.read().goals.find(g => g.id === goal.id);
+    const after = c.store.readonly().goals.find(g => g.id === goal.id);
     const exists = Array.isArray(after.lanes) ? after.lanes.some(l => (l.key || l.name) === laneKey) : Boolean(after.lanes?.[laneKey]);
     if (!exists) fail('That lane is not one this goal has.', 404);
     return {lane: {key: laneKey, ...laneSettings(after, laneKey)}};

@@ -300,7 +300,7 @@ async function runGroupInner(store,id,executor){
   try{
     // Resume support: a run paused at a checkpoint restarts from where it
     // stopped, carrying the previous bot's output into the next envelope.
-    const before=store.read().groupRuns.find(x=>x.id===id);
+    const before=store.readonly().groupRuns.find(x=>x.id===id);
     const start=before?.checkpoint?.nextStep||0;
     let previous=before?.checkpoint?.previous||null;
     // A run that stopped at an ask limit carries the bots still waiting on an
@@ -757,7 +757,7 @@ export async function resumeAfterAsks(store,runId,{executor,runtime,actor=null}=
     // No browser to open it with: report it the way a failed page is reported, so the run goes on.
     try{await dispatchBrowserRequest(store,requestId,{actor:actor||'owner',...(runtime?{runtime}:{})});}
     catch(error){
-      const request=store.read().browserRequests.find(r=>r.id===requestId);
+      const request=store.readonly().browserRequests.find(r=>r.id===requestId);
       if(request)await finishBrowserRequest(store,request,{ok:false,error:error.message});
     }
   }
@@ -830,7 +830,7 @@ export async function resumeGuardedRuns(store,{stop=false,executor=executeCustom
   return {resumed:ids,cancelled:[],done:Promise.all(ids.map(id=>startRun(store,id,executor)))};
 }
 export async function resumeGroupRun(store,id,executor=executeCustomBot,{choice}={}){
-  const r=store.read().groupRuns.find(x=>x.id===id);
+  const r=store.readonly().groupRuns.find(x=>x.id===id);
   if(!r)throw Object.assign(new Error('Run not found.'),{status:404});
   if(r.status==='awaiting_limit'){
     // Keep going (another round of the same size), Keep going without more
