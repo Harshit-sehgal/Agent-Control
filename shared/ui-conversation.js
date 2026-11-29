@@ -557,13 +557,17 @@ function timerEntry(entry) {
   </div>`;
 }
 
-/** Answer one outbox item; every repaint reads the new status from the snapshot. */
+/** Answer one outbox item; every repaint reads the new status from the snapshot. Each answer says what it did: an Edit
+ * puts the item back to `draft` for the team to change it, so the owner is told that rather than left wondering why the
+ * card came back. */
 async function answerOutbox(id, answer) {
   const item = (store.state?.outboxItems || []).find(i => i.id === id);
   if (!item) throw new Error('That draft is no longer waiting.');
   await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, 'POST', {answer});
   await sync();
   changed();
+  const words = {approve: 'Approved. It goes out in its lane\'s own slot.', edit: 'Sent back to the team as a draft to change. Nothing goes out until it comes back for approval.', drop: 'Dropped. It will not go out.'};
+  if (words[answer]) toast(words[answer]);
 }
 
 export const conversationActions = {

@@ -26,11 +26,11 @@
  * Pure and browser-safe, like the other shared modules: the server and the
  * Pages demo share every rule here.
  */
-import {fail} from './errors.js?v=941eb44e02';
-import {cleanText} from './core.js?v=941eb44e02';
-import {logActivity} from './activity-log.js?v=941eb44e02';
-import {MAX_CONTEXT_MESSAGES, botSettings} from './bot-settings.js?v=941eb44e02';
-import {botKey} from './memory.js?v=941eb44e02';
+import {fail} from './errors.js?v=3592ccec04';
+import {cleanText} from './core.js?v=3592ccec04';
+import {logActivity} from './activity-log.js?v=3592ccec04';
+import {MAX_CONTEXT_MESSAGES, botSettings} from './bot-settings.js?v=3592ccec04';
+import {botKey} from './memory.js?v=3592ccec04';
 
 /** What every bot may do without a grant. */
 export const BASIC_KIT = ['bot.ask', 'bot.create', 'schedule.set'];

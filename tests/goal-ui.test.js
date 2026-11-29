@@ -157,3 +157,46 @@ test('every goal control has a real control on the page: a ceiling, the stand-up
   assert.match(html, /data-free-change="f2"/);
   assert.doesNotMatch(html, /data-action="free-change-undo"[^>]*data-id="f2"/, 'a change already put back offers nothing');
 });
+
+test('a collection says how many rows it holds, and says when the page stops short', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  const {store} = await import('../shared/ui-store.js');
+  const s = state();
+  // 25 rows in one collection: the page shows 20 and must not read as "that is all of it".
+  s.goalRecords = {g1: {leads: Array.from({length: 25}, (_, i) => ({id: `r${i}`, site: `site-${i}.example`, score: i}))}};
+  store.state = s;
+  store.route = {goal: 'g1'};
+  const html = goalPage({goal: 'g1'});
+  assert.match(html, /25 rows/, 'the count is named');
+  assert.match(html, /and 5 more/, 'the rows left out are said, never silently dropped');
+  // A collection that fits says its count and nothing about more.
+  s.goalRecords = {g1: {leads: [{id: 'r1', site: 'one.example'}]}};
+  store.state = s;
+  assert.match(goalPage({goal: 'g1'}), /1 row</);
+  assert.doesNotMatch(goalPage({goal: 'g1'}), /more</);
+});
+
+test('a goal can be paused, started again and archived from its own page', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  const {store} = await import('../shared/ui-store.js');
+  const s = state();
+  store.route = {goal: 'g1'};
+  // Running: Pause it, and Archive it.
+  s.goals[0].status = 'active';
+  store.state = s;
+  let html = goalPage({goal: 'g1'});
+  assert.match(html, /data-action="goal-status"[^>]*data-verb="paused"/);
+  assert.match(html, /data-action="goal-status"[^>]*data-verb="archived"/);
+  // Paused: it can be started again, not paused again.
+  s.goals[0].status = 'paused';
+  store.state = s;
+  html = goalPage({goal: 'g1'});
+  assert.match(html, /data-action="goal-status"[^>]*data-verb="active"/);
+  assert.doesNotMatch(html, /data-action="goal-status"[^>]*data-verb="paused"/);
+  // Archived: it can be brought back, and is not offered an Archive tap again.
+  s.goals[0].status = 'archived';
+  store.state = s;
+  html = goalPage({goal: 'g1'});
+  assert.match(html, /data-action="goal-status"[^>]*data-verb="active"/);
+  assert.doesNotMatch(html, /data-action="goal-status"[^>]*data-verb="archived"/);
+});
