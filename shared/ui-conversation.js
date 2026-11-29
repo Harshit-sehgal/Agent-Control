@@ -390,6 +390,13 @@ function watchUndo(entries) {
 export function renderConversation() {
   const conv = conversation(), log = el('cv-log'); if (!conv || !log) return;
   markSeen(conv.id);
+  // Scrolling to the top reads the messages before the snapshot's window. One listener on the shell, which stays put
+  // across repaints; the handler reads the live `conversation()` rather than closing over this one.
+  const scrollBox = el('cv-scroll');
+  if (scrollBox && !scrollBox.dataset.scrollBack) {
+    scrollBox.dataset.scrollBack = '1';
+    scrollBox.addEventListener('scroll', () => { const now = conversation(); if (now) loadOlder(now); }, {passive: true});
+  }
   const line = statusLine(conv), node = el('cv-line');
   if (node) { node.textContent = line.text; node.classList.toggle('wt', line.waiting); }
   // A setup card applied in this chat can change the model; keep the chip honest.
@@ -422,6 +429,34 @@ export function renderConversation() {
   if (pinned || opened) scroller.scrollTop = scroller.scrollHeight;
   log.dataset.conv = conv.id;
   showHit(conv);
+}
+
+/** The snapshot carries the newest `SNAPSHOT_CHAT_MESSAGES` of each chat; older ones are read on demand. When the reader
+ * scrolls to the top, the page before the oldest message it has is fetched and prepended, and the reader is put back
+ * where they were looking — the same scroll position, not the new top. One request at a time, and never for a chat whose
+ * whole history is already here. */
+const loadingOlder = new Set();
+async function loadOlder(conv) {
+  const scroller = el('cv-scroll');
+  if (!scroller || scroller.scrollTop > 80 || loadingOlder.has(conv.id)) return;
+  const list = store.messages[conv.id] || [];
+  const first = list[0];
+  // No messages at all means nothing to anchor to; a full window with no older ones left ends here too.
+  if (!first) return;
+  loadingOlder.add(conv.id);
+  try {
+    const key = `/api/chats/${encodeURIComponent(conv.id)}/messages?limit=100&before=${encodeURIComponent(first.id)}`;
+    const out = await api(key);
+    const older = (out?.messages || []).filter(m => m?.id && !list.some(have => have.id === m.id));
+    if (!older.length) return;
+    // Prepended, and the reader kept at the same message: the height the older block added is how far to scroll down.
+    const before = scroller.scrollHeight;
+    store.messages[conv.id] = [...older, ...list];
+    renderConversation();
+    const scroller2 = el('cv-scroll');
+    if (scroller2) scroller2.scrollTop += scroller2.scrollHeight - before;
+  } catch { /* A failed read leaves the reader where they are; the next scroll tries again. */ }
+  finally { loadingOlder.delete(conv.id); }
 }
 
 /** The pinned-replies strip under the header (per person, on this device), kept open while it is redrawn. */

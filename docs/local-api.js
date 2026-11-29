@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=4fe5d40877';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=4fe5d40877';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=4fe5d40877';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=4fe5d40877';
-import {intake} from './intake.js?v=4fe5d40877';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=4fe5d40877';
-import {publicProfile} from './services.js?v=4fe5d40877';
-import {addTemplate, removeTemplate} from './templates.js?v=4fe5d40877';
-import {initialState, cleanText} from './core.js?v=4fe5d40877';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=4fe5d40877';
-import {RETENTION_DEFAULTS} from './retention.js?v=4fe5d40877';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=4fe5d40877';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=4fe5d40877';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=4fe5d40877';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=4fe5d40877';
-import {createThread, titleFrom} from './threads.js?v=4fe5d40877';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=4fe5d40877';
-import {simulateGroup} from './group-simulator.js?v=4fe5d40877';
-import {BUSY_STATUSES} from './run-state.js?v=4fe5d40877';
-import {botSettings} from './bot-settings.js?v=4fe5d40877';
-import {denyBrowserRequest} from './bot-browser.js?v=4fe5d40877';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=4fe5d40877';
-import {applyPreset} from './presets.js?v=4fe5d40877';
-import {setLimits} from './limits.js?v=4fe5d40877';
-import {activityPage} from './activity-log.js?v=4fe5d40877';
-import {withLocalLock} from './locks.js?v=4fe5d40877';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=4fe5d40877';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=4fe5d40877';
+import {briefingMessage} from './briefing.js?v=df0c533703';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=df0c533703';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=df0c533703';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=df0c533703';
+import {intake} from './intake.js?v=df0c533703';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=df0c533703';
+import {publicProfile} from './services.js?v=df0c533703';
+import {addTemplate, removeTemplate} from './templates.js?v=df0c533703';
+import {initialState, cleanText} from './core.js?v=df0c533703';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=df0c533703';
+import {RETENTION_DEFAULTS} from './retention.js?v=df0c533703';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=df0c533703';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=df0c533703';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=df0c533703';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=df0c533703';
+import {createThread, titleFrom} from './threads.js?v=df0c533703';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=df0c533703';
+import {simulateGroup} from './group-simulator.js?v=df0c533703';
+import {BUSY_STATUSES} from './run-state.js?v=df0c533703';
+import {botSettings} from './bot-settings.js?v=df0c533703';
+import {denyBrowserRequest} from './bot-browser.js?v=df0c533703';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=df0c533703';
+import {applyPreset} from './presets.js?v=df0c533703';
+import {setLimits} from './limits.js?v=df0c533703';
+import {activityPage} from './activity-log.js?v=df0c533703';
+import {withLocalLock} from './locks.js?v=df0c533703';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=df0c533703';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=df0c533703';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -413,6 +413,16 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   if ((m = path.match(/^\/api\/tasks\/([a-f0-9-]+)$/)) && method === 'DELETE') { const r = cancelTask(state, m[1]); save(state); return r; }
   // Conversation history, stored with the rest of the browser-local state.
   if (path === '/api/attachments' && method === 'POST') { const r = attachLocal(state, body); save(state); return r; }
+  // Reading a chat's history before the snapshot's window: the same window the server keeps.
+  if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'GET') {
+    const q = new URL('http://local' + (path.includes('?') ? path.slice(path.indexOf('?')) : ''), 'http://local').searchParams;
+    const list = (state.chats || {})[m[1]] || [];
+    const limit = Math.min(Math.max(Number(q.get('limit')) || 100, 1), 300);
+    const before = q.get('before');
+    const at = before ? list.findIndex(x => x.id === before) : -1;
+    const end = at > 0 ? at : list.length;
+    return {messages: list.slice(Math.max(0, end - limit), end), total: list.length};
+  }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'POST') { const r = addChatMessages(state, m[1], Array.isArray(body.messages) ? body.messages : [body]); save(state); return r; }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)$/)) && method === 'DELETE') { const r = clearChat(state, m[1]); cancelRunsForChat(state, m[1], 'Chat cleared.'); save(state); return r; }
   // Durable memory: the rulebook and chat recap are part of local state, so a

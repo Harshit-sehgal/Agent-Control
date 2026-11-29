@@ -8,7 +8,7 @@
  * - **The stand-up is handed only inside data**: code-computed numbers, declared `enum` labels, counts, and notes
  *   with no outside mark. A marked note is only counted, never quoted (spec §9.2).
  */
-import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=4fe5d40877';
+import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=df0c533703';
 
 /** The most bots a goal may name. The app's own per-group cap, kept here so a ceiling can never pass it. */
 export const MAX_GOAL_BOTS = 12;

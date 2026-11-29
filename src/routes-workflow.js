@@ -9,6 +9,10 @@ import {aiModel} from './ai.js';
 import {aiAvailable, publicAi} from './ai-providers.js';
 import {fail} from './http.js';
 import {goalRecords as rowsOf} from './records.js';
+
+/** How many messages of each chat ride in the snapshot. The page shows one chat at a time and the rest are read on demand
+ * (`GET /api/chats/:key/messages`), so this is what one poll costs; `MAX_CHAT_MESSAGES` is what the server keeps. */
+export const SNAPSHOT_CHAT_MESSAGES = 50;
 import {activityPage} from '../shared/activity-log.js';
 import {addWatch, setWatchOn, removeWatch, publicWatch} from '../shared/watches.js';
 import {checkNow} from './watches.js';
@@ -63,6 +67,12 @@ export function workflowRoutes(router, {auth}) {
     s.ai = publicAi({ai: structuredClone(doc.ai)});
     // A connector record is metadata (its secrets are vault credentials), but the snapshot gets the public view anyway.
     s.connectors = publicConnectors({connectors: structuredClone(doc.connectors)});
+    // Each chat ships its newest messages only: the snapshot is polled every few seconds, so 300 messages a chat was 650 KB
+    // of every poll. A page that scrolls further back asks `GET /api/chats/:key/messages?before=…` for the rest.
+    if (doc.chats && typeof doc.chats === 'object') {
+      s.chats = {};
+      for (const [key, list] of Object.entries(doc.chats)) if (Array.isArray(list) && list.length) s.chats[key] = list.slice(-SNAPSHOT_CHAT_MESSAGES);
+    }
     s.browserRequests = Array.isArray(doc.browserRequests) ? doc.browserRequests.map(slimRequest) : doc.browserRequests;
     s.groupRuns = Array.isArray(doc.groupRuns) ? doc.groupRuns.map(slimRun) : doc.groupRuns;
     // A watch without what it last saw: those page lines are the server's, for comparing, and could be long.
