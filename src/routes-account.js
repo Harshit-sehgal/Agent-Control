@@ -64,7 +64,7 @@ export function accountRoutes(router, {auth, workspaces}) {
 
   // Workspace users.
   router.add('GET', '/api/users', 'admin', c => ({users: auth.listUsers(c.actor.workspaceId), roles: ROLES}));
-  router.add('POST', '/api/users', 'admin', async c => { const b = await c.body(); return reply(201, auth.createUser(c.actor, b)); });
+  router.add('POST', '/api/users', 'admin', async c => { const b = await c.body(); return reply(201, await auth.createUserAsync(c.actor, b)); });
   router.add('PATCH', '/api/users/:id', 'admin', async c => { const b = await c.body(); return auth.updateUser(c.actor, c.params.id, b); });
   router.add('DELETE', '/api/users/:id', 'admin', c => {
     // This workspace's rows live in its own database; the account, its

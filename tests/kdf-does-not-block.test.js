@@ -51,3 +51,26 @@ test('a password change does not hold it either, and still checks the old passwo
   const wrong = await auth.changePasswordAsync(owner, 'the-old-wrong-password', 'another-long-password').then(() => null, e => e);
   assert.equal(wrong?.status, 401, 'a wrong current password is still refused');
 });
+
+test('inviting a member hashes on the thread pool, and creates the same account the sync path does', async t => {
+  const {store, auth} = await rig(t);
+  const {scryptSync} = await import('node:crypto');
+  const owner = {role: 'owner', workspaceId: 'default'};
+  const blocking = await worstPause(() => { scryptSync('a-long-password', 'a-salt', 64, {N: 16384, r: 8, p: 1}); });
+  const made = await auth.createUserAsync(owner, {email: 'new@member.test', password: 'long-enough-pass', role: 'member'});
+  // The hash was pooled: measure the same call again and compare to the control.
+  const pooled = await worstPause(() => auth.createUserAsync(owner, {email: `another${Date.now()}@member.test`, password: 'long-enough-pass', role: 'member'}));
+  assert.ok(pooled < blocking / 2, `inviting a member held the loop for ${pooled} ms, a sync hash for ${blocking} ms`);
+  // Same account as before: it can sign in, and the rules are unchanged.
+  assert.equal(made.role, 'member');
+  assert.equal((await auth.loginAsync({email: 'new@member.test', password: 'long-enough-pass'})).ok, true);
+  const tooHigh = await auth.createUserAsync(owner, {email: 'x@y.test', password: 'long-enough-pass', role: 'owner'}).then(() => null, e => e);
+  assert.equal(tooHigh?.status, 403, 'an admin still cannot mint an owner');
+});
+
+test('importing the auth module does not hash at load', async () => {
+  // `DUMMY_HASH` is a scrypt hash by design; built at import it delayed the whole server's start by one hash.
+  const started = performance.now();
+  await import(`../src/auth.js?fresh=${Date.now()}`);
+  assert.ok(performance.now() - started < 50, `importing auth took ${Math.round(performance.now() - started)} ms`);
+});

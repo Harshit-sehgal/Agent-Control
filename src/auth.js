@@ -68,8 +68,10 @@ const verifyPasswordAsync = (password, stored) => {
   return new Promise((resolve, reject) => crypto.scrypt(String(password), parsed.salt, 64, parsed.options,
     (error, actual) => error ? reject(error) : resolve(sameHash(actual, parsed.expected))));
 };
-// Verified against when the address is unknown, to spend the same time.
-const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
+// Verified against when the address is unknown, so an unknown email costs the same as a wrong password. Built on first use
+// rather than at import: it is a scrypt hash, and a module that blocks ~100 ms on load delays the whole server's start.
+let dummyHash = null;
+const DUMMY_HASH = () => (dummyHash ??= hashPassword(crypto.randomBytes(16).toString('hex')));
 export const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || '').trim());
 
 export class Auth {
@@ -89,12 +91,12 @@ export class Auth {
   /** @returns {{ok:true,user,role,sessionId} | {ok:false,error,status}} */
   login({email, password}, meta = {}) {
     const found = this.accountFor(email);
-    return this.finishLogin(found, verifyPassword(password, found.row ? found.row.password_hash : DUMMY_HASH), meta);
+    return this.finishLogin(found, verifyPassword(password, found.row ? found.row.password_hash : DUMMY_HASH()), meta);
   }
   /** `login`, with the password check on the thread pool. Same answers, same order of checks. */
   async loginAsync({email, password}, meta = {}) {
     const found = this.accountFor(email);
-    return this.finishLogin(found, await verifyPasswordAsync(password, found.row ? found.row.password_hash : DUMMY_HASH), meta);
+    return this.finishLogin(found, await verifyPasswordAsync(password, found.row ? found.row.password_hash : DUMMY_HASH()), meta);
   }
   /** A session for the owner of the first workspace, after Google proved the OWNER_EMAIL address
    * (src/google-owner.js). The same checks and the same session as a password sign-in. */
@@ -234,6 +236,33 @@ export class Auth {
        FROM users u JOIN workspace_members m ON m.user_id=u.id AND m.workspace_id=?
        ORDER BY u.created_at`, workspaceId)
       .map(u => ({id: u.id, email: u.email, role: u.role, disabled: Boolean(u.disabled_at), createdAt: u.created_at}));
+  }
+  /** `createUser`, with the new account's hash on the thread pool: inviting one member used to block the server for a
+   * hash, and an admin doing it during traffic stalled everyone. Same checks in the same order. */
+  async createUserAsync(actor, {email, password, role}) {
+    if (rank(actor.role) < rank('admin')) throw Object.assign(new Error('Only admins can invite users.'), {status: 403});
+    const mail = String(email || '').trim().toLowerCase();
+    if (!validEmail(mail)) throw Object.assign(new Error('Enter a valid email address.'), {status: 400});
+    const workspaceId = actor.workspaceId || DEFAULT_WORKSPACE;
+    const wanted = String(role ?? '').trim().toLowerCase();
+    if (wanted && !ROLES.includes(wanted)) throw Object.assign(new Error('Unknown role.'), {status: 400});
+    const next = wanted || 'member';
+    if (rank(next) >= rank(actor.role)) throw Object.assign(new Error('You cannot grant a role at or above your own.'), {status: 403});
+    const existing = this.store.get('SELECT id FROM users WHERE email=?', mail);
+    if (existing) {
+      if (this.roleOf(existing.id, workspaceId)) throw Object.assign(new Error('That email already has an account in this workspace.'), {status: 409});
+      this.store.run('INSERT INTO workspace_members (workspace_id,user_id,role,created_at) VALUES (?,?,?,?)', workspaceId, existing.id, next, now());
+      return {id: existing.id, email: mail, role: next, existing: true};
+    }
+    if (String(password || '').length < 8) throw Object.assign(new Error('Password must be at least 8 characters.'), {status: 400});
+    // Hash before allocating the id, so a failure leaves nothing half-written.
+    const hash = await hashPasswordAsync(password);
+    const id = crypto.randomUUID();
+    this.store.transaction(() => {
+      this.store.run('INSERT INTO users (id,email,password_hash,created_at,verified_at) VALUES (?,?,?,?,?)', id, mail, hash, now(), now());
+      this.store.run('INSERT INTO workspace_members (workspace_id,user_id,role,created_at) VALUES (?,?,?,?)', workspaceId, id, next, now());
+    });
+    return {id, email: mail, role: next};
   }
   createUser(actor, {email, password, role}) {
     if (rank(actor.role) < rank('admin')) throw Object.assign(new Error('Only admins can invite users.'), {status: 403});
