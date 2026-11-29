@@ -7,24 +7,24 @@
  * team, agents, data) load the existing admin forms from ui-admin.js into the body.
  *
  * The lists behind it are pure and tested in ui-profile-model.js. */
-import {face} from './ui-face.js?v=b6153d1bdf';
-import {botStatus} from './ui-company.js?v=b6153d1bdf';
-import {esc, icon, btn, empty, note, roundBtn, switchBtn, fullDate} from './ui-kit.js?v=b6153d1bdf';
-import {store, api, sync, go, back, findBot, isAdmin, isStaticDemo, applyTheme, themeChoice, THEMES, saveLocal} from './ui-store.js?v=b6153d1bdf';
-import {isDesk, initials, setupCardHtml, PERM_SEEN, showShortcuts} from './ui-shell.js?v=b6153d1bdf';
-import {ADMIN_PAGES, adminPage} from './ui-admin.js?v=b6153d1bdf';
-import {faceOf, headBar, activityBlocks} from './ui-profile.js?v=b6153d1bdf';
-import {grantRows, allGrantRows, grantUrl, untilOptions, permissionSummary} from './ui-asks.js?v=b6153d1bdf';
-import {GRANT_LABELS, untilFor} from './asks.js?v=b6153d1bdf';
-import {PRESETS, presetOf, applyPreset} from './presets.js?v=b6153d1bdf';
-import {toast, confirmSheet} from './ui-dialogs.js?v=b6153d1bdf';
+import {face} from './ui-face.js?v=d1a4e65c10';
+import {botStatus} from './ui-company.js?v=d1a4e65c10';
+import {esc, icon, btn, empty, note, roundBtn, switchBtn, fullDate} from './ui-kit.js?v=d1a4e65c10';
+import {store, api, sync, go, back, findBot, isAdmin, isStaticDemo, applyTheme, themeChoice, THEMES, saveLocal} from './ui-store.js?v=d1a4e65c10';
+import {isDesk, initials, setupCardHtml, PERM_SEEN, showShortcuts} from './ui-shell.js?v=d1a4e65c10';
+import {ADMIN_PAGES, adminPage} from './ui-admin.js?v=d1a4e65c10';
+import {faceOf, headBar, activityBlocks} from './ui-profile.js?v=d1a4e65c10';
+import {grantRows, allGrantRows, grantUrl, untilOptions, permissionSummary} from './ui-asks.js?v=d1a4e65c10';
+import {GRANT_LABELS, untilFor} from './asks.js?v=d1a4e65c10';
+import {PRESETS, presetOf, applyPreset} from './presets.js?v=d1a4e65c10';
+import {toast, confirmSheet} from './ui-dialogs.js?v=d1a4e65c10';
 import {
   ACTIVITY_FILTERS, activityUrl, companyTree, weekUsage, settingsSections, resolveSection, sectionArg,
-} from './ui-profile-model.js?v=b6153d1bdf';
-import {COLORS} from './ui-face.js?v=b6153d1bdf';
-import {limitsOf, limitWords, FAIL_STREAK} from './limits.js?v=b6153d1bdf';
-import {monthByBot, usageWords} from './usage.js?v=b6153d1bdf';
-import {companyBots} from './company.js?v=b6153d1bdf';
+} from './ui-profile-model.js?v=d1a4e65c10';
+import {COLORS} from './ui-face.js?v=d1a4e65c10';
+import {limitsOf, limitWords, FAIL_STREAK} from './limits.js?v=d1a4e65c10';
+import {monthByBot, usageWords} from './usage.js?v=d1a4e65c10';
+import {companyBots} from './company.js?v=d1a4e65c10';
 
 const el = id => document.getElementById(id);
 const ICONS = {general: 'gear', look: 'half', models: 'key', conn: 'plug', perm: 'shield', usage: 'chart'};

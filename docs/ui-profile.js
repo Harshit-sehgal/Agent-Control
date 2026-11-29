@@ -5,24 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=b6153d1bdf';
-import {botStatus, botIsManager} from './ui-company.js?v=b6153d1bdf';
-import {primaryOf} from './company.js?v=b6153d1bdf';
-import {resetModelSearch} from './ui-admin.js?v=b6153d1bdf';
-import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=b6153d1bdf';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=b6153d1bdf';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=b6153d1bdf';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=b6153d1bdf';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=b6153d1bdf';
-import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=b6153d1bdf';
-import {sendChat} from './ui-chat.js?v=b6153d1bdf';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=b6153d1bdf';
+import {SHAPES, COLORS, face} from './ui-face.js?v=d1a4e65c10';
+import {botStatus, botIsManager} from './ui-company.js?v=d1a4e65c10';
+import {primaryOf} from './company.js?v=d1a4e65c10';
+import {resetModelSearch} from './ui-admin.js?v=d1a4e65c10';
+import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=d1a4e65c10';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=d1a4e65c10';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=d1a4e65c10';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=d1a4e65c10';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=d1a4e65c10';
+import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=d1a4e65c10';
+import {sendChat} from './ui-chat.js?v=d1a4e65c10';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=d1a4e65c10';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
-} from './ui-profile-model.js?v=b6153d1bdf';
-import {WATCH_EVERY} from './watches.js?v=b6153d1bdf';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=b6153d1bdf';
+} from './ui-profile-model.js?v=d1a4e65c10';
+import {WATCH_EVERY} from './watches.js?v=d1a4e65c10';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=d1a4e65c10';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -628,7 +628,12 @@ export function goalPage(route) {
       <span class="gl-acts"><button class="mini" data-action="timer-now" data-id="${esc(row.id)}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(row.id)}">Cancel</button></span>
     </li>`).join('');
   const collections = recordCollections(view);
-  const recordBlock = collections.length ? collections.map(name => `<h3 class="gl-h3">${esc(name)}</h3><ul class="gl-list">${recordRows(view, name).slice(0, 20).map(row => `<li class="gl-row"><span class="gl-name">${esc(Object.entries(row).filter(([k]) => !['marked', 'outside', 'outsideFields', 'id', 'createdAt', 'updatedAt'].includes(k)).map(([, v]) => String(v)).join(' · '))}</span>${row.marked.length ? `<span class="gl-outside">from outside</span>` : ''}</li>`).join('')}</ul>`).join('') : '<p class="pr-note">No records yet.</p>';
+  // A collection says how many rows it holds, and when more than the page shows, it says how many are left out: a page
+  // that silently stops at 20 reads as "that is all of it", which is the one thing a goal's record must never imply.
+  const recordBlock = collections.length ? collections.map(name => {
+    const all = recordRows(view, name), shown = all.slice(0, 20);
+    return `<h3 class="gl-h3">${esc(name)}${all.length ? ` <small>${all.length} row${all.length === 1 ? '' : 's'}</small>` : ''}</h3><ul class="gl-list">${shown.map(row => `<li class="gl-row"><span class="gl-name">${esc(Object.entries(row).filter(([k]) => !['marked', 'outside', 'outsideFields', 'id', 'createdAt', 'updatedAt'].includes(k)).map(([, v]) => String(v)).join(' · '))}</span>${row.marked.length ? `<span class="gl-outside">from outside</span>` : ''}</li>`).join('')}${all.length > shown.length ? `<li class="gl-row"><span class="gl-name">… and ${all.length - shown.length} more</span></li>` : ''}</ul>`;
+  }).join('') : '<p class="pr-note">No records yet.</p>';
   const metrics = metricRows(goal, {}, {}).map(m => `<li class="gl-row"><span class="gl-name">${esc(m.name)}</span><span class="gl-value">${esc(m.of)}</span></li>`).join('');
   return `<section class="pg goal" data-goal="${esc(goal.id)}">${bar(back, esc(goal.title))}<div class="pg-body">
     <p class="pr-note gl-status">${esc(goalStatusLine(view))}</p>

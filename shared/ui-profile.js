@@ -628,7 +628,12 @@ export function goalPage(route) {
       <span class="gl-acts"><button class="mini" data-action="timer-now" data-id="${esc(row.id)}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(row.id)}">Cancel</button></span>
     </li>`).join('');
   const collections = recordCollections(view);
-  const recordBlock = collections.length ? collections.map(name => `<h3 class="gl-h3">${esc(name)}</h3><ul class="gl-list">${recordRows(view, name).slice(0, 20).map(row => `<li class="gl-row"><span class="gl-name">${esc(Object.entries(row).filter(([k]) => !['marked', 'outside', 'outsideFields', 'id', 'createdAt', 'updatedAt'].includes(k)).map(([, v]) => String(v)).join(' · '))}</span>${row.marked.length ? `<span class="gl-outside">from outside</span>` : ''}</li>`).join('')}</ul>`).join('') : '<p class="pr-note">No records yet.</p>';
+  // A collection says how many rows it holds, and when more than the page shows, it says how many are left out: a page
+  // that silently stops at 20 reads as "that is all of it", which is the one thing a goal's record must never imply.
+  const recordBlock = collections.length ? collections.map(name => {
+    const all = recordRows(view, name), shown = all.slice(0, 20);
+    return `<h3 class="gl-h3">${esc(name)}${all.length ? ` <small>${all.length} row${all.length === 1 ? '' : 's'}</small>` : ''}</h3><ul class="gl-list">${shown.map(row => `<li class="gl-row"><span class="gl-name">${esc(Object.entries(row).filter(([k]) => !['marked', 'outside', 'outsideFields', 'id', 'createdAt', 'updatedAt'].includes(k)).map(([, v]) => String(v)).join(' · '))}</span>${row.marked.length ? `<span class="gl-outside">from outside</span>` : ''}</li>`).join('')}${all.length > shown.length ? `<li class="gl-row"><span class="gl-name">… and ${all.length - shown.length} more</span></li>` : ''}</ul>`;
+  }).join('') : '<p class="pr-note">No records yet.</p>';
   const metrics = metricRows(goal, {}, {}).map(m => `<li class="gl-row"><span class="gl-name">${esc(m.name)}</span><span class="gl-value">${esc(m.of)}</span></li>`).join('');
   return `<section class="pg goal" data-goal="${esc(goal.id)}">${bar(back, esc(goal.title))}<div class="pg-body">
     <p class="pr-note gl-status">${esc(goalStatusLine(view))}</p>
