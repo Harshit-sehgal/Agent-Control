@@ -12,6 +12,7 @@ import {
   MOVE_REFUSALS, standupKey, budgetLeft, CEILING_BACKSTOP_WORDS,
 } from '../shared/goals.js';
 import {addRecord, upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats, recordsGroups} from './records.js';
+import {keepVersion, versionOf, versionIndex} from './goal-versions.js';
 import {collectionShape} from '../shared/records-rules.js';
 import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';
 import {runStandup, undoFreeChangeFlow} from './standup.js';
@@ -242,7 +243,7 @@ export function goalRoutes(router) {
   // A blueprint: the goal's team as one document. The lead may propose; only the owner's Apply changes the team.
   router.add('GET', '/api/goals/:goal/blueprint', 'member', c => {
     const goal = goalOf(c, c.params.goal);
-    return {blueprint: goal.blueprint || null, version: goal.blueprintVersion || 0, versions: (goal.versions || []).map(v => ({version: v.version, at: v.at}))};
+    return {blueprint: goal.blueprint || null, version: goal.blueprintVersion || 0, versions: versionIndex(goal.versions)};
   });
 
   // A dry run: what would change, each change's sort, and the problems. Nothing is written.
@@ -283,7 +284,8 @@ export function goalRoutes(router) {
     const ops = botOps(next, {group, limits: ceilings});
     if (!ops.ok) fail(ops.problems[0], 409);
     // One update: the bots, the goal's blueprint and its versions all land together or not at all.
-    const out = await c.store.update(s => {
+    const store = c.store;
+    const out = await store.update(s => {
       const live = s.goals.find(g => g.id === goal.id);
       const liveGroup = s.groups.find(g => g.id === goal.groupId);
       const idByKey = new Map();
@@ -308,8 +310,11 @@ export function goalRoutes(router) {
         const role = (next.roles || []).find(r => r.key === bot.id) || null;
         if (role?.reportsTo) bot.settings = {...(bot.settings || {}), reportsTo: idByKey.get(role.reportsTo) || null};
       }
-      // The versions: the previous document is kept, the newest 50 kept.
-      live.versions = [...(live.versions || []), {version: (live.blueprintVersion || 0) + 1, at: new Date().toISOString(), blueprint: live.blueprint || emptyBlueprint()}].slice(-MAX_VERSIONS);
+      // The versions: the previous document is kept in its own table (a blueprint each, so keeping them in this document
+      // meant re-serialising half a megabyte on every store update), and this record keeps only the number and when.
+      const nextVersion = (live.blueprintVersion || 0) + 1;
+      keepVersion(store, live.id, {version: nextVersion, blueprint: live.blueprint || emptyBlueprint()});
+      live.versions = [...(live.versions || []), {version: nextVersion, at: new Date().toISOString()}].slice(-MAX_VERSIONS);
       live.blueprint = next;
       live.blueprintVersion = (live.blueprintVersion || 0) + 1;
       live.updatedAt = new Date().toISOString();
@@ -323,7 +328,8 @@ export function goalRoutes(router) {
   router.add('POST', '/api/goals/:goal/blueprint/restore/:version', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);
     const version = Number(c.params.version);
-    const found = (goal.versions || []).find(v => v.version === version);
+    // The document lives in `goal_versions`; the record only says which numbers exist.
+    const found = versionOf(c.store, goal.id, version);
     if (!found) fail('That version is not kept any more.', 404);
     return {blueprint: found.blueprint};
   });

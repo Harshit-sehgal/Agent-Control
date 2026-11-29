@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=bf27635253';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=bf27635253';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=bf27635253';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=bf27635253';
-import {intake} from './intake.js?v=bf27635253';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=bf27635253';
-import {publicProfile} from './services.js?v=bf27635253';
-import {addTemplate, removeTemplate} from './templates.js?v=bf27635253';
-import {initialState, cleanText} from './core.js?v=bf27635253';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=bf27635253';
-import {RETENTION_DEFAULTS} from './retention.js?v=bf27635253';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=bf27635253';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=bf27635253';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=bf27635253';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=bf27635253';
-import {createThread, titleFrom} from './threads.js?v=bf27635253';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=bf27635253';
-import {simulateGroup} from './group-simulator.js?v=bf27635253';
-import {BUSY_STATUSES} from './run-state.js?v=bf27635253';
-import {botSettings} from './bot-settings.js?v=bf27635253';
-import {denyBrowserRequest} from './bot-browser.js?v=bf27635253';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=bf27635253';
-import {applyPreset} from './presets.js?v=bf27635253';
-import {setLimits} from './limits.js?v=bf27635253';
-import {activityPage} from './activity-log.js?v=bf27635253';
-import {withLocalLock} from './locks.js?v=bf27635253';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=bf27635253';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=bf27635253';
+import {briefingMessage} from './briefing.js?v=48c1a0acd0';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=48c1a0acd0';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=48c1a0acd0';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=48c1a0acd0';
+import {intake} from './intake.js?v=48c1a0acd0';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=48c1a0acd0';
+import {publicProfile} from './services.js?v=48c1a0acd0';
+import {addTemplate, removeTemplate} from './templates.js?v=48c1a0acd0';
+import {initialState, cleanText} from './core.js?v=48c1a0acd0';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=48c1a0acd0';
+import {RETENTION_DEFAULTS} from './retention.js?v=48c1a0acd0';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=48c1a0acd0';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=48c1a0acd0';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=48c1a0acd0';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=48c1a0acd0';
+import {createThread, titleFrom} from './threads.js?v=48c1a0acd0';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=48c1a0acd0';
+import {simulateGroup} from './group-simulator.js?v=48c1a0acd0';
+import {BUSY_STATUSES} from './run-state.js?v=48c1a0acd0';
+import {botSettings} from './bot-settings.js?v=48c1a0acd0';
+import {denyBrowserRequest} from './bot-browser.js?v=48c1a0acd0';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=48c1a0acd0';
+import {applyPreset} from './presets.js?v=48c1a0acd0';
+import {setLimits} from './limits.js?v=48c1a0acd0';
+import {activityPage} from './activity-log.js?v=48c1a0acd0';
+import {withLocalLock} from './locks.js?v=48c1a0acd0';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=48c1a0acd0';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=48c1a0acd0';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -528,6 +528,8 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     // The diff the card and the line show is what the apply changed — computed before the record moves, or it
     // would compare the new blueprint with itself and always say "nothing".
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
+    // No table here, so the whole document rides on the record; the page reads `{version, at}` either way.
+    goal.versions = [...(goal.versions || []), {version: (goal.blueprintVersion || 0) + 1, at: new Date().toISOString(), blueprint: goal.blueprint || emptyBlueprint()}].slice(-50);
     goal.blueprint = next;
     goal.blueprintVersion = (goal.blueprintVersion || 0) + 1;
     save(state);

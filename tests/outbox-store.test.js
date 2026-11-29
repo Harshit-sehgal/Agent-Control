@@ -32,7 +32,7 @@ const draft = (over = {}) => ({goalId: 'g1', lane: 'mail', account: 'sales@studi
 
 test('schema v17 adds the outbox table, and an item is stored and read back', async t => {
   const store = await rig(t);
-  assert.equal(SCHEMA_DB_VERSION, 17);
+  assert.equal(SCHEMA_DB_VERSION, 18);
   const item = await addItem(store, draft(), {now: NOW, makeId: () => 'ob1'});
   assert.equal(item.id, 'ob1');
   assert.equal(item.status, 'draft');
