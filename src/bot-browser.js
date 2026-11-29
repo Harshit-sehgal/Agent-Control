@@ -77,9 +77,9 @@ export async function dispatchBrowserRequest(store, id, {actor = null, runtime =
   // A request row can carry its own needs (an outbox skill run names `skill-run-v1` at creation), and a later
   // re-dispatch (a sign-in release, an answer) must keep them: a computer that ignores the `check` never runs one.
   // Each side is read once by the one rule (`normalizeNeeds`), then merged, so a non-list stays refused, not dropped.
-  const row = (store.read().browserRequests || []).find(r => r.id === id);
+  const row = (store.readonly().browserRequests || []).find(r => r.id === id);
   const needs = [...new Set([...agent.normalizeNeeds(row?.needs), ...agent.normalizeNeeds(asked)])];
-  const request = (store.read().browserRequests || []).find(r => r.id === id);
+  const request = (store.readonly().browserRequests || []).find(r => r.id === id);
   if (!request) fail('Browser request not found.', 404);
   if (request.status !== 'pending') fail('This browser request is no longer waiting.', 409);
   // A bot that names a browser account whose record is gone is refused before anything is claimed: the default
@@ -270,14 +270,14 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
     return done;
   }
   if (ok && done?.status === 'done' && continueRun) {
-    const peers = (store.read().browserRequests || []).filter(r => r.chatKey === done.chatKey && !r.runId);
+    const peers = (store.readonly().browserRequests || []).filter(r => r.chatKey === done.chatKey && !r.runId);
     if (peers.some(r => r.id !== done.id && ['pending', 'dispatched'].includes(r.status))) return done;
     // These are the chat's *other* done pages. The request whose result has just arrived is excluded by id, so its page
     // reaches the turn once, as `captured`: joining every done peer, this one included, handed page 1 twice (handoff
     // §6.2 #36). It was only hidden before by `captured` carrying a title line the stored page does not.
     const others = peers.filter(r => r.id !== done.id && r.status === 'done').map(r => r.result?.page).filter(Boolean);
     const capturedAll = [...others, captured || text].filter(Boolean).join('\n\n---\n\n');
-    const host = store.read().groups.find(g => g.id === done.groupId), own = host?.bots.some(b => b.id === done.botId);
+    const host = store.readonly().groups.find(g => g.id === done.groupId), own = host?.bots.some(b => b.id === done.botId);
     const follow = `${own ? '' : `@${done.botName} `}Here is the page you asked for. Continue the task with it.`;
     // The agent POST times out at 15s. A 1:1 model turn can take minutes, so
     // do not hold that request open for it.
@@ -302,6 +302,7 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
  * bot is resumed when the person hands the page back, with the page as they
  * left it. */
 export async function beginTakeover(store, requestId, {actor = null, workspaceId = null, runtime = browserRuntime} = {}) {
+  // `read()`, not `readonly()`: the request object is handed to the caller and the live view keeps a reference to it.
   const request = (store.read().browserRequests || []).find(r => r.id === requestId);
   if (!request) fail('Browser request not found.', 404);
   if (['done', 'failed', 'denied'].includes(request.status)) fail('That browser request has already finished.', 409);
@@ -324,6 +325,7 @@ export async function beginTakeover(store, requestId, {actor = null, workspaceId
 export async function handBackTakeover(store, sessionId, {workspaceId, runtime = browserRuntime} = {}) {
   const {requestId, page} = await runtime.endLive(sessionId, {workspaceId});
   if (!requestId) return {handedBack: false, reason: 'That takeover was not opened for a bot request.', page};
+  // `read()`: the object goes to `finishBrowserRequest`, which settles it.
   const request = (store.read().browserRequests || []).find(r => r.id === requestId);
   if (!request || ['done', 'failed', 'denied'].includes(request.status)) return {handedBack: false, reason: 'That browser request has already finished.', page};
   const url = page?.url || request.url;
@@ -352,7 +354,7 @@ export async function handBackTakeover(store, sessionId, {workspaceId, runtime =
 export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now()) {
   if (typeof store.get !== 'function') return 0;
   let expired = 0;
-  for (const request of (store.read().browserRequests || []).filter(r => r.status === 'dispatched' && r.via === 'agent')) {
+  for (const request of (store.readonly().browserRequests || []).filter(r => r.status === 'dispatched' && r.via === 'agent')) {
     const ids = request.agentTaskIds || [];
     const rows = ids.map(id => store.get('SELECT status FROM agent_tasks WHERE id=?', id));
     // Every task of this request has already ended: the outcome is in its row, so the page is settled from it (the
@@ -394,7 +396,7 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
   // so nothing sits `sending` on a request that will not run. Steps that had already acted when the wall came are
   // remembered on the row (`outboxRan`), so the item says "may have gone out" rather than claiming nothing did.
   // `settleFromBrowser` is a no-op once the item settled, so this pass costs nothing after the first look.
-  for (const request of (store.read().browserRequests || []).filter(r => r.outboxId && r.status === 'denied')) {
+  for (const request of (store.readonly().browserRequests || []).filter(r => r.outboxId && r.status === 'denied')) {
     try {
       const {settleFromBrowser} = await import('./outbox.js');
       const stopped = request.outboxRan === true

@@ -10,6 +10,10 @@ import {aiAvailable, publicAi} from './ai-providers.js';
 import {fail} from './http.js';
 import {goalRecords as rowsOf} from './records.js';
 
+/** How many of the newest runs ride in the snapshot. A run's trace is read for its handoffs, and only the live ones and
+ * the newest finished ones are ever on screen. `recentRuns` in `shared/ui-store.js` sorts what it gets. */
+export const SNAPSHOT_RUNS = 40;
+
 /** How many messages of each chat ride in the snapshot. The page shows one chat at a time and the rest are read on demand
  * (`GET /api/chats/:key/messages`), so this is what one poll costs; `MAX_CHAT_MESSAGES` is what the server keeps. */
 export const SNAPSHOT_CHAT_MESSAGES = 50;
@@ -74,7 +78,11 @@ export function workflowRoutes(router, {auth}) {
       for (const [key, list] of Object.entries(doc.chats)) if (Array.isArray(list) && list.length) s.chats[key] = list.slice(-SNAPSHOT_CHAT_MESSAGES);
     }
     s.browserRequests = Array.isArray(doc.browserRequests) ? doc.browserRequests.map(slimRequest) : doc.browserRequests;
-    s.groupRuns = Array.isArray(doc.groupRuns) ? doc.groupRuns.map(slimRun) : doc.groupRuns;
+    // The newest runs only. The page draws a live line per run and reads a finished one's trace for its handoffs, which is
+    // the newest few; 200 finished runs of trace and output was 1.2 MB of every poll. Ordered newest first, as the UI sorts.
+    s.groupRuns = Array.isArray(doc.groupRuns)
+      ? doc.groupRuns.slice().sort((a, b) => String(b?.createdAt || '').localeCompare(String(a?.createdAt || ''))).slice(0, SNAPSHOT_RUNS).map(slimRun)
+      : doc.groupRuns;
     // A watch without what it last saw: those page lines are the server's, for comparing, and could be long.
     if (Array.isArray(doc.watches)) s.watches = doc.watches.map(publicWatch);
     // A goal's outbox is its own table, so it is read here rather than from the document: the newest few items per goal,

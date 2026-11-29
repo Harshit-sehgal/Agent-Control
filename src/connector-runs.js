@@ -44,7 +44,7 @@ const UNKNOWN = 'The app stopped while this was running, so it may or may not ha
  * `unknown`, is never made again, and the bot is told it may or may not have happened. Returns false when the run was
  * stopped meanwhile (its results are dropped), true otherwise. `say(state, run, line)` writes a line into the run's conversation. */
 export async function runConnectorCalls(store, runId, {say, now = () => new Date().toISOString()}) {
-  const first = store.read().groupRuns.find(r => r.id === runId);
+  const first = store.readonly().groupRuns.find(r => r.id === runId);
   const cut = (first?.connectorCalls || []).filter(c => c.status === 'running');
   const ready = (first?.connectorCalls || []).filter(c => c.status === 'go');
   if (!ready.length && !cut.length) return true;

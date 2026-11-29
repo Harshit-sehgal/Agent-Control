@@ -5,21 +5,20 @@
  * They throw errors carrying an HTTP `status` so the same rules apply to the
  * Node HTTP routes and to any browser-local transport.
  */
-import {activity,cleanText,initialState} from './core.js?v=e4665c9c14';
-import {fail} from './errors.js?v=e4665c9c14';
-import {cancelTask} from './tasks.js?v=e4665c9c14';
-import {normalizeRetention} from './retention.js?v=e4665c9c14';
-import * as contracts from './contracts.js?v=e4665c9c14';
-import {pruneChats, releaseChatWork} from './chats.js?v=e4665c9c14';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=e4665c9c14';
-import {BUSY_STATUSES} from './coordination.js?v=e4665c9c14';
-import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=e4665c9c14';
-import {memoryState} from './memory.js?v=e4665c9c14';
-import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=e4665c9c14';
-import {freshGuard} from './runaway.js?v=e4665c9c14';
-import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=e4665c9c14';
-import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=e4665c9c14';
-import {logActivity} from './activity-log.js?v=e4665c9c14';
+import {activity,cleanText,initialState} from './core.js?v=7ac5b56400';
+import {fail} from './errors.js?v=7ac5b56400';
+import {normalizeRetention} from './retention.js?v=7ac5b56400';
+import * as contracts from './contracts.js?v=7ac5b56400';
+import {pruneChats, releaseChatWork} from './chats.js?v=7ac5b56400';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=7ac5b56400';
+import {BUSY_STATUSES} from './coordination.js?v=7ac5b56400';
+import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=7ac5b56400';
+import {memoryState} from './memory.js?v=7ac5b56400';
+import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=7ac5b56400';
+import {freshGuard} from './runaway.js?v=7ac5b56400';
+import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=7ac5b56400';
+import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=7ac5b56400';
+import {logActivity} from './activity-log.js?v=7ac5b56400';
 
 export const SCHEMA_VERSION = 3;
 

@@ -9,7 +9,7 @@ import {SHAPES, COLORS, face} from './ui-face.js';
 import {botStatus, botIsManager} from './ui-company.js';
 import {primaryOf} from './company.js';
 import {resetModelSearch} from './ui-admin.js';
-import {esc, icon, field, textInput, clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js';
+import {esc, icon, field,  clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js';
 import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js';
 import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js';
 import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js';
@@ -22,7 +22,7 @@ import {
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
 } from './ui-profile-model.js';
 import {WATCH_EVERY} from './watches.js';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine, inWords, versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine,  versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};

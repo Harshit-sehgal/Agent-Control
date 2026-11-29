@@ -139,7 +139,7 @@ export function createQueue(store, handlers = {}, {intervalMs = 2000, workerId, 
         // the result there meant the next sweep claimed that row again and ran the
         // handler a second time - a second webhook POST, a second paid run. Keep
         // the result instead: the next claim writes it without executing.
-        const row = (store.read().tasks || []).find(t => t.id === task.id);
+        const row = (store.readonly().tasks || []).find(t => t.id === task.id);
         const misses = (completionMisses.get(task.id) || 0) + 1;
         if (row && ['queued', 'running'].includes(row.status) && misses < 5) {
           completionMisses.set(task.id, misses);

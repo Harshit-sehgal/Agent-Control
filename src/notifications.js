@@ -24,7 +24,7 @@
 import {resolvePublicAddress, pinnedRequest} from '../agent/net-guard.mjs';
 import {fail} from '../shared/errors.js';
 import crypto from 'node:crypto';
-import {encryptJson, decryptJson} from './vault.js';
+import {decryptJson} from './vault.js';
 import {smtpConfig, sendMail} from './mail.js';
 import {attemptSpent} from '../shared/tasks.js';
 

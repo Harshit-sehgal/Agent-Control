@@ -2,7 +2,6 @@
  * control id. app.js owns the DOM events and dispatches here; handlers throw on
  * failure and the dispatcher turns that into one toast. */
 import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf, go} from './ui-store.js';
-import {groupSettings} from './bot-settings.js';
 import {toast, closeSheet} from './ui-dialogs.js';
 import {sendChat, streamGroupRun, rerun} from './ui-chat.js';
 import {runWithTyping} from './run-follow.js';

@@ -70,3 +70,17 @@ test('a chat with less than a window, an unknown key, and a bad limit are all an
   assert.equal((await get('/api/chats/scout/messages?limit=abc')).body.messages.length, 100);
   assert.equal((await get('/api/chats/scout/messages?limit=99999')).body.messages.length, MAX_CHAT_MESSAGES, 'capped at what the server keeps');
 });
+
+test('the snapshot carries the newest runs only, newest first', async t => {
+  const {store, get} = await rig(t);
+  const {SNAPSHOT_RUNS} = await import('../src/routes-workflow.js');
+  await store.update(s => {
+    s.groupRuns = Array.from({length: 200}, (_, i) => ({id: `r${i}`, groupId: 'home', input: 'x', recipients: ['scout'], mode: 'all', status: 'completed', currentStep: 1, createdAt: new Date(Date.UTC(2026, 10, 29, 0, i)).toISOString(), trace: []}));
+  });
+  const runs = (await get('/api/state')).body.groupRuns;
+  assert.equal(runs.length, SNAPSHOT_RUNS, 'a window of runs, not 200 finished ones with their traces');
+  // Newest first, which is the order `recentRuns` sorts into anyway, so nothing on screen changes.
+  const dates = runs.map(r => r.createdAt);
+  assert.deepEqual(dates, [...dates].sort().reverse(), 'newest first');
+  assert.equal(runs[0].id, 'r199', 'the newest run is there');
+});

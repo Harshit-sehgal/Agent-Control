@@ -38,7 +38,7 @@ import {extendLimits, ASK_CEILING} from '../shared/ask-limits.js';
 import {noteBotWork,paused as botsPaused,resumeGuard} from '../shared/runaway.js';
 import {parseOffJob,offJobMessage} from '../shared/off-job.js';
 import {STOPPABLE_STATUSES} from '../shared/run-state.js';
-import {botSettings,groupSettings,threadContext,MAX_STEPS_LIMIT} from '../shared/bot-settings.js';
+import {botSettings,groupSettings,threadContext} from '../shared/bot-settings.js';
 import {stepsCap,limitsOf,FAIL_STREAK,runBudget} from '../shared/limits.js';
 import {addChatMessages} from '../shared/chats.js';
 import {notesToKeep, stripNoteBlocks} from '../shared/notebook.js';
@@ -252,7 +252,16 @@ export async function runBotTask(store,task,{queue=queueGroupRun,available=aiAva
   if(chatIsBusy(s.groupRuns,group,chatKey))throw Object.assign(new Error('A group run is already active. Wait or retry later.'),{status:409});
   // A timer is bot-initiated work: it counts against the runaway guard and is
   // skipped, with a line in its chat, while bots are paused.
-  if(await store.update(st=>noteBotWork(st,'run').paused)){await note(`Scheduled task "${label}" skipped: bots are paused.`);return {skipped:'paused'};}
+  // Two writes for one decision (the guard's counter and the line saying why), so they go in one burst: the same clone and
+  // commit, and a skip cannot leave the counter moved with no line to explain it.
+  // One step, because the guard's counter must be moved once: it answers whether bots are paused, and the line saying so is
+  // written in the same document. A second `noteBotWork` would count the skip twice.
+  const pausedNow=await store.update(st=>{
+    const paused=noteBotWork(st,'run').paused;
+    if(paused)addChatMessages(st,chatKey,[{role:'system',text:`Scheduled task "${label}" skipped: bots are paused.`}],{trusted:true});
+    return paused;
+  });
+  if(pausedNow)return {skipped:'paused'};
   // Queue first. A 409 or a validation error must not leave a "Scheduled task"
   // line for a run that never started; the queue retries those.
   // The daily briefing is given the workspace's facts as they are now (shared/briefing.js), so it reports real work.
@@ -300,7 +309,7 @@ async function runGroupInner(store,id,executor){
   try{
     // Resume support: a run paused at a checkpoint restarts from where it
     // stopped, carrying the previous bot's output into the next envelope.
-    const before=store.read().groupRuns.find(x=>x.id===id);
+    const before=store.readonly().groupRuns.find(x=>x.id===id);
     const start=before?.checkpoint?.nextStep||0;
     let previous=before?.checkpoint?.previous||null;
     // A run that stopped at an ask limit carries the bots still waiting on an
@@ -757,7 +766,7 @@ export async function resumeAfterAsks(store,runId,{executor,runtime,actor=null}=
     // No browser to open it with: report it the way a failed page is reported, so the run goes on.
     try{await dispatchBrowserRequest(store,requestId,{actor:actor||'owner',...(runtime?{runtime}:{})});}
     catch(error){
-      const request=store.read().browserRequests.find(r=>r.id===requestId);
+      const request=store.readonly().browserRequests.find(r=>r.id===requestId);
       if(request)await finishBrowserRequest(store,request,{ok:false,error:error.message});
     }
   }
@@ -830,7 +839,7 @@ export async function resumeGuardedRuns(store,{stop=false,executor=executeCustom
   return {resumed:ids,cancelled:[],done:Promise.all(ids.map(id=>startRun(store,id,executor)))};
 }
 export async function resumeGroupRun(store,id,executor=executeCustomBot,{choice}={}){
-  const r=store.read().groupRuns.find(x=>x.id===id);
+  const r=store.readonly().groupRuns.find(x=>x.id===id);
   if(!r)throw Object.assign(new Error('Run not found.'),{status:404});
   if(r.status==='awaiting_limit'){
     // Keep going (another round of the same size), Keep going without more

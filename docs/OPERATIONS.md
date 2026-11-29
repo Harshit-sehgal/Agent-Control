@@ -264,3 +264,35 @@ allow notifications once.
 - **Sign-in.** The password check runs on the thread pool, so a sign-in does not stop the event loop.
 - **Rollback.** `deploy/rollback.sh <commit>` takes an encrypted backup first (it refuses to run without a backup certificate unless `ROLLBACK_SKIP_BACKUP=1`), builds that commit from a temporary checkout, restarts the app and waits for it to become healthy. The data volume is not reverted, and a build older than the database schema refuses to start: then restore the backup taken before the upgrade. Not yet run against the live host.
 
+## Is it slow?
+
+`GET /api/health` answers what the server spends its time on, so this needs no
+profiler:
+
+```sh
+curl -s localhost:4173/api/health | jq '{requests, slow}'
+```
+
+- `requests` is one line: how many requests, the average, and the slowest route.
+- `slow` lists the routes worst first, each with its count, average, slowest and how
+  many answered 5xx.
+
+A route *shape* counts its ids together (`/api/groups/h-1/bots` is one row with
+its siblings), the record is in memory only and stops growing at 200 shapes, and
+the probe does not count itself. A request past one second also prints one line to
+the log, so a regression shows up without asking.
+
+Two costs this measured, and what they were:
+
+- `store.read()` deep-cloned the whole workspace document: 1.26 ms of a 686 KB
+  document, on every route that read a field. `store.readonly()` hands out the
+  cached document for callers that only look, which took `/api/state` from 1.00 ms
+  to 0.36 ms.
+- The state snapshot carried every message of every chat and every finished run
+  with its whole trace. It now carries each chat's newest 50 and the newest 40 runs;
+  the rest is read on demand (`GET /api/chats/:key/messages?before=…`).
+- A goal's kept blueprint versions lived in the state document, so every write
+  re-serialised them (566 KB of the document). They are their own table now
+  (`goal_versions`, schema v18): 4.2x faster per store update.
+
+If it ever gets slow again, read `slow` before changing anything.

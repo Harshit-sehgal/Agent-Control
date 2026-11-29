@@ -31,7 +31,7 @@ import {cleanEffort, CLI_MODELS, fallbackPicks} from './ai-presets.js';
 import {everyMinutes, cleanAt, cleanDay, whenWords, scheduleRows, MIN_EVERY, MAX_EVERY} from './schedules.js';
 import {controlFence} from './reply-blocks.js';
 import {companyBots, primaryOf} from './company.js';
-import {GRANT_LABELS, GRANT_CHOICES, ASK_ACTIONS, askText, pendingAsks, scopeOf, grantChoices, isAskAction} from './asks.js';
+import {GRANT_LABELS, GRANT_CHOICES,  askText, pendingAsks, scopeOf,  isAskAction} from './asks.js';
 import {botSettings, validateBotSettings, groupSettings, validateGroupSettings, BOT_DEFAULTS, GROUP_DEFAULTS} from './bot-settings.js';
 import {grantWhat, payAlwaysText} from './ui-asks.js';
 import {COLOR_NAMES} from './ui-kit.js';

@@ -185,7 +185,7 @@ export function listProviderListings(store){
 
 /** One provider as the admin page sees it, or null. */
 export function getProvider(store,id){
-  const provider=store.read().ai?.providers?.find(p=>p.id===id);
+  const provider=store.readonly().ai?.providers?.find(p=>p.id===id);
   return provider?providerListing(provider):null;
 }
 const listingOf=(store,id)=>getProvider(store,id)||{id};
@@ -193,7 +193,7 @@ const listingOf=(store,id)=>getProvider(store,id)||{id};
 /** Change a saved provider, optionally rotating its key, and re-read the
  * catalogue: the models that key can use change with the key or the endpoint. */
 export async function updateProvider(store,workspaceId,id,{label,engine,model,baseUrl,apiKey,protocol,style,preset,apiVersion,headers,prices}={}){
-  const current=store.read().ai?.providers?.find(p=>p.id===id);
+  const current=store.readonly().ai?.providers?.find(p=>p.id===id);
   if(!current)fail('Provider not found.',404);
   // A price is the owner's own number for working out cost; it changes nothing about how the provider is called.
   let nextPrices;
@@ -261,7 +261,7 @@ export async function updateProvider(store,workspaceId,id,{label,engine,model,ba
 /** Read the provider's catalogue with its stored key and keep the result, so
  * the picker works without another round trip. */
 export async function refreshModels(store,providerId){
-  const provider=store.read().ai?.providers?.find(p=>p.id===providerId);
+  const provider=store.readonly().ai?.providers?.find(p=>p.id===providerId);
   if(!provider)fail('Provider not found.',404);
   const at=new Date().toISOString();
   // Listing a subscription's models would need a model call, which spends the
@@ -287,7 +287,7 @@ export async function refreshModels(store,providerId){
 }
 
 export async function deleteProvider(store,workspaceId,id){
-  const provider=store.read().ai?.providers?.find(p=>p.id===id);
+  const provider=store.readonly().ai?.providers?.find(p=>p.id===id);
   if(!provider)fail('Provider not found.',404);
   // The key and any custom header values are two vault rows; both go with the
   // provider. A row someone already deleted by hand is not an error.
@@ -385,7 +385,7 @@ export function resolveConfig(store,botId){
  * "this key works" instead of guessing from a catalogue read. The model pick is
  * the caller's, else the same fallback resolveConfig uses. */
 export async function testProvider(store,providerId,{model}={}){
-  const provider=store.read().ai?.providers?.find(p=>p.id===providerId);
+  const provider=store.readonly().ai?.providers?.find(p=>p.id===providerId);
   if(!provider)fail('Provider not found.',404);
   // A test message would spend the owner's subscription. A subscription is
   // checked by the sign-in status its paired agent reports, never by a prompt.
@@ -458,7 +458,7 @@ export async function setBotModel(store,botId,{providerId,model,effort}={}){
     if(level!==undefined){if(level)next.effort=level;else delete next.effort;}
     if(!next.providerId&&!next.model&&!next.effort)delete ai.bots[botId];else ai.bots[botId]=next;
   });
-  const stored=store.read().ai.bots[botId]||null;
+  const stored=store.readonly().ai.bots[botId]||null;
   return {botId,model:stored?.model||null,providerId:stored?.providerId||null,effort:stored?.effort||null};
 }
 

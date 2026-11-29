@@ -14,6 +14,7 @@
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import {recordRequest, routeShape, SLOW_MS} from './metrics.js';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {ASSETS} from '../shared/assets.js';
@@ -49,7 +50,7 @@ import {browserAccountRoutes} from './routes-browser-accounts.js';
 import {fileRoutes} from './routes-files.js';
 import {goalRoutes} from './routes-goals.js';
 import {serviceRoutes} from './routes-services.js';
-import {startOutbox, settleRestoredItems} from './outbox.js';
+import {startOutbox} from './outbox.js';
 import {pruneAttachments} from './attachments.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'shared');
@@ -130,7 +131,10 @@ export function createApp({store, auth, workspaces, push, version}) {
   // Every API route lives in a route module and is registered with the access it
   // needs (see src/router.js). This function only wires them together.
   const router = createRouter();
-  const app = {store, auth, workspaces, push, version};
+  // What the server spends its time on, in memory only and bounded (`src/metrics.js`). It is handed through `app` so the
+  // health route can answer it without a second global.
+  const metrics = {routes: {}, size: 0, at: 0};
+  const app = {store, auth, workspaces, push, version, metrics};
   publicRoutes(router, app);
   workflowRoutes(router, app);
   groupRoutes(router, app);
@@ -208,6 +212,7 @@ export function createApp({store, auth, workspaces, push, version}) {
   }
 
   const handler = async (req, res) => {
+    const started = performance.now();
     try {
       const host = req.headers.host || 'localhost'; const url = new URL(req.url, `http://${host}`);
       checkOrigin(req);
@@ -220,6 +225,15 @@ export function createApp({store, auth, workspaces, push, version}) {
       if (status >= 500) console.error('Server error:', e?.stack || e?.message || e);
       if (res.headersSent) { res.end(); return; }
       send(res, status, {error: status === 500 ? 'Internal server error' : e.message}, e.allow ? {Allow: e.allow} : undefined);
+    } finally {
+      // After the answer is written, so the timing is the work and not the socket. `/api/health` itself is left out: a probe
+      // that polls every second would be most of the record.
+      const path = String(req.url || '').split('?')[0];
+      if (path.startsWith('/api/') && path !== '/api/health') {
+        const ms = performance.now() - started;
+        recordRequest(metrics, routeShape(path), {ms, status: res.statusCode || 200});
+        if (ms > SLOW_MS) console.warn(`Slow request: ${req.method} ${routeShape(path)} took ${Math.round(ms)} ms.`);
+      }
     }
   };
   return {router, app, handler, api, serve};

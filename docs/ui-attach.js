@@ -3,10 +3,10 @@
  * picked (`POST /api/attachments`, or the demo's own copy in shared/local-api.js),
  * so Send only carries the references. A removed chip's upload is left for the
  * server's daily sweep. What may be attached is shared/attachments.js. */
-import {ACCEPT, MAX_FILES, MAX_FILE_BYTES, DEMO_MAX_FILE_BYTES, MODEL_IMAGE_BYTES, pickProblem, isImage, sizeLabel, shrinkTarget, shrunkName} from './attachments.js?v=e4665c9c14';
-import {esc, icon} from './ui-kit.js?v=e4665c9c14';
-import {api, isStaticDemo} from './ui-store.js?v=e4665c9c14';
-import {toast} from './ui-dialogs.js?v=e4665c9c14';
+import {ACCEPT, MAX_FILES, MAX_FILE_BYTES, DEMO_MAX_FILE_BYTES, MODEL_IMAGE_BYTES, pickProblem, isImage, sizeLabel, shrinkTarget, shrunkName} from './attachments.js?v=7ac5b56400';
+import {esc, icon} from './ui-kit.js?v=7ac5b56400';
+import {api, isStaticDemo} from './ui-store.js?v=7ac5b56400';
+import {toast} from './ui-dialogs.js?v=7ac5b56400';
 
 /** {key, name, type, size, preview, ref, failed} per picked file, for the open chat. */
 let picked = [];

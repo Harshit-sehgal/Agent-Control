@@ -7,7 +7,7 @@
  */
 import {addChatMessages} from '../shared/chats.js';
 import {primaryOf} from '../shared/company.js';
-import {askText, isSigninAsk} from '../shared/asks.js';
+import {askText} from '../shared/asks.js';
 import {parseQuietHours, inQuietHours} from '../shared/quiet-hours.js';
 
 export const askLineId = ask => `ask-${ask.id}`.slice(0, 64);

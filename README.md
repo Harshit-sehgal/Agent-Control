@@ -287,6 +287,7 @@ Note: on x.com, as on any site, a click on Post asks you unless you set Always a
 - `src/server.js`: opens the store and the real services, then listens. It wires them into `src/app.js` and does nothing else.
 - `src/app.js`: the request dispatcher without a listener — the route table, the anonymous-then-role check, the static file server and the per-workspace background services. Importing it opens no port, so the dispatcher every route passes through is exercised in-process (`tests/app-seam.test.js`).
 - `src/router.js`: the route table. Every route is registered with the access it needs (`public`, `agent`, or a least role), so a permission cannot be forgotten.
+- `src/metrics.js`: what the server spends its time on — per route *shape*, count, average, slowest and errors, in memory only and bounded. `GET /api/health` answers it (`requests`, `slow`), so "is it slow" has a URL; anything past `SLOW_MS` is also one log line.
 - `src/routes-*.js`: the routes themselves, grouped by area: `public` (sign-in, password reset, local-agent protocol), `workflow` (workspace snapshot, tasks, retention), `groups` (groups, bots, runs, conversations), `account` (users, sessions, agents, vault, backups), `workspaces`, `push`, and `ai` (BYOK providers).
 - `src/workspaces.js`: one database file per workspace. A request works on its session's workspace and no other.
 - `src/push.js`: Web Push (message encryption and VAPID signing) with `node:crypto`, no library.

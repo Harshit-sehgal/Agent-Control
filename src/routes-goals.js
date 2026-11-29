@@ -7,11 +7,8 @@
 import crypto from 'node:crypto';
 import {fail} from './http.js';
 import {logActivity} from '../shared/activity-log.js';
-import {
-  makeGoal, MAX_GOALS, MAX_VERSIONS, ceilingsOf, ceilingChanges, refuseCeiling, refuseMove, goalOfGroup, goalOfBot,
-  MOVE_REFUSALS, standupKey, budgetLeft, CEILING_BACKSTOP_WORDS,
-} from '../shared/goals.js';
-import {addRecord, upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats, recordsGroups} from './records.js';
+import {makeGoal, MAX_GOALS, MAX_VERSIONS, ceilingsOf, ceilingChanges, refuseCeiling, refuseMove, goalOfGroup, standupKey} from '../shared/goals.js';
+import {upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats} from './records.js';
 import {keepVersion, versionOf, versionIndex} from './goal-versions.js';
 import {collectionShape} from '../shared/records-rules.js';
 import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';
@@ -24,12 +21,12 @@ import {batchCard, laneSettings, laneKeys} from '../shared/outbox.js';
 import {cleanText} from '../shared/core.js';
 
 const goalOf = (c, id) => {
-  const goal = (c.store.read().goals || []).find(g => g.id === id);
+  const goal = (c.store.readonly().goals || []).find(g => g.id === id);
   if (!goal) fail('Goal not found.', 404);
   return goal;
 };
 const groupOf = (c, id) => {
-  const group = (c.store.read().groups || []).find(g => g.id === id);
+  const group = (c.store.readonly().groups || []).find(g => g.id === id);
   if (!group) fail('Group not found.', 404);
   return group;
 };
@@ -37,7 +34,7 @@ const groupOf = (c, id) => {
 /** A goal as the UI reads it: its own record, its bots' ids, and the newest counts — never its records or notes, which
  * the goal page asks for by collection (spec §9.4: the snapshot carries only counts and the newest few). */
 const publicGoal = (c, goal) => {
-  const group = (c.store.read().groups || []).find(g => g.id === goal.groupId);
+  const group = (c.store.readonly().groups || []).find(g => g.id === goal.groupId);
   // The outbox table arrives in its own migration (v17); until then a goal has none, and the count reads zero.
   let items = [];
   try { items = c.store.all('SELECT status FROM outbox_items WHERE goal_id=?', goal.id) || []; } catch { items = []; }
@@ -59,7 +56,7 @@ const publicGoal = (c, goal) => {
 };
 
 export function goalRoutes(router) {
-  router.add('GET', '/api/goals', 'member', c => ({goals: (c.store.read().goals || []).map(g => publicGoal(c, g))}));
+  router.add('GET', '/api/goals', 'member', c => ({goals: (c.store.readonly().goals || []).map(g => publicGoal(c, g))}));
 
   // Creating a goal makes its group if the caller names none, so a goal is never half-made: the group is the goal's
   // team, and a group with no goal stays a plain team (spec §9.2).
@@ -77,7 +74,7 @@ export function goalRoutes(router) {
       logActivity(s, {kind: 'goal', text: `Goal created: ${goal.title}`, meta: {goalId: goal.id, groupId}});
       return goal.id;
     });
-    return {goal: publicGoal(c, c.store.read().goals.find(g => g.id === goal.id))};
+    return {goal: publicGoal(c, c.store.readonly().goals.find(g => g.id === goal.id))};
   });
 
   router.add('PATCH', '/api/goals/:goal', 'owner', async c => {
@@ -98,7 +95,7 @@ export function goalRoutes(router) {
       if (next.status) logActivity(s, {kind: 'goal', text: `Goal ${next.status}: ${live.title}`});
       return live.id;
     });
-    return {goal: publicGoal(c, c.store.read().goals.find(g => g.id === goal.id))};
+    return {goal: publicGoal(c, c.store.readonly().goals.find(g => g.id === goal.id))};
   });
 
   // Raising a ceiling is the owner's, never a bot's, and never past a backstop (spec §9.3).
@@ -118,7 +115,7 @@ export function goalRoutes(router) {
       logActivity(s, {kind: 'goal', text: `Ceilings changed: ${changed.map(x => x.name).join(', ')}`});
       return live.id;
     });
-    return {goal: publicGoal(c, c.store.read().goals.find(g => g.id === goal.id)), changed};
+    return {goal: publicGoal(c, c.store.readonly().goals.find(g => g.id === goal.id)), changed};
   });
 
   // Moving a bot between goals is the owner's, and logged (spec §9.2).
@@ -141,7 +138,7 @@ export function goalRoutes(router) {
       logActivity(s, {kind: 'goal', text: `Bot moved into ${goal.title}: ${bot?.name || botId}`});
       return botId;
     });
-    return {goal: publicGoal(c, c.store.read().goals.find(g => g.id === goal.id))};
+    return {goal: publicGoal(c, c.store.readonly().goals.find(g => g.id === goal.id))};
   });
 
   // The notebook is its own route: a `:collection` param cannot match `_notes`, and the notebook is never a collection a
@@ -197,10 +194,10 @@ export function goalRoutes(router) {
   // and it never applies anything: the card's Apply is the only way any of it takes effect.
   router.add('POST', '/api/goals/intake', 'owner', async c => {
     const body = (await c.body()) || {};
-    const out = intake(body.sentence, {services: c.store.read().services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});
+    const out = intake(body.sentence, {services: c.store.readonly().services || [], values: body.values || {}, site: body.site, times: body.times, approval: body.approval});
     if (!out.ok) fail(out.problems[0] || 'Say what the goal should do.', 400);
     // The drafted blueprint is checked before the owner sees it, so the card cannot offer something that would be refused.
-    const checked = validateBlueprint(out.blueprint, {ceilings: out.ceilings, accounts: c.store.read().browserAccounts || [], connectors: c.store.read().connectors || []});
+    const checked = validateBlueprint(out.blueprint, {ceilings: out.ceilings, accounts: c.store.readonly().browserAccounts || [], connectors: c.store.readonly().connectors || []});
     return {...out, ok: checked.ok, problems: checked.problems, card: {kind: 'intake', title: out.restated, pattern: out.pattern, assumed: out.assumed, questions: out.questions, services: out.services, unknownSites: out.unknownSites, note: out.note}};
   });
 
@@ -208,13 +205,13 @@ export function goalRoutes(router) {
   // blueprint, which the ordinary Check and Apply routes take: one Apply card, as spec §10.3 says.
   router.add('GET', '/api/goal-templates', 'member', c => ({
     builtIn: BUILT_IN_GOAL_TEMPLATES.map(t => ({name: t.name, title: t.title, about: t.about, blanks: t.blanks, powers: t.powers})),
-    saved: (c.store.read().goalTemplates || []).map(t => ({name: t.name, title: t.title, about: t.about, blanks: t.blanks})),
+    saved: (c.store.readonly().goalTemplates || []).map(t => ({name: t.name, title: t.title, about: t.about, blanks: t.blanks})),
   }));
 
   router.add('POST', '/api/goal-templates/:name/fill', 'owner', async c => {
     const body = (await c.body()) || {};
     const template = BUILT_IN_GOAL_TEMPLATES.find(t => t.name === c.params.name)
-      || (c.store.read().goalTemplates || []).find(t => t.name === c.params.name) || null;
+      || (c.store.readonly().goalTemplates || []).find(t => t.name === c.params.name) || null;
     if (!template) fail('That template is not one this app has.', 404);
     const filled = fillTemplate(template, body.values || {});
     if (!filled.ok) fail(filled.problems[0], 400);
@@ -252,8 +249,8 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const next = body.blueprint || null;
     const ceilings = ceilingsOf(goal);
-    const accounts = c.store.read().browserAccounts || [];
-    const connectors = c.store.read().connectors || [];
+    const accounts = c.store.readonly().browserAccounts || [];
+    const connectors = c.store.readonly().connectors || [];
     const checked = validateBlueprint(next, {goal, ceilings, accounts, connectors});
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
     const ops = checked.ok ? botOps(next, {group: groupOf(c, goal.groupId), limits: ceilings}) : {ok: false, problems: []};
@@ -273,8 +270,8 @@ export function goalRoutes(router) {
     const body = (await c.body()) || {};
     const next = body.blueprint || null;
     const ceilings = ceilingsOf(goal);
-    const accounts = c.store.read().browserAccounts || [];
-    const connectors = c.store.read().connectors || [];
+    const accounts = c.store.readonly().browserAccounts || [];
+    const connectors = c.store.readonly().connectors || [];
     const checked = validateBlueprint(next, {goal, ceilings, accounts, connectors});
     if (!checked.ok) fail(checked.problems[0] || 'That blueprint is not valid.', 400);
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
@@ -384,7 +381,7 @@ export function goalRoutes(router) {
     });
     // A lane that is not there is a 404 rather than a silent success: `laneSettings` fills in defaults for any key, so the
     // lane's own record is what says it exists.
-    const after = c.store.read().goals.find(g => g.id === goal.id);
+    const after = c.store.readonly().goals.find(g => g.id === goal.id);
     const exists = Array.isArray(after.lanes) ? after.lanes.some(l => (l.key || l.name) === laneKey) : Boolean(after.lanes?.[laneKey]);
     if (!exists) fail('That lane is not one this goal has.', 404);
     return {lane: {key: laneKey, ...laneSettings(after, laneKey)}};
