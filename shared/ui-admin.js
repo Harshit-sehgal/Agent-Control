@@ -623,6 +623,13 @@ async function servicesPanel() {
 /** The stdio MCP servers on this computer: named here, added through Connectors, and removable only from here — the list
  * route existed and nothing called it, so a server added by mistake stayed for ever with no way to see it. */
 async function localServersPanel() {
+  // A stdio MCP server lives on the paired computer's own config, which the Pages demo has not, and its static host serves
+  // no `/api` at all: asking there is a request the browser logs as failed. Ask only where a computer can be.
+  if (isStaticDemo()) return '';
+  // The route answers 409 when this server runs no local agent of its own (`runningAgentDataFile`), and a request that
+  // fails is logged by the browser. Ask only when there is a computer to ask about.
+  const agents = (await api('/api/agents').catch(() => null))?.agents || [];
+  if (!agents.length) return '';
   const res = await api('/api/agents/local/mcp').catch(() => null);
   if (!res || !(res.servers || []).length) return '';
   const rows = res.servers.map(name => entry('key', esc(name), 'Runs on this computer',

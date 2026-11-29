@@ -1,10 +1,10 @@
 /** Single source of UI state: the server snapshot, the route, the conversations
  * it carries and cosmetic preferences. Views read from `store` and never
  * keep their own copies, so one `sync()` + one render keeps every pane current. */
-import {tintOf} from './ui-model.js?v=bc688391ac';
-import {companyHash} from './ui-company.js?v=bc688391ac';
-import {createOutbox} from './chats.js?v=bc688391ac';
-import {schedulesNeedZone} from './schedules.js?v=bc688391ac';
+import {tintOf} from './ui-model.js?v=4fe5d40877';
+import {companyHash} from './ui-company.js?v=4fe5d40877';
+import {createOutbox} from './chats.js?v=4fe5d40877';
+import {schedulesNeedZone} from './schedules.js?v=4fe5d40877';
 
 // Where an earlier build kept conversations; read once by importLocalChats().
 const CHAT_KEY = 'agent-control-bot-chats-v2';
