@@ -118,7 +118,9 @@ test('the owner\'s input to bot A waits only for A\'s own step, never for bot B\
   const b = sb.run('bot-b', {url: 'https://docs.example.com/', steps});
   await held.began;
   await sb.takeover('bot-a');
-  await within(sb.applyInput('bot-a', {type: 'key', key: 'Enter'}), 1000, 'input waited on B');
+  // Generous, because the assertion is about ordering, not speed: B's step stays held until after this, so a real wait
+  // shows up as a timeout whatever the bound. A tight bound only fails on a loaded machine.
+  await within(sb.applyInput('bot-a', {type: 'key', key: 'Enter'}), 10000, 'input waited on B');
   assert.equal(fake().input.length, 2, 'the key went in while B\'s step was still in flight');
   held.release();
   await sb.handback('bot-a');
@@ -206,15 +208,19 @@ test('the load deadline does not run while the run is parked', async t => {
 });
 
 test('a takeover the owner forgets ends by itself, and the parked run resumes', async t => {
-  const {sb} = rig({idleMs: 60});
+  // The timer is a real `setTimeout`, so the sleeps have to sit well clear of it: the phase that must survive is checked
+  // at a third of the idle time, and the phase that must end at three times it. The earlier 40ms/60ms/90ms margins were
+  // 20ms wide, which a loaded machine eats (measured: this test failed under CPU pressure and nowhere else).
+  const idleMs = 600;
+  const {sb} = rig({idleMs});
   t.after(() => sb.close());
   await sb.takeover('bot-a');
   assert.equal(sb.owner(), 'bot-a');
-  await sleep(40);
+  await sleep(idleMs / 3);
   await sb.applyInput('bot-a', {type: 'key', key: 'Tab'});
-  await sleep(40);
+  await sleep(idleMs / 3);
   assert.equal(sb.owner(), 'bot-a', 'input keeps it alive');
-  await sleep(90);
+  await sleep(idleMs * 3);
   assert.equal(sb.owner(), null, 'and silence ends it');
   assert.equal(sb.status()[0].state, 'idle');
 });

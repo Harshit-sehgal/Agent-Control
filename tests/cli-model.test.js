@@ -170,12 +170,22 @@ test('a missing binary is a clear error, not a crash', async t => {
 
 test('a CLI that hangs is killed at the timeout and the run fails cleanly', async t => {
   const {calls, env} = rig(t);
+  // The bound is a *hang detector*, not a speed assertion: a real bug here is the run never returning. Under CPU pressure
+  // this measured over five seconds on a correct implementation, so the bound is 30 s — an actual hang still fails loudly,
+  // and a loaded machine no longer fails a passing one.
   const started = Date.now();
   await fails(runCliModel({engine: 'claude', input: 'x', timeoutMs: 400, env: env({FAKE_MODE: 'hang'})}), 'timeout');
-  assert.ok(Date.now() - started < 5000);
+  assert.ok(Date.now() - started < 30000, `the run returned in ${Date.now() - started} ms`);
   const [{pid}] = calls();
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the child process is gone');
+  // A killed child is reaped asynchronously; poll for ESRCH instead of assuming one 100ms tick is enough.
+  const gone = async () => {
+    for (let i = 0; i < 200; i++) {
+      try { process.kill(pid, 0); } catch { return true; }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
+  };
+  assert.equal(await gone(), true, 'the child process is gone');
 });
 
 test('a CLI that prints megabytes is cut off, killed, and the agent carries on', async t => {
