@@ -2,6 +2,7 @@
  * reset, and the local-agent protocol. Each
  * one authenticates in its own way, or is safe to answer to anyone. */
 import {healthOf} from './health.js';
+import {requestSummary, slowRoutes} from './metrics.js';
 import {lastSweepAt} from './queue.js';
 import {activity} from '../shared/core.js';
 import * as wf from '../shared/workflow.js';
@@ -58,7 +59,7 @@ const rateLimitOn = () => String(process.env.AUTH_RATE_LIMIT || '').toLowerCase(
  * plus links and controls), so the result route reads more than the default 64KB. */
 export const RESULT_BODY_LIMIT = 1024 * 1024;
 
-export function publicRoutes(router, {auth, workspaces, version}) {
+export function publicRoutes(router, {auth, workspaces, version, metrics = null}) {
   // Failed sign-ins per client IP. A record only matters while its window is
   // open, so lapsed ones are dropped and a long-lived process cannot grow it.
   const attempts = new Map();
@@ -86,8 +87,13 @@ export function publicRoutes(router, {auth, workspaces, version}) {
   // Health checks and uptime probes commonly use HEAD; the server answers it bodyless.
   // Ok only while every store answers and every started queue is sweeping; otherwise 503, which the container's
   // health check reads as unhealthy. The body says nothing about which part failed.
-  const health = () => healthOf(workspaces.stores?.() || [], {lastSweep: lastSweepAt})
-    ? {ok: true, version} : reply(503, {ok: false});
+  // The health line also says what the server spends its time on, so "is it slow" is answered by asking it. `/api/health`
+  // itself is not counted (`src/app.js`), so this does not measure the probe.
+  const health = () => {
+    const timing = requestSummary(metrics);
+    const body = timing ? {ok: true, version, requests: timing, slow: slowRoutes(metrics)} : {ok: true, version};
+    return healthOf(workspaces.stores?.() || [], {lastSweep: lastSweepAt}) ? body : reply(503, {...body, ok: false});
+  };
   for (const method of ['GET', 'HEAD']) router.add(method, '/api/health', 'public', health);
 
   router.add('POST', '/api/login', 'public', async c => {
