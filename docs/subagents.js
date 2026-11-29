@@ -15,9 +15,9 @@
  * This module is pure. It parses and bounds the request; `src/subagents.js`
  * runs the round and the orchestrator decides what the answer means.
  */
-import {cleanText} from './core.js?v=bf27635253';
-import {fail} from './errors.js?v=bf27635253';
-import {controlFence} from './reply-blocks.js?v=bf27635253';
+import {cleanText} from './core.js?v=8b1bcac376';
+import {fail} from './errors.js?v=8b1bcac376';
+import {controlFence} from './reply-blocks.js?v=8b1bcac376';
 
 export const SUBAGENT_PERMISSION = 'subagent.spawn';
 /** One helper per reply. Every spawn is a child call plus an extra turn for the

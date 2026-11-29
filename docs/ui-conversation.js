@@ -7,34 +7,34 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=bf27635253';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=bf27635253';
-import {requestOfMessage} from './bot-browser.js?v=bf27635253';
-import {validHttpUrl} from './core.js?v=bf27635253';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=bf27635253';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=bf27635253';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=bf27635253';
-import {isPrimary} from './company.js?v=bf27635253';
-import {hasJob, modelChip} from './ui-profile-model.js?v=bf27635253';
-import {scheduleTaskBody} from './schedules.js?v=bf27635253';
-import {briefingTaskBody} from './briefing.js?v=bf27635253';
-import {feed, fileStrip} from './ui-feed.js?v=bf27635253';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=bf27635253';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=bf27635253';
-import {askCard} from './ui-asks.js?v=bf27635253';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=bf27635253';
-import {undoToast} from './ui-settings.js?v=bf27635253';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=bf27635253';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=bf27635253';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=bf27635253';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=bf27635253';
-import {toast, confirmSheet} from './ui-dialogs.js?v=bf27635253';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=bf27635253';
-import {cliChoice} from './ui-connect-model.js?v=bf27635253';
-import {connectAppNow} from './ui-connect.js?v=bf27635253';
-import {appById} from './app-catalog.js?v=bf27635253';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=bf27635253';
-import {usageWords} from './usage.js?v=bf27635253';
+import {OFFJOB_CHOICES} from './off-job.js?v=8b1bcac376';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=8b1bcac376';
+import {requestOfMessage} from './bot-browser.js?v=8b1bcac376';
+import {validHttpUrl} from './core.js?v=8b1bcac376';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=8b1bcac376';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=8b1bcac376';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=8b1bcac376';
+import {isPrimary} from './company.js?v=8b1bcac376';
+import {hasJob, modelChip} from './ui-profile-model.js?v=8b1bcac376';
+import {scheduleTaskBody} from './schedules.js?v=8b1bcac376';
+import {briefingTaskBody} from './briefing.js?v=8b1bcac376';
+import {feed, fileStrip} from './ui-feed.js?v=8b1bcac376';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=8b1bcac376';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=8b1bcac376';
+import {askCard} from './ui-asks.js?v=8b1bcac376';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=8b1bcac376';
+import {undoToast} from './ui-settings.js?v=8b1bcac376';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=8b1bcac376';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=8b1bcac376';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=8b1bcac376';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=8b1bcac376';
+import {toast, confirmSheet} from './ui-dialogs.js?v=8b1bcac376';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=8b1bcac376';
+import {cliChoice} from './ui-connect-model.js?v=8b1bcac376';
+import {connectAppNow} from './ui-connect.js?v=8b1bcac376';
+import {appById} from './app-catalog.js?v=8b1bcac376';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=8b1bcac376';
+import {usageWords} from './usage.js?v=8b1bcac376';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
