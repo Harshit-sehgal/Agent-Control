@@ -4,9 +4,9 @@
  * to use only those, so it reports real work instead of making some up. Both engines call it at run time
  * (src/coordination.js `runBotTask`, shared/local-api.js), so the facts are the ones of that morning.
  * Pure and browser-safe (tests/briefing.test.js). */
-import {primaryOf, PRIMARY_GROUP} from './company.js?v=ee87d1f610';
-import {scheduleRows, scheduleTaskBody, cleanAt} from './schedules.js?v=ee87d1f610';
-import {pendingAsks, askText} from './asks.js?v=ee87d1f610';
+import {primaryOf, PRIMARY_GROUP} from './company.js?v=bf27635253';
+import {scheduleRows, scheduleTaskBody, cleanAt} from './schedules.js?v=bf27635253';
+import {pendingAsks, askText} from './asks.js?v=bf27635253';
 
 /** One briefing per workspace: the queue keeps a single row under this key. */
 export const BRIEFING_KEY = 'daily-briefing';

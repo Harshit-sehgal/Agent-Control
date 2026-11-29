@@ -7,34 +7,34 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=ee87d1f610';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=ee87d1f610';
-import {requestOfMessage} from './bot-browser.js?v=ee87d1f610';
-import {validHttpUrl} from './core.js?v=ee87d1f610';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=ee87d1f610';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=ee87d1f610';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=ee87d1f610';
-import {isPrimary} from './company.js?v=ee87d1f610';
-import {hasJob, modelChip} from './ui-profile-model.js?v=ee87d1f610';
-import {scheduleTaskBody} from './schedules.js?v=ee87d1f610';
-import {briefingTaskBody} from './briefing.js?v=ee87d1f610';
-import {feed, fileStrip} from './ui-feed.js?v=ee87d1f610';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=ee87d1f610';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=ee87d1f610';
-import {askCard} from './ui-asks.js?v=ee87d1f610';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=ee87d1f610';
-import {undoToast} from './ui-settings.js?v=ee87d1f610';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=ee87d1f610';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=ee87d1f610';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=ee87d1f610';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=ee87d1f610';
-import {toast, confirmSheet} from './ui-dialogs.js?v=ee87d1f610';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=ee87d1f610';
-import {cliChoice} from './ui-connect-model.js?v=ee87d1f610';
-import {connectAppNow} from './ui-connect.js?v=ee87d1f610';
-import {appById} from './app-catalog.js?v=ee87d1f610';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=ee87d1f610';
-import {usageWords} from './usage.js?v=ee87d1f610';
+import {OFFJOB_CHOICES} from './off-job.js?v=bf27635253';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=bf27635253';
+import {requestOfMessage} from './bot-browser.js?v=bf27635253';
+import {validHttpUrl} from './core.js?v=bf27635253';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=bf27635253';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=bf27635253';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=bf27635253';
+import {isPrimary} from './company.js?v=bf27635253';
+import {hasJob, modelChip} from './ui-profile-model.js?v=bf27635253';
+import {scheduleTaskBody} from './schedules.js?v=bf27635253';
+import {briefingTaskBody} from './briefing.js?v=bf27635253';
+import {feed, fileStrip} from './ui-feed.js?v=bf27635253';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=bf27635253';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=bf27635253';
+import {askCard} from './ui-asks.js?v=bf27635253';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=bf27635253';
+import {undoToast} from './ui-settings.js?v=bf27635253';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=bf27635253';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=bf27635253';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=bf27635253';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=bf27635253';
+import {toast, confirmSheet} from './ui-dialogs.js?v=bf27635253';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=bf27635253';
+import {cliChoice} from './ui-connect-model.js?v=bf27635253';
+import {connectAppNow} from './ui-connect.js?v=bf27635253';
+import {appById} from './app-catalog.js?v=bf27635253';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=bf27635253';
+import {usageWords} from './usage.js?v=bf27635253';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -390,6 +390,13 @@ function watchUndo(entries) {
 export function renderConversation() {
   const conv = conversation(), log = el('cv-log'); if (!conv || !log) return;
   markSeen(conv.id);
+  // Scrolling to the top reads the messages before the snapshot's window. One listener on the shell, which stays put
+  // across repaints; the handler reads the live `conversation()` rather than closing over this one.
+  const scrollBox = el('cv-scroll');
+  if (scrollBox && !scrollBox.dataset.scrollBack) {
+    scrollBox.dataset.scrollBack = '1';
+    scrollBox.addEventListener('scroll', () => { const now = conversation(); if (now) loadOlder(now); }, {passive: true});
+  }
   const line = statusLine(conv), node = el('cv-line');
   if (node) { node.textContent = line.text; node.classList.toggle('wt', line.waiting); }
   // A setup card applied in this chat can change the model; keep the chip honest.
@@ -422,6 +429,34 @@ export function renderConversation() {
   if (pinned || opened) scroller.scrollTop = scroller.scrollHeight;
   log.dataset.conv = conv.id;
   showHit(conv);
+}
+
+/** The snapshot carries the newest `SNAPSHOT_CHAT_MESSAGES` of each chat; older ones are read on demand. When the reader
+ * scrolls to the top, the page before the oldest message it has is fetched and prepended, and the reader is put back
+ * where they were looking — the same scroll position, not the new top. One request at a time, and never for a chat whose
+ * whole history is already here. */
+const loadingOlder = new Set();
+async function loadOlder(conv) {
+  const scroller = el('cv-scroll');
+  if (!scroller || scroller.scrollTop > 80 || loadingOlder.has(conv.id)) return;
+  const list = store.messages[conv.id] || [];
+  const first = list[0];
+  // No messages at all means nothing to anchor to; a full window with no older ones left ends here too.
+  if (!first) return;
+  loadingOlder.add(conv.id);
+  try {
+    const key = `/api/chats/${encodeURIComponent(conv.id)}/messages?limit=100&before=${encodeURIComponent(first.id)}`;
+    const out = await api(key);
+    const older = (out?.messages || []).filter(m => m?.id && !list.some(have => have.id === m.id));
+    if (!older.length) return;
+    // Prepended, and the reader kept at the same message: the height the older block added is how far to scroll down.
+    const before = scroller.scrollHeight;
+    store.messages[conv.id] = [...older, ...list];
+    renderConversation();
+    const scroller2 = el('cv-scroll');
+    if (scroller2) scroller2.scrollTop += scroller2.scrollHeight - before;
+  } catch { /* A failed read leaves the reader where they are; the next scroll tries again. */ }
+  finally { loadingOlder.delete(conv.id); }
 }
 
 /** The pinned-replies strip under the header (per person, on this device), kept open while it is redrawn. */
