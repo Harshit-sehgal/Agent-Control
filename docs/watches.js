@@ -8,9 +8,9 @@
  * `watch:<id>`, never the bot's chat: a watched page neither taints that chat (`outsideRead`) nor reaches a model turn.
  * The chat line it leaves names the site, never the page's words. `state.watches` lives in kv `watches`.
  * Pure and browser-safe. Design: docs/superpowers/specs/2026-11-25-watch-and-tell-design.md. */
-import {cleanText, validHttpUrl} from './core.js?v=6d2482c1a7';
-import {fail} from './errors.js?v=6d2482c1a7';
-import {siteOf} from './limits.js?v=6d2482c1a7';
+import {cleanText, validHttpUrl} from './core.js?v=32119e6d29';
+import {fail} from './errors.js?v=32119e6d29';
+import {siteOf} from './limits.js?v=32119e6d29';
 
 export const WATCH_EVERY = [
   {id: 'hour', label: 'Every hour', ms: 3600000},

@@ -80,3 +80,18 @@ test('intake and the templates answer in the demo, and a device still needs the 
   assert.deepEqual(accounts, {accounts: [], demo: true});
   await assert.rejects(() => call('/api/browser-accounts', 'POST', {name: 'CRM', site: 'crm.example.com'}), e => e.status === 409 && /no computer/.test(e.message));
 });
+
+test('a goal reads the same in the demo as on the server: ceilings, standup key, notebook, counts', async () => {
+  // The demo's list spread the raw record, so `ceilings` was absent and the page showed no budgets, while the server's
+  // `publicGoal` supplies them. This pins the two shapes together.
+  await withGoal();
+  const goals = await call('/api/goals');
+  const goal = goals.goals[0];
+  for (const field of ['ceilings', 'standupKey', 'notes', 'counts', 'bots']) {
+    assert.ok(field in goal, `the demo's goal carries ${field}, as the server's does`);
+  }
+  assert.equal(typeof goal.ceilings.bots, 'number', 'ceilings are the live defaults, not undefined');
+  assert.match(goal.standupKey, /^goal:g1:standup$/);
+  assert.deepEqual(goal.notes, []);
+  assert.deepEqual(Object.keys(goal.counts).sort(), ['drafts', 'notes', 'outbox', 'records']);
+});

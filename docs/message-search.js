@@ -4,9 +4,9 @@
  * in shared/chats.js), so the browser can search all the history there is without a route of its own, on the
  * server build and the Pages demo alike. Every word of the query must appear (in any order); case and accents
  * are ignored. Pure and browser-safe (tests/message-search.test.js). */
-import {esc, plain} from './ui-kit.js?v=6d2482c1a7';
-import {isThread} from './threads.js?v=6d2482c1a7';
-import {controlFence} from './reply-blocks.js?v=6d2482c1a7';
+import {esc, plain} from './ui-kit.js?v=32119e6d29';
+import {isThread} from './threads.js?v=32119e6d29';
+import {controlFence} from './reply-blocks.js?v=32119e6d29';
 
 export const MAX_RESULTS = 40;
 const BEFORE = 24, WIDTH = 160;

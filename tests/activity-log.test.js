@@ -242,6 +242,26 @@ test('the log has one read route and no write route, and it is not part of the s
   assert.ok(Array.isArray(snapshot.asks) && Array.isArray(snapshot.grants), 'asks and grants do ride along: the UI reads them from the snapshot');
 });
 
+test('a goal\'s records reach the browser, bounded, so its page is not always empty', async t => {
+  // `goalView` reads `state.goalRecords`, and nothing ever set it: the goal page's Records and Notebook sections were empty
+  // on the real server while the demo filled them in.
+  const {store} = await company(t);
+  const {addRecord, addNote} = await import('../src/records.js');
+  await store.update(s => { s.goals = [{id: 'g1', groupId: 'home', title: 'Leads', status: 'active', ceilings: {}, metrics: [], blueprint: null}]; });
+  for (let i = 0; i < 30; i++) await addRecord(store, 'g1', 'leads', {site: `s${i}.example`, score: i});
+  await addNote(store, 'g1', 'A line the team keeps');
+  const router = createRouter();
+  workflowRoutes(router, {auth: {hasPassword: () => false, listWorkspaces: () => [], roleOf: () => 'owner'}});
+  const snapshot = router.find('GET', '/api/state').route.handler({store, actor: {email: 'a@b.test', role: 'viewer', userId: 'u', workspaceId: 'default'}});
+  assert.ok(snapshot.goalRecords?.g1, 'the goal has its records in the snapshot');
+  assert.ok(snapshot.goalRecords.g1.leads.length >= 1, 'the collection is there');
+  assert.ok(snapshot.goalRecords.g1.leads.length <= 20, 'bounded: the snapshot is metadata, not a 20,000-row table');
+  assert.ok(snapshot.goalRecords.g1._notes.length >= 1, 'the notebook rides along too');
+  // The newest rows, so a very busy collection is not a stale page.
+  const sites = snapshot.goalRecords.g1.leads.map(r => r.site);
+  assert.ok(sites.includes('s29.example'), `the newest row is present (saw ${sites.slice(-3)})`);
+});
+
 test('an answer to an ask that opens a page lands in the log once the page is sent', async t => {
   const {store, ids} = await company(t);
   await store.update(s => { s.askBasics = true; }); // the owner asks even before a page opens

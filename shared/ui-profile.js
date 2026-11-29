@@ -441,6 +441,20 @@ export const profileActions = {
     await sync();
     changed();
   },
+  // Moving a bot into this goal: one goal at a time, and the tap that moves it is the owner's (spec §9.2).
+  'goal-move-bot-form': async (form, values) => {
+    await api(`/api/goals/${encodeURIComponent(form.dataset.goal)}/move-bot`, 'POST', {botId: values.botId});
+    await sync();
+    changed();
+    toast('Moved. It works in this goal now.');
+  },
+  // Making a bot the goal's lead: the same PATCH that sets any other field, and the one place the lead is chosen.
+  'goal-lead': async b => {
+    await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}`, 'PATCH', {leadBotId: b.dataset.bot});
+    await sync();
+    changed();
+    toast(`${botName(b.dataset.bot)} leads this goal now.`);
+  },
   // A goal's own status: paused stops its timers, playbooks and runs; archived is done. Both are the owner's, and a paused
   // goal is a state the owner has to be able to leave again.
   'goal-status': async b => {
@@ -657,7 +671,14 @@ export function goalPage(route) {
     </p>
     <h3 class="gl-h3">Brief</h3><p class="gl-brief">${esc(goal.brief) || '<i>No brief yet.</i>'}</p>
     ${metrics ? `<h3 class="gl-h3">Metrics</h3><ul class="gl-list">${metrics}</ul>` : ''}
-    <h3 class="gl-h3">The team</h3><ul class="gl-list">${bots.map(b => `<li class="gl-row"><span class="gl-name">${esc(b.name)}</span></li>`).join('') || '<li class="gl-row"><span class="gl-name">No bots yet.</span></li>'}</ul>
+    <h3 class="gl-h3">The team</h3><ul class="gl-list">${bots.map(b => `<li class="gl-row" data-bot="${esc(b.id)}">
+      <span class="gl-name">${esc(b.name)}</span><span class="gl-value">${esc(b.job || '')}</span>
+      <span class="gl-acts"><button class="mini" data-action="goal-lead" data-goal="${esc(goal.id)}" data-bot="${esc(b.id)}"${b.isLead ? ' disabled' : ''}>${b.isLead ? 'Leads it' : 'Make it lead'}</button></span>
+    </li>`).join('') || '<li class="gl-row"><span class="gl-name">No bots yet.</span></li>'}</ul>
+    ${(view.movable || []).length ? `<form id="goal-move-bot-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a bot to this goal</span>
+      <select name="botId">${view.movable.map(b => `<option value="${esc(b.id)}">${esc(b.name)} — ${esc(b.from)}</option>`).join('')}</select></label>
+      <p class="fld-hint">A bot works in one goal at a time. Moving it here takes it out of its other group.</p>
+      <button class="mini" type="submit">Move it here</button></form>` : ''}
     <h3 class="gl-h3">Ceilings</h3><ul class="gl-list">${ceiling}</ul>
     <h3 class="gl-h3">Outbox</h3><ul class="gl-list">${outbox || '<li class="gl-row"><span class="gl-name">Nothing waiting.</span></li>'}</ul>
     <h3 class="gl-h3">Timers</h3><ul class="gl-list">${timers || '<li class="gl-row"><span class="gl-name">No timers.</span></li>'}</ul>
