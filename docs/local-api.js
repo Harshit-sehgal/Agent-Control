@@ -4,34 +4,34 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=8f4a73d71e';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=8f4a73d71e';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=8f4a73d71e';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=8f4a73d71e';
-import {intake} from './intake.js?v=8f4a73d71e';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=8f4a73d71e';
-import {publicProfile} from './services.js?v=8f4a73d71e';
-import {addTemplate, removeTemplate} from './templates.js?v=8f4a73d71e';
-import {initialState, cleanText} from './core.js?v=8f4a73d71e';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=8f4a73d71e';
-import {RETENTION_DEFAULTS} from './retention.js?v=8f4a73d71e';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=8f4a73d71e';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=8f4a73d71e';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=8f4a73d71e';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=8f4a73d71e';
-import {createThread, titleFrom} from './threads.js?v=8f4a73d71e';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=8f4a73d71e';
-import {simulateGroup} from './group-simulator.js?v=8f4a73d71e';
-import {BUSY_STATUSES} from './run-state.js?v=8f4a73d71e';
-import {botSettings} from './bot-settings.js?v=8f4a73d71e';
-import {denyBrowserRequest} from './bot-browser.js?v=8f4a73d71e';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=8f4a73d71e';
-import {applyPreset} from './presets.js?v=8f4a73d71e';
-import {setLimits} from './limits.js?v=8f4a73d71e';
-import {activityPage} from './activity-log.js?v=8f4a73d71e';
-import {withLocalLock} from './locks.js?v=8f4a73d71e';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=8f4a73d71e';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=8f4a73d71e';
+import {briefingMessage} from './briefing.js?v=1abee1bdb6';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=1abee1bdb6';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=1abee1bdb6';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=1abee1bdb6';
+import {intake} from './intake.js?v=1abee1bdb6';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=1abee1bdb6';
+import {publicProfile} from './services.js?v=1abee1bdb6';
+import {addTemplate, removeTemplate} from './templates.js?v=1abee1bdb6';
+import {initialState, cleanText} from './core.js?v=1abee1bdb6';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=1abee1bdb6';
+import {RETENTION_DEFAULTS} from './retention.js?v=1abee1bdb6';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=1abee1bdb6';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=1abee1bdb6';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=1abee1bdb6';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=1abee1bdb6';
+import {createThread, titleFrom} from './threads.js?v=1abee1bdb6';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=1abee1bdb6';
+import {simulateGroup} from './group-simulator.js?v=1abee1bdb6';
+import {BUSY_STATUSES} from './run-state.js?v=1abee1bdb6';
+import {botSettings} from './bot-settings.js?v=1abee1bdb6';
+import {denyBrowserRequest} from './bot-browser.js?v=1abee1bdb6';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=1abee1bdb6';
+import {applyPreset} from './presets.js?v=1abee1bdb6';
+import {setLimits} from './limits.js?v=1abee1bdb6';
+import {activityPage} from './activity-log.js?v=1abee1bdb6';
+import {withLocalLock} from './locks.js?v=1abee1bdb6';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=1abee1bdb6';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=1abee1bdb6';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -490,6 +490,34 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     const items = (state.outboxItems || []).filter(i => i.goalId === goal.id);
     return {items, lanes: Object.keys(goal.lanes || {}).map(k => ({key: k, ...laneSettings(goal, k)})), card: batchCard(goal, items)};
   }
+  // Approve all, in one call like the server's: every named draft is approved (the demo has no timers to arm).
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox\/approve-all$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const wanted = Array.isArray(body.ids) ? new Set(body.ids.map(String)) : null;
+    const approved = [], refused = [];
+    for (const item of (state.outboxItems || []).filter(i => i.goalId === goal.id && i.status === 'draft' && (!wanted || wanted.has(i.id)))) {
+      const out = answerItem(item, 'approve');
+      if (out.refusal) { refused.push({id: item.id, reason: out.refusal}); continue; }
+      Object.assign(item, out, {updatedAt: new Date().toISOString()});
+      approved.push(item.id);
+    }
+    save(state);
+    return {approved: approved.length, scheduled: 0, refused, card: batchCard(goal, (state.outboxItems || []).filter(i => i.goalId === goal.id))};
+  }
+  // A timer's Edit, on the demo's own tasks: the same bounds as the server (a minute to 30 days ahead).
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/timers\/([A-Za-z0-9_-]+)\/at$/)) && method === 'POST') {
+    const task = (state.tasks || []).find(t => t.id === m[2] && t.kind === 'timer' && t.payload?.goalId === m[1] && ['queued', 'paused'].includes(t.status));
+    if (!task) throw Object.assign(new Error('That timer is not waiting any more.'), {status: 404});
+    const at = Date.parse(String(body.at ?? ''));
+    if (!Number.isFinite(at) || at < Date.now() + 60000 || at > Date.now() + 30 * 86400000) throw Object.assign(new Error('Choose a time between a minute from now and 30 days ahead.'), {status: 400});
+    task.runAt = new Date(at).toISOString();
+    task.payload = {...task.payload, nextAt: task.runAt, timer: {...task.payload.timer, at}};
+    const item = (state.outboxItems || []).find(i => i.id === task.payload.timer?.then?.outbox);
+    if (item) item.fireAt = task.runAt;
+    save(state);
+    return {ok: true, at: task.runAt};
+  }
   // One answer on an item, on the demo's own state.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox\/([A-Za-z0-9_-]+)$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
@@ -611,6 +639,15 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     const changed = ceilingChanges(goal, body || {});
     if (changed.length) { goal.ceilings = {...ceilingsOf(goal), ...body}; goal.updatedAt = new Date().toISOString(); save(state); }
     return {ceilings: ceilingsOf(goal), changed};
+  }
+  // Moving the stand-up or turning it off: the demo has no daily timer, so it keeps the choice on the goal and says so.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/standup\/schedule$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    if (body.at !== undefined && !/^\d{2}:\d{2}$/.test(String(body.at))) throw Object.assign(new Error('Say the time as HH:MM, such as 09:00.'), {status: 400});
+    goal.standupAt = body.off === true ? null : String(body.at || '09:00');
+    save(state);
+    return {standup: goal.standupAt ? {at: goal.standupAt, on: true} : {on: false}, demo: true};
   }
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/standup$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);

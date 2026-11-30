@@ -8,7 +8,7 @@
  * - **The stand-up is handed only inside data**: code-computed numbers, declared `enum` labels, counts, and notes
  *   with no outside mark. A marked note is only counted, never quoted (spec §9.2).
  */
-import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=8f4a73d71e';
+import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=1abee1bdb6';
 
 /** The most bots a goal may name. The app's own per-group cap, kept here so a ceiling can never pass it. */
 export const MAX_GOAL_BOTS = 12;
@@ -276,6 +276,21 @@ export function goalHead(goal, {used = {}, counts = {}, signedOut = []} = {}) {
     ...(parts.length ? {headline: `Right now: ${parts.join('; ')}.`} : {}),
     ...(ceilings.sendWithoutAsking ? {} : {sending: 'Sending waits for the owner: this goal does not send without asking.'}),
   };
+}
+
+/** The next moment it is `hhmm` ("09:00") on the clock of `zone` (an IANA name; UTC when unusable), after `now`. A
+ * daily schedule's first run, so a stand-up made at noon first runs tomorrow at nine, not at once. */
+export function nextDailyAt(hhmm, now = Date.now(), zone = 'UTC') {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? ''));
+  const want = m ? Math.min(23, Number(m[1])) * 60 + Math.min(59, Number(m[2])) : 540;
+  let minute;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {timeZone: zone || 'UTC', hour: 'numeric', minute: 'numeric', hourCycle: 'h23'}).formatToParts(new Date(now));
+    minute = Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value);
+  } catch { const d = new Date(now); minute = d.getUTCHours() * 60 + d.getUTCMinutes(); }
+  let at = Math.floor(now / 60000) * 60000 + (want - minute) * 60000;
+  while (at <= now) at += 24 * 3600000;
+  return at;
 }
 
 /** Whether a goal counts as running: active, not archived, and holding no pause of its own. */

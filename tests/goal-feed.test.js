@@ -26,8 +26,11 @@ function state() {
 test('the group chat gets one batch card and a line per timer; a group with no goal gets neither', () => {
   const s = state();
   const entries = goalEntries(s, 'team-home', NOW);
-  assert.deepEqual(entries.map(e => e.kind), ['outbox', 'timer']);
-  assert.equal(entries[0].title, '2 drafts for mail');
+  assert.deepEqual(entries.map(e => e.kind), ['outbox', 'timer', 'standup']);
+  assert.deepEqual(entries[2].standup, {on: false}, 'the stand-up line is there to turn it on, with no schedule waiting');
+  assert.equal(entries[0].title, '2 drafts for sales@studio.test', 'the card names the account the lane sends as');
+  assert.deepEqual(entries[0].items.map(i => [i.account, i.lane]), [['sales@studio.test', 'mail'], ['sales@studio.test', 'mail']]);
+  assert.equal(entries[1].timer.account, 'sales@studio.test', 'a timer line names the account it acts in');
   assert.deepEqual(entries[0].items.map(i => i.id), ['ob1', 'ob2']);
   assert.equal(entries[1].timer.countdown, 'in 5 minutes');
   assert.deepEqual(goalEntries(s, 'team-plain', NOW), []);

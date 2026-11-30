@@ -490,6 +490,34 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     const items = (state.outboxItems || []).filter(i => i.goalId === goal.id);
     return {items, lanes: Object.keys(goal.lanes || {}).map(k => ({key: k, ...laneSettings(goal, k)})), card: batchCard(goal, items)};
   }
+  // Approve all, in one call like the server's: every named draft is approved (the demo has no timers to arm).
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox\/approve-all$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const wanted = Array.isArray(body.ids) ? new Set(body.ids.map(String)) : null;
+    const approved = [], refused = [];
+    for (const item of (state.outboxItems || []).filter(i => i.goalId === goal.id && i.status === 'draft' && (!wanted || wanted.has(i.id)))) {
+      const out = answerItem(item, 'approve');
+      if (out.refusal) { refused.push({id: item.id, reason: out.refusal}); continue; }
+      Object.assign(item, out, {updatedAt: new Date().toISOString()});
+      approved.push(item.id);
+    }
+    save(state);
+    return {approved: approved.length, scheduled: 0, refused, card: batchCard(goal, (state.outboxItems || []).filter(i => i.goalId === goal.id))};
+  }
+  // A timer's Edit, on the demo's own tasks: the same bounds as the server (a minute to 30 days ahead).
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/timers\/([A-Za-z0-9_-]+)\/at$/)) && method === 'POST') {
+    const task = (state.tasks || []).find(t => t.id === m[2] && t.kind === 'timer' && t.payload?.goalId === m[1] && ['queued', 'paused'].includes(t.status));
+    if (!task) throw Object.assign(new Error('That timer is not waiting any more.'), {status: 404});
+    const at = Date.parse(String(body.at ?? ''));
+    if (!Number.isFinite(at) || at < Date.now() + 60000 || at > Date.now() + 30 * 86400000) throw Object.assign(new Error('Choose a time between a minute from now and 30 days ahead.'), {status: 400});
+    task.runAt = new Date(at).toISOString();
+    task.payload = {...task.payload, nextAt: task.runAt, timer: {...task.payload.timer, at}};
+    const item = (state.outboxItems || []).find(i => i.id === task.payload.timer?.then?.outbox);
+    if (item) item.fireAt = task.runAt;
+    save(state);
+    return {ok: true, at: task.runAt};
+  }
   // One answer on an item, on the demo's own state.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox\/([A-Za-z0-9_-]+)$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
@@ -611,6 +639,15 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     const changed = ceilingChanges(goal, body || {});
     if (changed.length) { goal.ceilings = {...ceilingsOf(goal), ...body}; goal.updatedAt = new Date().toISOString(); save(state); }
     return {ceilings: ceilingsOf(goal), changed};
+  }
+  // Moving the stand-up or turning it off: the demo has no daily timer, so it keeps the choice on the goal and says so.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/standup\/schedule$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    if (body.at !== undefined && !/^\d{2}:\d{2}$/.test(String(body.at))) throw Object.assign(new Error('Say the time as HH:MM, such as 09:00.'), {status: 400});
+    goal.standupAt = body.off === true ? null : String(body.at || '09:00');
+    save(state);
+    return {standup: goal.standupAt ? {at: goal.standupAt, on: true} : {on: false}, demo: true};
   }
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/standup$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
