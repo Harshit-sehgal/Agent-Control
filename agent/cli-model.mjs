@@ -242,12 +242,12 @@ function classify(said, spec, model = '') {
   if (NO_MODEL.test(said)) return new CliModelError('model-not-found', `${spec.label.replace(/ \(.*/, '')} does not offer ${model || 'that model'}. Pick another model on the bot's profile.`, detail);
   if (LIMIT.test(said)) return new CliModelError('usage-limit', `${spec.label.replace(/ \(.*/, '')} subscription has reached its usage limit.`, detail);
   if (SIGNED_OUT.test(said)) return new CliModelError('not-signed-in', `${spec.label.replace(/ \(.*/, '')} is not signed in on this machine. ${spec.signIn}`, detail);
-  // A CLI that died while loading says why in one line, secrets hidden: a broken install reads like a missing one (the
-  // next model is asked and the sign-in status checked again), any other startup crash as a failure with its reason.
+  // A broken install says why in one line, secrets hidden, and reads like a missing one (the next model is asked and the
+  // sign-in status checked again): its words are the CLI's own install message and the command that fixes it.
   const crashed = startupFailure(spec.id, said);
   if (crashed?.broken) return new CliModelError('cli-missing', `${spec.binary} is installed incompletely: ${crashed.reason}`, detail);
-  if (crashed) return new CliModelError('cli-failed', `The ${spec.binary} CLI on this computer failed at startup: ${crashed.reason} Open Settings → Models and keys to check it.`, detail);
-  // Anything else the CLI printed stays in `detail`, which goes back in the task's result (kept with the task on the
+  // Any other error line (a startup crash included: the status check shows that one in Settings → Models and keys) and
+  // anything else the CLI printed stays in `detail`, which goes back in the task's result (kept with the task on the
   // server, read by the effort retry) and is shown nowhere: it can carry paths, account names or a token, and the
   // chat line is read by everyone in the workspace.
   return new CliModelError('cli-failed', `The ${spec.binary} CLI on this computer failed. Open Settings → Models and keys to check it.`, detail);

@@ -1,5 +1,6 @@
 // A CLI that crashes at startup (a broken install) says why: its first meaningful error line, never a secret, reaches
-// the chat line and Settings → Models and keys ("broken: <reason>"). And codex refusing a model id is `model-not-found`.
+// the chat line and Settings → Models and keys ("broken: <reason>"). Any other startup error line reaches Settings
+// only; the chat line stays generic. And codex refusing a model id is `model-not-found`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,13 +51,14 @@ test('a codex that crashes while loading names the reason and how to fix it in t
   assert.equal(task.message, `codex is installed incompletely: ${REASON}`);
 });
 
-test('a startup crash line is shown without the secret it carries', async t => {
+test('any other startup crash keeps its own words out of the chat line, and Settings names it without the secret', async t => {
   const env = bin(t, 'codex', LEAKY);
   const error = await runCliModel({engine: 'codex', input: 'hi', env}).then(() => null, e => e);
   assert.ok(error instanceof CliModelError);
-  assert.match(error.message, /failed at startup: Could not read the config/);
-  assert.equal(error.message.includes(SECRET), false);
-  assert.equal(error.message.includes(os.homedir()), false, 'the home folder is said as ~');
+  assert.equal(error.code, 'cli-failed');
+  // The chat line is read by everyone in the workspace: an error line can name an account, an org or a path.
+  assert.equal(error.message, 'The codex CLI on this computer failed. Open Settings → Models and keys to check it.');
+  assert.match(error.detail, /Could not read the config/, 'its words stay in the detail');
   const probed = await probeCli('codex', {env});
   assert.equal(probed.status, 'broken');
   assert.equal(probed.reason.includes(SECRET), false);
