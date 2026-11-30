@@ -4,34 +4,35 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=8f4a73d71e';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=8f4a73d71e';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=8f4a73d71e';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=8f4a73d71e';
-import {intake} from './intake.js?v=8f4a73d71e';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=8f4a73d71e';
-import {publicProfile} from './services.js?v=8f4a73d71e';
-import {addTemplate, removeTemplate} from './templates.js?v=8f4a73d71e';
-import {initialState, cleanText} from './core.js?v=8f4a73d71e';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=8f4a73d71e';
-import {RETENTION_DEFAULTS} from './retention.js?v=8f4a73d71e';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=8f4a73d71e';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=8f4a73d71e';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=8f4a73d71e';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=8f4a73d71e';
-import {createThread, titleFrom} from './threads.js?v=8f4a73d71e';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=8f4a73d71e';
-import {simulateGroup} from './group-simulator.js?v=8f4a73d71e';
-import {BUSY_STATUSES} from './run-state.js?v=8f4a73d71e';
-import {botSettings} from './bot-settings.js?v=8f4a73d71e';
-import {denyBrowserRequest} from './bot-browser.js?v=8f4a73d71e';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=8f4a73d71e';
-import {applyPreset} from './presets.js?v=8f4a73d71e';
-import {setLimits} from './limits.js?v=8f4a73d71e';
-import {activityPage} from './activity-log.js?v=8f4a73d71e';
-import {withLocalLock} from './locks.js?v=8f4a73d71e';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=8f4a73d71e';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=8f4a73d71e';
+import {briefingMessage} from './briefing.js?v=1e9f7ed34f';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=1e9f7ed34f';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=1e9f7ed34f';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=1e9f7ed34f';
+import {intake} from './intake.js?v=1e9f7ed34f';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=1e9f7ed34f';
+import {publicProfile} from './services.js?v=1e9f7ed34f';
+import {addTemplate, removeTemplate} from './templates.js?v=1e9f7ed34f';
+import {initialState, cleanText} from './core.js?v=1e9f7ed34f';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=1e9f7ed34f';
+import {RETENTION_DEFAULTS} from './retention.js?v=1e9f7ed34f';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=1e9f7ed34f';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=1e9f7ed34f';
+import {searchMessages, MAX_SEARCH_QUERY, SEARCH_RESULTS} from './message-search.js?v=1e9f7ed34f';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=1e9f7ed34f';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=1e9f7ed34f';
+import {createThread, titleFrom} from './threads.js?v=1e9f7ed34f';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=1e9f7ed34f';
+import {simulateGroup} from './group-simulator.js?v=1e9f7ed34f';
+import {BUSY_STATUSES} from './run-state.js?v=1e9f7ed34f';
+import {botSettings} from './bot-settings.js?v=1e9f7ed34f';
+import {denyBrowserRequest} from './bot-browser.js?v=1e9f7ed34f';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=1e9f7ed34f';
+import {applyPreset} from './presets.js?v=1e9f7ed34f';
+import {setLimits} from './limits.js?v=1e9f7ed34f';
+import {activityPage} from './activity-log.js?v=1e9f7ed34f';
+import {withLocalLock} from './locks.js?v=1e9f7ed34f';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=1e9f7ed34f';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=1e9f7ed34f';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -283,7 +284,12 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
   }
   // The log is paged through /api/activity, not carried in the snapshot (same as the server).
-  if (path === '/api/state' && method === 'GET') { const {activity: _log, ...snapshot} = state; return {...snapshot, aiEnabled: false, serverTime: now()}; }
+  // Each goal goes out as `GET /api/goals` gives it (its newest notebook lines and its counts), as the server's snapshot does.
+  if (path === '/api/state' && method === 'GET') {
+    const {activity: _log, ...snapshot} = state;
+    if (Array.isArray(state.goals)) snapshot.goals = state.goals.map(g => publicGoalHere(state, g));
+    return {...snapshot, aiEnabled: false, serverTime: now()};
+  }
   if (path.split('?')[0] === '/api/activity' && method === 'GET') {
     const q = new URLSearchParams(path.split('?')[1] || '');
     const limit = q.has('limit') ? Number(q.get('limit')) : undefined;
@@ -414,14 +420,20 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   // Conversation history, stored with the rest of the browser-local state.
   if (path === '/api/attachments' && method === 'POST') { const r = attachLocal(state, body); save(state); return r; }
   // Reading a chat's history before the snapshot's window: the same window the server keeps.
-  if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'GET') {
-    const q = new URL('http://local' + (path.includes('?') ? path.slice(path.indexOf('?')) : ''), 'http://local').searchParams;
+  // The page sends `?limit=…&before=…`, so the route is matched on the path without its query.
+  if ((m = path.split('?')[0].match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'GET') {
+    const q = new URLSearchParams(path.split('?')[1] || '');
     const list = (state.chats || {})[m[1]] || [];
     const limit = Math.min(Math.max(Number(q.get('limit')) || 100, 1), 300);
     const before = q.get('before');
     const at = before ? list.findIndex(x => x.id === before) : -1;
-    const end = at > 0 ? at : list.length;
+    const end = at >= 0 ? at : list.length;
     return {messages: list.slice(Math.max(0, end - limit), end), total: list.length};
+  }
+  // Message search, as the server answers it. The demo keeps every message in this state, so it searches all of them.
+  if (path.split('?')[0] === '/api/search/messages' && method === 'GET') {
+    const q = String(new URLSearchParams(path.split('?')[1] || '').get('q') || '').slice(0, MAX_SEARCH_QUERY);
+    return {q, hits: searchMessages(state, q, {limit: SEARCH_RESULTS})};
   }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'POST') { const r = addChatMessages(state, m[1], Array.isArray(body.messages) ? body.messages : [body]); save(state); return r; }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)$/)) && method === 'DELETE') { const r = clearChat(state, m[1]); cancelRunsForChat(state, m[1], 'Chat cleared.'); save(state); return r; }

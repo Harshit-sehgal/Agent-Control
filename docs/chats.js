@@ -7,12 +7,12 @@
  *
  * Messages are display records only. Nothing here runs a bot or publishes.
  */
-import {cleanText} from './core.js?v=8f4a73d71e';
-import {fail} from './errors.js?v=8f4a73d71e';
-import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=8f4a73d71e';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=8f4a73d71e';
-import {orphanAsks} from './asks.js?v=8f4a73d71e';
-import {attachmentRefs} from './attachments.js?v=8f4a73d71e';
+import {cleanText} from './core.js?v=1e9f7ed34f';
+import {fail} from './errors.js?v=1e9f7ed34f';
+import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=1e9f7ed34f';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=1e9f7ed34f';
+import {orphanAsks} from './asks.js?v=1e9f7ed34f';
+import {attachmentRefs} from './attachments.js?v=1e9f7ed34f';
 
 export const MAX_CHAT_MESSAGES = 300;
 const MAX_TEXT = 8000;
@@ -261,11 +261,22 @@ export function createOutbox(post) {
     async settle() { for (const item of unsent.values()) if (item.failed) { item.failed = false; queue(item); } await chain; },
     /** Number a state fetch as it starts; pass the number to `adopt` with its result. */
     beginFetch() { return ++fetches; },
-    adopt(chats, local, fetch) {
+    /** The chats to show after a snapshot. The snapshot carries each chat's newest messages only; `open` names the chat on
+     * screen, which also keeps the older messages the reader loaded by scrolling up (those before the snapshot's first
+     * message, when this tab has that message too), so a poll does not take them away. Leaving the chat drops them. */
+    adopt(chats, local, fetch, open = null) {
       for (const [id, item] of unsent) if (item.confirmedFrom && fetch >= item.confirmedFrom) unsent.delete(id);
       const waiting = [...unsent.values()], next = {};
       for (const key of new Set([...Object.keys(chats), ...waiting.map(item => item.key)])) {
-        const merged = mergeChat(chats[key] || [], local[key] || [], new Set(waiting.filter(item => item.key === key).map(item => item.message.id)));
+        const server = chats[key] || [];
+        let merged = mergeChat(server, local[key] || [], new Set(waiting.filter(item => item.key === key).map(item => item.message.id)));
+        if (key === open && server.length) {
+          const at = (local[key] || []).findIndex(m => m?.id === server[0].id);
+          if (at > 0) {
+            const shown = new Set(merged.map(m => m.id));
+            merged = [...local[key].slice(0, at).filter(m => !shown.has(m.id)), ...merged];
+          }
+        }
         if (merged.length) next[key] = merged;
       }
       return next;

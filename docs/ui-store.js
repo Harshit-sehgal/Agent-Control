@@ -1,10 +1,10 @@
 /** Single source of UI state: the server snapshot, the route, the conversations
  * it carries and cosmetic preferences. Views read from `store` and never
  * keep their own copies, so one `sync()` + one render keeps every pane current. */
-import {tintOf} from './ui-model.js?v=8f4a73d71e';
-import {companyHash} from './ui-company.js?v=8f4a73d71e';
-import {createOutbox} from './chats.js?v=8f4a73d71e';
-import {schedulesNeedZone} from './schedules.js?v=8f4a73d71e';
+import {tintOf} from './ui-model.js?v=1e9f7ed34f';
+import {companyHash} from './ui-company.js?v=1e9f7ed34f';
+import {createOutbox} from './chats.js?v=1e9f7ed34f';
+import {schedulesNeedZone} from './schedules.js?v=1e9f7ed34f';
 
 // Where an earlier build kept conversations; read once by importLocalChats().
 const CHAT_KEY = 'agent-control-bot-chats-v2';
@@ -119,7 +119,8 @@ export async function loadState() {
   // The transport answers a 304 with the very object it returned last time.
   lastUnchanged = snap === store.state;
   store.state = snap;
-  store.messages = outbox.adopt(store.state.chats || {}, store.messages, fetch);
+  // The chat on screen keeps the older messages its reader scrolled up to (`loadOlder` in ui-conversation.js).
+  store.messages = outbox.adopt(store.state.chats || {}, store.messages, fetch, chatKeyOf(store.route));
   sendZoneOnce(snap);
   return store.state;
 }

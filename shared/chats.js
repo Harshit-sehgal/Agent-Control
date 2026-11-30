@@ -261,11 +261,22 @@ export function createOutbox(post) {
     async settle() { for (const item of unsent.values()) if (item.failed) { item.failed = false; queue(item); } await chain; },
     /** Number a state fetch as it starts; pass the number to `adopt` with its result. */
     beginFetch() { return ++fetches; },
-    adopt(chats, local, fetch) {
+    /** The chats to show after a snapshot. The snapshot carries each chat's newest messages only; `open` names the chat on
+     * screen, which also keeps the older messages the reader loaded by scrolling up (those before the snapshot's first
+     * message, when this tab has that message too), so a poll does not take them away. Leaving the chat drops them. */
+    adopt(chats, local, fetch, open = null) {
       for (const [id, item] of unsent) if (item.confirmedFrom && fetch >= item.confirmedFrom) unsent.delete(id);
       const waiting = [...unsent.values()], next = {};
       for (const key of new Set([...Object.keys(chats), ...waiting.map(item => item.key)])) {
-        const merged = mergeChat(chats[key] || [], local[key] || [], new Set(waiting.filter(item => item.key === key).map(item => item.message.id)));
+        const server = chats[key] || [];
+        let merged = mergeChat(server, local[key] || [], new Set(waiting.filter(item => item.key === key).map(item => item.message.id)));
+        if (key === open && server.length) {
+          const at = (local[key] || []).findIndex(m => m?.id === server[0].id);
+          if (at > 0) {
+            const shown = new Set(merged.map(m => m.id));
+            merged = [...local[key].slice(0, at).filter(m => !shown.has(m.id)), ...merged];
+          }
+        }
         if (merged.length) next[key] = merged;
       }
       return next;

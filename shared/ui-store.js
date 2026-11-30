@@ -119,7 +119,8 @@ export async function loadState() {
   // The transport answers a 304 with the very object it returned last time.
   lastUnchanged = snap === store.state;
   store.state = snap;
-  store.messages = outbox.adopt(store.state.chats || {}, store.messages, fetch);
+  // The chat on screen keeps the older messages its reader scrolled up to (`loadOlder` in ui-conversation.js).
+  store.messages = outbox.adopt(store.state.chats || {}, store.messages, fetch, chatKeyOf(store.route));
   sendZoneOnce(snap);
   return store.state;
 }

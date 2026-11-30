@@ -1,14 +1,17 @@
-/** Search what was said: every bot chat and thread in the workspace snapshot, by the words of a message.
+/** Search what was said: every bot chat and thread of a workspace, by the words of a message.
  *
- * The snapshot carries each conversation's stored window whole (`state.chats`, up to MAX_CHAT_MESSAGES per chat
- * in shared/chats.js), so the browser can search all the history there is without a route of its own, on the
- * server build and the Pages demo alike. Every word of the query must appear (in any order); case and accents
- * are ignored. Pure and browser-safe (tests/message-search.test.js). */
-import {esc, plain} from './ui-kit.js?v=8f4a73d71e';
-import {isThread} from './threads.js?v=8f4a73d71e';
-import {controlFence} from './reply-blocks.js?v=8f4a73d71e';
+ * The poll snapshot carries only the newest messages of each chat (`SNAPSHOT_CHAT_MESSAGES` in src/routes-workflow.js),
+ * so the page does not search it: it asks `GET /api/search/messages?q=`, which runs `searchMessages` over every stored
+ * message (up to MAX_CHAT_MESSAGES per chat in shared/chats.js) on the server, and over the whole in-memory state in the
+ * Pages demo. Every word of the query must appear (in any order); case and accents are ignored. Pure and browser-safe
+ * (tests/message-search.test.js). */
+import {esc, plain} from './ui-kit.js?v=1e9f7ed34f';
+import {isThread} from './threads.js?v=1e9f7ed34f';
+import {controlFence} from './reply-blocks.js?v=1e9f7ed34f';
 
 export const MAX_RESULTS = 40;
+/** What the search route answers with: at most this many hits, for a query cut to `MAX_SEARCH_QUERY` characters. */
+export const SEARCH_RESULTS = 30, MAX_SEARCH_QUERY = 200;
 const BEFORE = 24, WIDTH = 160;
 
 /** Lower case with accents taken off: "Café" and "cafe" read the same. */
