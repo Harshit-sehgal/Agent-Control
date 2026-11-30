@@ -62,3 +62,21 @@ test('a role naming an account or a connection that does not exist is refused, a
   assert.equal((await send('POST', '/api/goals/g1/apply', {blueprint: withWriter({connections: ['Nothing']})})).status, 400);
   assert.equal(store.read().groups[0].bots.some(b => b.id === 'writer'), false);
 });
+
+test('move-bot and adding a bot both read the goal\'s own bot ceiling, not only the hard cap', async t => {
+  const groups = [
+    {id: 'team', name: 'Team', description: '', bots: [{id: 'lead', name: 'Lead', instructions: 'Leads.', type: 'custom'}]},
+    {id: 'home', name: 'Home', description: '', bots: [{id: 'spare', name: 'Spare', instructions: 'x', type: 'custom'}]},
+  ];
+  const {store, send} = await rig(t, {groups, goal: {ceilings: {bots: 1}}});
+  const moved = await send('POST', '/api/goals/g1/move-bot', {botId: 'spare'});
+  assert.equal(moved.status, 409);
+  assert.match(moved.body.error, /1 bot/);
+  assert.equal(store.read().groups.find(g => g.id === 'team').bots.length, 1);
+  const added = await send('POST', '/api/groups/team/bots', {name: 'Extra', instructions: 'More.'});
+  assert.equal(added.status, 409);
+  // With room under the ceiling both work.
+  await store.update(s => { s.goals[0].ceilings = {bots: 3}; });
+  assert.equal((await send('POST', '/api/goals/g1/move-bot', {botId: 'spare'})).status, 200);
+  assert.equal((await send('POST', '/api/groups/team/bots', {name: 'Extra', instructions: 'More.'})).status, 201);
+});

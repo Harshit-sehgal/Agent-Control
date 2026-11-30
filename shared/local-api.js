@@ -7,7 +7,7 @@
 import {briefingMessage} from './briefing.js';
 import {laneSettings, batchCard, answerItem} from './outbox.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove, goalFull} from './goals.js';
 import {intake} from './intake.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js';
 import {publicProfile, cleanSkill} from './services.js';
@@ -341,7 +341,7 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state); return {guard: state.guard, resumed: body.stop === true ? 0 : parked.length, cancelled: body.stop === true ? parked.length : 0};
   }
   if (path === '/api/groups' && method === 'POST') { const g = addGroup(state, body); save(state); return g; }
-  if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots$/)) && method === 'POST') { const b = addBot(state, m[1], body); save(state); return b; }
+  if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots$/)) && method === 'POST') { const full = goalFull(state, m[1]); if (full) throw Object.assign(new Error(full), {status: 409}); const b = addBot(state, m[1], body); save(state); return b; }
   // Keep lasting bot profile edits in the store so they survive a reload, exactly
   // like the Node backend, instead of living only in browser-local UI state.
   if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots\/([a-z0-9-]+)$/)) && method === 'PATCH') { const b = updateBot(state, m[1], m[2], body); save(state); return b; }

@@ -32,7 +32,7 @@ import {fail, requireSecureSecret} from './http.js';
 import {reply, allows} from './router.js';
 import {peek} from './sqlite-store.js';
 import {dropGoalRows} from './records.js';
-import {goalOfBot} from '../shared/goals.js';
+import {goalOfBot, goalFull} from '../shared/goals.js';
 
 /** Deny waiting pages (clear chat, remove bot) then drop the agent jobs those
  * pages had already been sent as, so the device is not still asked to open them. */
@@ -205,7 +205,7 @@ function assertConnectionPin(c, settings) {
 
 export function groupRoutes(router) {
   router.add('POST', '/api/groups', 'member', async c => { const b = await c.body(); return reply(201, await c.store.update(s => wf.addGroup(s, b))); });
-  router.add('POST', '/api/groups/:group/bots', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return reply(201, await c.store.update(s => wf.addBot(s, c.params.group, b))); });
+  router.add('POST', '/api/groups/:group/bots', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return reply(201, await c.store.update(s => { const full = goalFull(s, c.params.group); if (full) fail(full, 409); return wf.addBot(s, c.params.group, b); })); });
   // Lasting bot profile edits go to the store so they survive a reload and are
   // shared by every device, instead of living only in browser localStorage.
   router.add('PATCH', '/api/groups/:group/bots/:bot', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return c.store.update(s => wf.updateBot(s, c.params.group, c.params.bot, b)); });
