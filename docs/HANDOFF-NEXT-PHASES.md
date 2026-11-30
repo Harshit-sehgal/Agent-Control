@@ -97,7 +97,9 @@ The server never dials the device. The device signs every request with HMAC (`do
   a fallback's `search_chat` hit.
 - A later run whose chat holds a reply from a marked run is marked too.
 - Pruning keeps the marks (`keepOutsideMarks`, defined in `shared/asks.js` and called by `shared/retention.js`).
-- A marked run asks before every send or post, even with Hands-off on.
+- A marked run asks before every send or post, even with Hands-off on, unless the owner turned on **Also after a bot
+  has read outside content** (`state.handsOffOutside`, `POST /api/permissions/hands-off-outside`). A Deny or Ask each
+  time still wins.
 - Spec §2.2 item 17: marks follow a run and its chat, not a bot.
 
 **The paired device and browser accounts.**
@@ -530,7 +532,8 @@ page. It may be new UI.
     Edit or Drop, plus Approve all). The account and lane are named on the card. Build them on `askCard` in
     `shared/ui-asks.js`.
 20. Hands-off does not reach a goal's lanes. A goal sends without asking only if its ceilings say so (default off).
-    For a run with a `goalId`, the goal's "no" overrides an Always allow the bot holds from chat.
+    For a run with a `goalId`, the goal's "no" overrides an Always allow the bot holds from chat. A goal's "yes" never
+    overrides the owner's Deny or Ask each time for that bot and site or account.
 
 **G. The stand-up (§9.2).**
 21. The daily briefing narrowed to the goal, run under chat key `goal:<id>:standup`, never the group chat.
@@ -635,7 +638,7 @@ applies inside each PR and across them.
 
 | Decision | What it blocks | Default if the owner does not answer |
 |---|---|---|
-| §16.1 The publishing boundary. **Decided (30 Nov 2026):** publishing without asking is the owner's choice, not the app's. Sends and posts go through the ask check; Hands-off, Always allow and a goal's Send without asking are the owner's switches, and a further switch lets Hands-off cover runs that read outside content. Payments and deletes still ask; an explicit Deny or Ask each time always wins. `shared/contracts.js`, SECURITY.md, README.md and AGENTS.md say so. | Nothing now. | Decided. |
+| §16.1 The publishing boundary. **Decided (30 Nov 2026):** publishing without asking is the owner's choice, not the app's. Sends and posts go through the ask check; Hands-off, Always allow and a goal's Send without asking are the owner's switches, and a further switch (`handsOffOutside`) lets Hands-off cover runs that read outside content. Payments and deletes still ask; an explicit Deny or Ask each time always wins. `shared/contracts.js`, SECURITY.md, README.md and AGENTS.md say so. | Nothing now. | Decided. |
 | §16.2 Sending without asking inside a goal | The ceiling default | Off, whatever Hands-off says (§8.2). One ceiling default flips it. |
 | Calls the spec made that the owner can change: a bot belongs to at most one goal; records are capped at 20,000 rows per goal and kept until the goal is deleted; a failing playbook is paused, not reverted | Nothing, unless changed | As the spec says |
 

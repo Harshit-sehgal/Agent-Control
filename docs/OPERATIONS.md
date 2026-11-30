@@ -254,7 +254,9 @@ allow notifications once.
 - **Rotate or switch off.** `POST /api/triggers/:id/rotate` (old secret stops at once),
   `PATCH /api/triggers/:id` with `{enabled}`, `DELETE /api/triggers/:id`.
 - **Run safety.** A triggered run gets the event body fenced as outside data. Its sends and posts ask for
-  an answer even when Hands-off is on (a public issue or PR body is written by anyone). Payments and deletes ask as before.
+  an answer even when Hands-off is on (a public issue or PR body is written by anyone), unless the owner also turned on
+  **Settings → Permissions → Also after a bot has read outside content** (`handsOffOutside`), which is their choice.
+  A Deny or Ask each time they set still wins. Payments and deletes ask as before.
   The same holds for any run that has read outside content (a connector result or an opened page), not only event runs.
 - **Rules on and off.** `PATCH /api/memory/rules/:id` with `{bot, enabled: false}` keeps a rule and stops it
   reaching the bot. A tidy-up pass keeps it off. A "next time ..." sentence from the owner is saved as a rule.
@@ -293,10 +295,12 @@ Two costs this measured, and what they were:
   cached document for callers that only look, which took `/api/state` from 1.00 ms
   to 0.36 ms.
 - The state snapshot carried every message of every chat and every finished run
-  with its whole trace. It now carries each chat's newest 50 and the newest 40 runs.
-  Older messages are read on demand (`GET /api/chats/:key/messages?before=…`); no route
-  reads older runs, and message search looks only through the newest 50 of each chat
-  that the snapshot carries (both found by the 30 Nov 2026 audit).
+  with its whole trace. It now carries each chat's newest 50, every unfinished run and
+  the newest 40 finished ones (`snapshotRuns`), so a run waiting on an ask is never cut
+  off. Older messages are read on demand (`GET /api/chats/:key/messages?before=…`), and
+  the page keeps the ones it scrolled back to across polls while that chat is open; no
+  route reads older finished runs. Message search runs on the server over every stored
+  message (`GET /api/search/messages?q=`), not only what the snapshot carries.
 - A goal's kept blueprint versions lived in the state document, so every write
   re-serialised them (566 KB of the document). They are their own table now
   (`goal_versions`, schema v18): 4.2x faster per store update.
@@ -308,7 +312,7 @@ about. On the machine these numbers came from, idle:
 
 | Path | Before | After | Why |
 |---|---|---|---|
-| `GET /api/state` payload | 661 KB | 131 KB | each chat's newest 50, the newest 40 runs |
+| `GET /api/state` payload | 661 KB | 131 KB | each chat's newest 50, every unfinished run and the newest 40 finished |
 | `GET /api/state` | 1.00 ms | 0.27 ms | the payload, and no clone on the read path |
 | `store.read()` | 1.26 ms | 0.00 ms (`readonly()`) | it deep-cloned the whole document |
 | `store.update`, one field | 3.35 ms | 1.97 ms | versions out of the document, a cheaper copy |

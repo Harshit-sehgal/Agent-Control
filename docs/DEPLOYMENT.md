@@ -122,9 +122,12 @@ the CLI with the prompt on **stdin** (never on the command line, so it cannot
 appear in `ps`), and the answer comes back to the chat. The thread shows
 "working…" until it returns; there is no token streaming. The CLI runs in an
 empty scratch directory with its own file, shell and web tools switched off
-(`claude --tools ""`, `codex -s read-only`), and the environment's
-`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` and
-`CODEX_API_KEY` are not passed on, so the plan is what gets used. App actions
+(`claude --tools ""`, `codex -s read-only`). The CLI gets only an allowlisted
+environment (`agent/child-env.mjs`: path, home, user, locale, terminal, temp and
+XDG folders, display, proxies and CA files) plus `CLAUDE_CONFIG_DIR`,
+`CLAUDE_CODE_OAUTH_TOKEN` and `CODEX_HOME`, so no API key, OAuth client secret
+or SMTP setting of the server reaches it, and the plan is what gets used.
+Chrome and stdio MCP servers get the same list without the three sign-in names. App actions
 (hand-offs, asks, creating bots, the browser) still travel as text fences, as for
 any bot.
 
@@ -133,8 +136,10 @@ What to expect:
 - **Sign-in status** is reported by the agent in its heartbeat, from the CLIs'
   own status commands (`claude auth status`, `codex login status`; neither makes
   a model call), and cached for ten minutes. `GET /api/agents` returns it as
-  `cli: {claude, codex}` with `signed-in`, `signed-out`, `missing` or `unknown`,
-  and **Test** on a subscription provider reads it instead of sending a message.
+  `cli: {claude, codex}` with `signed-in`, `signed-out`, `missing`, `broken` or
+  `unknown`; a CLI that crashes at startup is `broken`, with
+  `reasons: {<engine>: <one line>}` (secrets and the home folder hidden), and
+  Settings shows "broken: <reason>". **Test** on a subscription provider reads it instead of sending a message.
 - **No agent, or it is not running:** the run fails with "No computer is
   connected to run `claude`…" (or a note that the agent is offline or may not run
   models). Nothing is queued.
@@ -287,8 +292,10 @@ others wait their turn in order; a bot never touches another bot's tab.
   Press **Hand back** when you are through.
 - **While you drive:** only that bot waits. A bot already mid-task finishes
   the step it is on, runs no further step, waits for the hand back and then
-  answers with the page as you left it (within the server's 10-minute window for
-  that page; a longer takeover means the server has already failed the task). Other bots keep working, on that
+  answers with the page as you left it. While you hold the bot's tab the server
+  does not fail that page at its 10-minute deadline: it gives it a fresh
+  10 minutes on each pass, so the hand back still has the full wait (a computer
+  that goes offline still fails it). Other bots keep working, on that
   computer and on the server's browser, and a model run no longer waits behind
   a parked browser task (unless `AGENT_CONCURRENCY=1`, which runs one task at a
   time). A takeover has no clock: you hold the browser until
