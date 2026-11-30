@@ -607,7 +607,7 @@ function youLine(primary, speaker) {
 }
 
 const short = (text, n) => { const s = String(text ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
-const CLI_WORDS = {'signed-in': 'signed in', 'signed-out': 'signed out', missing: 'not installed', unknown: 'not reported yet'};
+const CLI_WORDS = {'signed-in': 'signed in', 'signed-out': 'signed out', missing: 'not installed', broken: 'installed but failing to start', unknown: 'not reported yet'};
 
 /** A compact picture of the workspace for the primary bot's prompt. `agents` is the paired devices
  * ({name, online, permissions, cli}); `connectors` is the connected services ({name, status}). */

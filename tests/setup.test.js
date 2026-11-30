@@ -94,6 +94,11 @@ test('the primary bot is told the models, each bot\'s model, this computer and h
   assert.equal(workspaceBrief({}, {}).computer, 'no computer connected');
 });
 
+test('a CLI the computer reports as broken is named broken in the brief, not unknown', () => {
+  const brief = workspaceBrief(state, {agents: [{name: 'This computer', online: true, permissions: [], cli: {claude: 'broken', codex: 'signed-out'}}]});
+  assert.equal(brief.computer, 'This computer: online, claude installed but failing to start, codex signed out');
+});
+
 test('the brief also carries the saved rules, what waits on the owner and the open threads', () => {
   const withMore = {
     ...state,
