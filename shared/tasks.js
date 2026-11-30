@@ -66,7 +66,9 @@ const PAYLOAD_KINDS = {
     const days = dayRule(body);
     // The owner's time zone, so a time of day and a day rule stay on their clock (keepWallTime, skipToDays in shared/schedules.js).
     const tz = days || at ? cleanZone(body.tz) : '';
-    return {groupId, botId, message, label: cleanText(body.label, 200) || message.slice(0, 60), ...timing(body), ...(at ? {at} : {}), ...(on ? {on} : {}), ...(days ? {days} : {}), ...(tz ? {tz} : {}), ...brief, ...(body.source === 'event' ? {source: 'event'} : {})};
+    // A goal's stand-up (src/standup.js) is marked so the handler runs the stand-up itself, never a model turn.
+    const standup = typeof body.standupGoal === 'string' && body.standupGoal ? {standupGoal: cleanText(body.standupGoal, 64)} : {};
+    return {groupId, botId, message, label: cleanText(body.label, 200) || message.slice(0, 60), ...timing(body), ...(at ? {at} : {}), ...(on ? {on} : {}), ...(days ? {days} : {}), ...(tz ? {tz} : {}), ...brief, ...standup, ...(body.source === 'event' ? {source: 'event'} : {})};
   },
   'group-run': body => ({groupId: cleanText(body.groupId, 64), message: cleanText(body.message, 4000), directBotId: cleanText(body.directBotId, 64) || null}),
   'agent-job': body => ({action: cleanText(body.action, 64), params: body.params && typeof body.params === 'object' ? body.params : {}, agentId: cleanText(body.agentId, 64) || null}),
@@ -93,7 +95,9 @@ const PAYLOAD_KINDS = {
     if (!goalId) fail('A playbook needs the goal it belongs to.');
     const playbook = cleanText(body.playbook, 64);
     if (!playbook) fail('A playbook task needs the playbook it runs.');
-    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0};
+    // A playbook with a daily trigger runs as a daily schedule from its first step; a later step is a one-off.
+    const daily = body.kind === 'interval' ? {...timing({...body, intervalMinutes: 1440}), ...(/^\d{2}:\d{2}$/.test(String(body.at || '')) ? {at: body.at} : {}), ...(cleanZone(body.tz) ? {tz: cleanZone(body.tz)} : {})} : {};
+    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0, ...daily};
   },
   notification: body => ({
     notificationId: cleanText(body.notificationId, 64) || null,

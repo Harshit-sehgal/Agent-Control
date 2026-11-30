@@ -108,14 +108,18 @@ test('a batch card lists the open items in order, names the lane and offers each
     item({id: 'd', status: 'unknown', createdAt: '2026-11-27T09:59:30.000Z'}),
   ];
   const chosen = batchOf(items);
-  assert.deepEqual(chosen.map(i => i.id), ['c', 'a'], 'the order they were made in; sent and unknown are not a batch the owner approves');
+  assert.deepEqual(chosen.map(i => i.id), ['c'], 'drafts only: an approved item had its answer, and sent and unknown are not a batch the owner approves');
+  items.push(item({id: 'e', status: 'draft', createdAt: '2026-11-27T09:59:45.000Z', action: {connector: {id: 'google', tool: 'gmail.send', args: {to: ['ada@x.test'], subject: 'Hello'}}}}));
   const card = batchCard(goal, items);
   assert.equal(card.kind, 'outbox-batch');
   assert.equal(card.lane, 'mail-sales');
   assert.equal(card.title, '2 drafts for sales@studio.test');
   assert.deepEqual(card.answers, ['approve', 'edit', 'drop']);
   assert.equal(card.approveAll, true);
-  assert.deepEqual(card.items.map(i => i.id), ['c', 'a']);
+  assert.deepEqual(card.items.map(i => i.id), ['c', 'e']);
+  // Each item names its account and what it does, not only its title (which the drafter wrote).
+  assert.equal(card.items[1].account, 'sales@studio.test');
+  assert.match(card.items[1].does, /gmail\.send through google \(to: ada@x\.test; subject: Hello\)/);
   assert.equal(batchCard(goal, []), null);
   assert.equal(MAX_BATCH, 20);
   // A mix of lanes is named by each lane's account.
@@ -126,7 +130,10 @@ test('a batch card lists the open items in order, names the lane and offers each
 });
 
 test('an answer on one item: approve schedules, edit sends it back to draft, drop cancels', () => {
-  assert.deepEqual(answerItem(item(), 'approve', {now}), {status: 'approved', approvedAt: '2026-11-27T10:00:00.000Z'});
+  assert.deepEqual(answerItem(item({status: 'draft'}), 'approve', {now}), {status: 'approved', approvedAt: '2026-11-27T10:00:00.000Z'});
+  // Approving again changes nothing: an approved item stays approved and a scheduled one keeps its slot.
+  assert.deepEqual(answerItem(item(), 'approve', {now}), {status: 'approved'});
+  assert.deepEqual(answerItem(item({status: 'scheduled'}), 'approve', {now}), {status: 'scheduled'});
   assert.deepEqual(answerItem(item(), 'edit', {now}), {status: 'draft', editedAt: '2026-11-27T10:00:00.000Z'});
   assert.deepEqual(answerItem(item(), 'drop', {now}), {status: 'cancelled', cancelledAt: '2026-11-27T10:00:00.000Z'});
   assert.equal(answerItem(item({status: 'sent'}), 'approve').refusal, ITEM_REFUSALS.sent);
