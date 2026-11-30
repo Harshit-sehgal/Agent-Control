@@ -403,11 +403,12 @@ export async function armGoal(store, goalId, {now: at = Date.now(), random = Mat
 /** A timer's item could not go at its slot because of the lane (its cap, its quiet hours) or because the goal or the
  * lane is paused: it goes back to `approved` with its timer gone, and is armed again at once for the next slot the
  * lane allows. A paused goal or lane arms nothing; resuming it does. Returns the new slot, or null. */
-export async function rearmItem(store, id, {now: at = Date.now()} = {}) {
+export async function rearmItem(store, id, {now: at = Date.now(), arm = true} = {}) {
   const item = itemOf(store, id);
   if (!item || item.status !== 'scheduled') return null;
   write(store, {...item, status: 'approved', fireAt: null, timerId: null, updatedAt: new Date(at).toISOString()});
   await store.update(s => { cancelItemTimers(s, id); return true; });
+  if (!arm) return null;
   const armed = await armLane(store, item.goalId, item.lane, {now: at});
   return armed.find(i => i.id === id)?.fireAt || null;
 }

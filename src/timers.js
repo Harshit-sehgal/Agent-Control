@@ -70,7 +70,8 @@ function timerHold(state, timer, {nowMs = Date.now(), items = null} = {}) {
  * A timer drawn for a slot its item no longer holds (the item was scheduled again since) does nothing and says
  * nothing: the item's own timer is the one that releases it. A refusal a later slot can fix (the lane's cap, its
  * quiet hours) puts the item back in its lane at the next slot it allows; a pause puts it back to approved, and
- * resuming the goal or the lane schedules it again. Nothing is ever left `scheduled` with no timer. */
+ * resuming the goal or the lane schedules it again; a goal that may use no bots, or is gone, leaves it approved with no
+ * timer. Nothing is ever left `scheduled` with no timer. */
 export async function fireTimer(store, task, {now = Date.now()} = {}) {
   const timer = task.payload?.timer || {};
   const goal = (store.readonly().goals || []).find(g => g.id === task.payload?.goalId);
@@ -91,6 +92,10 @@ export async function fireTimer(store, task, {now = Date.now()} = {}) {
       after = at ? ` It goes out at ${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC instead.`
         : hold.kind === 'goal-paused' ? ' It waits, approved, until the goal runs again.'
           : hold.kind === 'paused' ? ' It waits, approved, until the lane runs again.' : ' It waits, approved.';
+    } else if (item?.status === 'scheduled' && ['bots', 'gone'].includes(hold.kind)) {
+      // No later slot fixes these, so nothing is armed again: the item waits, approved, with no timer.
+      await rearmItem(store, item.id, {now, arm: false});
+      after = ' It waits, approved.';
     }
     const end = refusal.endsWith('.') ? '' : '.';
     await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: ${refusal}${end}${after}`);

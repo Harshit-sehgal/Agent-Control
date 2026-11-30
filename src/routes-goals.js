@@ -123,6 +123,8 @@ export function goalRoutes(router) {
       logActivity(s, {kind: 'goal', text: `Ceilings changed: ${changed.map(x => x.name).join(', ')}`});
       return live.id;
     });
+    // A timer held while the goal could use no bots left its item approved with no timer: raising it arms them again.
+    if (changed.some(x => x.name === 'bots' && x.to !== 0)) await armGoal(c.store, goal.id);
     return {goal: publicGoal(c, c.store.readonly().goals.find(g => g.id === goal.id)), changed};
   });
 

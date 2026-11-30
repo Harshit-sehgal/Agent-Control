@@ -40,6 +40,28 @@ const sendAction = store => connectorAction(store.read().connectors[0], true, 's
 const lines = store => (store.read().chats?.['team-team'] || []).map(m => m.text);
 const timerOf = (store, item) => store.read().tasks.find(t => t.id === item.timerId);
 
+test('M2: a timer held by a Bots ceiling of 0 leaves its item approved, with no timer left', async t => {
+  const store = await rig(t);
+  const item = await addItem(store, mail, {now: NOW});
+  await store.update(s => { s.goals[0].ceilings = {...s.goals[0].ceilings, bots: 0}; return true; });
+  const out = await fireTimer(store, timerOf(store, item), {now: NOW + 60000});
+  assert.equal(out.acted, false);
+  const held = itemOf(store, item.id);
+  assert.equal(held.status, 'approved', 'never `scheduled` with no timer');
+  assert.equal(held.timerId, null);
+  assert.ok(!store.read().tasks.some(t => t.kind === 'timer' && ['queued', 'paused'].includes(t.status)), 'no timer is left to fire again');
+});
+
+test('M2: a timer whose goal is gone leaves its item approved', async t => {
+  const store = await rig(t);
+  const item = await addItem(store, mail, {now: NOW});
+  const task = timerOf(store, item);
+  await store.update(s => { s.goals = []; return true; });
+  const out = await fireTimer(store, task, {now: NOW + 60000});
+  assert.equal(out.refusal, 'its goal is gone');
+  assert.equal(itemOf(store, item.id).status, 'approved');
+});
+
 test('M4: a lane the goal does not have is refused in plain words', async t => {
   const store = await rig(t);
   await assert.rejects(addItem(store, {...mail, lane: 'mail2'}, {now: NOW}), e => e.status === 400 && /no lane called "mail2"/.test(e.message));
