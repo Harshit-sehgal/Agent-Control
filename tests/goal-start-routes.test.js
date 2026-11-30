@@ -64,10 +64,9 @@ test('a refused Apply is taken back: the owner removes the group, and the goal g
   assert.equal((s.goals || []).length, 0, 'no goal is left pointing at a group that is gone');
 });
 
-// A second goal from the same pattern makes roles with the same keys, and `roleToBot` uses the key as the bot id. Until
-// the blueprint fix gives each created bot its own id (asks audit, finding 5), the second goal's bots share ids with the
-// first's. This stays a todo so the suite says so without failing.
-test('two goals started from the same pattern make bots with distinct ids', {todo: 'needs the asks audit finding 5 fix (a created bot gets its own id)'}, async t => {
+// A second goal from the same pattern makes roles with the same keys; each created bot must still get an id of its own,
+// so the second goal's bots never share ids (or grants) with the first's.
+test('two goals started from the same pattern make bots with distinct ids', async t => {
   const {store, send} = await rig(t);
   await start(send, 'find 20 qualified leads a week on crm.example.com');
   await start(send, 'find 10 partners a week on partners.example.com');
