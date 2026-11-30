@@ -136,10 +136,8 @@ access only to people you would let read the owner's connected accounts.
   no bot contract grants posting by itself: every send, post or connector write
   goes through the ask check, and it asks unless one of the owner's own
   switches covers it: Hands-off, an Always allow for that bot and site, or a
-  goal's Send without asking. When the owner chooses one, the app adds no
-  restriction of its own beyond the outside-content rule below, which another
-  owner switch lets Hands-off cover too. An explicit Deny or Ask each time rule
-  always beats those broader switches.
+  goal's Send without asking. An explicit Deny or Ask each time rule always
+  beats those broader switches.
 - Every model output is validated against the bot's declared output contract
   before a handoff (`assertContractOutput`), so a bot cannot smuggle an
   unexpected payload forward.
