@@ -489,10 +489,13 @@ const MIGRATIONS = [
  * dates, no maps, at most five levels deep. Measured on a realistic document, `structuredClone` is 1.30 ms and this is
  * 0.09 ms, because it copies every container a caller could hold and shares nothing but the immutable leaves.
  *
- * The contract is the same as `structuredClone`'s for what this store holds: every object and array is a new one, so a
- * step that mutates what it was given cannot reach the cache — and a step that throws leaves the cache untouched.
- * `structuredClone` is the fallback for anything this cannot copy (a `Date`, a `Map`), so a document that ever grows one
- * still works rather than silently sharing it. */
+ * Like `structuredClone`, every object and array is a new one, so a step that mutates what it was given cannot reach the
+ * cache — and a step that throws leaves the cache untouched. An own `__proto__` key (JSON.parse of model output, a
+ * connector result or a backup makes them) is copied as a plain own key, as `structuredClone` copies it, never set as
+ * the copy's prototype. One difference: an object the document holds in two places becomes two objects here, where
+ * `structuredClone` keeps one; a reload from SQL splits them the same way, and nothing relies on the sharing.
+ * `structuredClone` is the fallback for anything this cannot copy (a `Date`, a `Map`), and for anything nested deeper
+ * than twelve levels, so a document that ever grows one still works rather than silently sharing it. */
 export function copyDocument(value, depth = 0) {
   if (value === null || typeof value !== 'object') return value;
   // Past the deepest container the document is known to have, hand it to the platform copier rather than guess.
@@ -506,7 +509,11 @@ export function copyDocument(value, depth = 0) {
     return out;
   }
   const out = {};
-  for (const key of Object.keys(value)) out[key] = copyDocument(value[key], depth + 1);
+  for (const key of Object.keys(value)) {
+    // `out.__proto__ = …` would call the setter and change the copy's prototype; define it as the data property it is.
+    if (key === '__proto__') Object.defineProperty(out, key, {value: copyDocument(value[key], depth + 1), enumerable: true, writable: true, configurable: true});
+    else out[key] = copyDocument(value[key], depth + 1);
+  }
   return out;
 }
 
