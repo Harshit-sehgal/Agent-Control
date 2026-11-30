@@ -293,7 +293,7 @@ export const agentTaskKinds = () => [...AGENT_ACTIONS];
 
 /** Enqueue work for a paired agent. Idempotency is per-agent so a repeated
  * request (double-clicked button, retried polling) cannot run a job twice. */
-export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotencyKey, createdBy, permission, approved = [], account = null}) {
+export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotencyKey, createdBy, permission, approved = [], account = null, signedInPagesAsImages = null}) {
   if (!AGENT_ACTIONS.includes(kind)) fail(`Unknown agent task kind. Expected one of: ${agentTaskKinds().join(', ')}.`);
   // Every enqueue goes through here — the pairing route, the queue scheduler and
   // the bot's own request — so the browser rules are enforced once, at the choke
@@ -313,6 +313,10 @@ export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotenc
     const cleared = (Array.isArray(approved) ? approved : []).filter(a => typeof a === 'string').slice(0, 8);
     payload = {url: request.url, steps: request.steps, ...(botId ? {botId} : {}), ...(cleared.length ? {approved: cleared} : {}),
       ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {}),
+      // Seeing the page (spec §7.4): what the request asked to see, and, for a goal's run, the goal's ceiling on pictures of
+      // signed-in pages. The ceiling is an argument like `account`: only the bot-browser dispatch passes it.
+      ...(request.look === true ? {look: true} : {}), ...(request.images === true ? {images: true} : {}),
+      ...(typeof signedInPagesAsImages === 'boolean' ? {signedInPagesAsImages} : {}),
       // Like `approved`, the account is an argument: only the bot-browser dispatch passes it, from the bot's record. The
       // computer is the one the task is queued for, so a task can never name a computer it is not on.
       ...(typeof account === 'string' && ACCOUNT_ID.test(account) ? {account, deviceId: agentId} : {})};

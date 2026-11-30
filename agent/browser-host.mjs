@@ -17,7 +17,7 @@
 import {createSharedBrowser, browserProfileDir, runBrowserTask, taskAccount, SWEEP_MS} from './shared-browser.mjs';
 import {createJarStore, browserAccountsDir} from './account-jars.mjs';
 import {parseAllowlist} from '../shared/bot-browser.js';
-import {plainFallback, turnedAway, preferRead} from './page-fetch.mjs';
+import {plainFallback, turnedAway, preferRead, maySee} from './page-fetch.mjs';
 
 export const NEEDS_BROWSER = 'This bot signs in as a browser account, which needs the real browser on this computer. Set AGENT_BROWSER=1 on it, with Chrome, Chromium or Edge installed.';
 
@@ -75,16 +75,20 @@ export function createBrowserHost({agentId, secret, configPath, env = process.en
   async function capture(task, {browser, readPlain, images = false}) {
     const account = taskAccount(task.payload || {}, agentId);
     const target = String(task.payload?.url || '');
+    // A picture of a signed-in account's page sends private data to the model provider: only the goal's ceiling, sent
+    // with the task, turns it on (spec §7.4). The server drops it first; this is the device's own check.
+    const seeing = maySee({look: task.payload?.look === true, images: images || task.payload?.images === true}, {account, allowSignedIn: task.payload?.signedInPagesAsImages === true});
+    const said = page => (seeing.refused && page ? {...page, seeingRefused: seeing.refused} : page);
     if (!browser) {
       if (account) throw new Error(NEEDS_BROWSER);
-      return readPlain(target, {images});
+      return said(await readPlain(target, {images: seeing.images}));
     }
-    const seen = await run(task);
+    const seen = said(await run(task));
     // A site that turns the headless browser away, or a page that came back nearly empty, is read once more by a plain
     // request that names itself; a page with steps, or one read as an account, keeps the browser's answer.
     if (plainFallback(task, seen)) {
-      const plain = await readPlain(target, {images}).catch(() => null);
-      if (plain?.text && (turnedAway(seen) ? !turnedAway(plain) : preferRead(seen, plain) === plain)) return shared().scrub(task.payload?.botId, {...plain, readBy: 'plain'}, account);
+      const plain = await readPlain(target, {images: seeing.images}).catch(() => null);
+      if (plain?.text && (turnedAway(seen) ? !turnedAway(plain) : preferRead(seen, plain) === plain)) return said(shared().scrub(task.payload?.botId, {...plain, readBy: 'plain'}, account));
     }
     return seen;
   }

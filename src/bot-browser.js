@@ -20,6 +20,7 @@ import {BROWSER_ACCOUNTS_V1} from '../shared/device-features.js';
 import {activity, cleanText} from '../shared/core.js';
 import {browserResultText, capturePageText, hostOf, MAX_BROWSER_DEPTH} from '../shared/bot-browser.js';
 import {logActivity} from '../shared/activity-log.js';
+import {ceilingsOf} from '../shared/goals.js';
 import {holdForSignin} from './signin-wait.js';
 import {notifySignin} from './ask-cards.js';
 
@@ -71,6 +72,19 @@ function accountNotPinned(store, account) {
 /** The lane a bot's pages queue on in the server's shared browser: its workspace and its id. The runtime is one
  * process for every workspace, and every workspace has a bot called `atlas`. */
 export const browserLane = (store, botId) => `${store?.dbPath || ''}\u0000${botId || ''}`;
+
+/** What a page task may ask to see (spec §7.4) and the goal's ceiling the device checks again. A run of a goal (its own
+ * `goalId`, else the goal of the bot's group) carries `signedInPagesAsImages` (`allow`, null outside a goal); a picture of a signed-in account's page
+ * (`look`, `images`) is dropped here, before dispatch, unless that ceiling is on, so the device is never asked for one.
+ * A page with no account asks for what the request asked for. */
+export function seeingOf(state, request, account) {
+  const run = request?.runId ? (state.groupRuns || []).find(r => r.id === request.runId) : null;
+  const inGroup = g => (state.groups || []).find(x => x.id === g.groupId)?.bots?.some(b => b.id === request?.botId);
+  const goal = (state.goals || []).find(g => (run?.goalId ? g.id === run.goalId : g.status !== 'archived' && inGroup(g))) || null;
+  const allow = goal ? ceilingsOf(goal).signedInPagesAsImages === true : false;
+  const picture = account && !allow ? {} : {...(request?.look === true ? {look: true} : {}), ...(request?.images === true ? {images: true} : {})};
+  return {picture, allow: goal ? allow : null};
+}
 
 /** Send a pending request to a local agent, or run it here. A request with no
  * capable agent stays pending, so pairing one and approving again still works. */
@@ -139,7 +153,8 @@ export async function dispatchBrowserRequest(store, id, {actor = null, runtime =
       const now = browserAccountOf(s, request.botId);
       if (now.missing) fail(ACCOUNT_GONE, 409);
       if (now.account?.id !== account?.id || now.account?.deviceId !== account?.deviceId) fail('This bot\'s browser account changed. Approve again.', 409);
-      const {task} = agent.enqueueAgentTask(store, agentId, {kind: request.kind, payload: {url: request.url, steps: request.steps, botId: request.botId, ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {})}, approved: approvedOf(request), ...(account ? {account: account.id} : {}), idempotencyKey: current.signinHolds ? `browser:${id}:${current.signinHolds}` : `browser:${id}`, createdBy: actor || `bot:${request.botId}`});
+      const seen = seeingOf(s, current, account);
+      const {task} = agent.enqueueAgentTask(store, agentId, {kind: request.kind, payload: {url: request.url, steps: request.steps, botId: request.botId, ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {}), ...seen.picture}, approved: approvedOf(request), ...(account ? {account: account.id} : {}), ...(seen.allow === null ? {} : {signedInPagesAsImages: seen.allow}), idempotencyKey: current.signinHolds ? `browser:${id}:${current.signinHolds}` : `browser:${id}`, createdBy: actor || `bot:${request.botId}`});
       taskId = task.id;
       current.agentTaskIds = [task.id]; current.notAfter = Date.now() + BROWSER_WAIT_MS; current.updatedAt = stamp();
       activity(s, 'agent', `Sent ${current.botName}'s browser request to a local agent.`, {requestId: id, taskId: task.id});
