@@ -1,8 +1,9 @@
 /** The environment a program the device starts is given: only what a program needs to run as this user, never the
  * app's own keys, client secrets or mail settings.
  *
- * The device can be started by the server (src/local-agent.js), which hands it the server's whole environment, `.env`
- * included. A CLI (`claude`, `codex`), Chrome and an MCP server are third-party programs: their crash reporters and
+ * The device itself, when the server starts it (src/local-agent.js), gets the same allowlist plus its own settings
+ * (`DEVICE_SETTINGS`) and the CLIs' sign-in names, so the server's `.env` never reaches it. A device started by hand
+ * keeps whatever its own shell gave it, which is why each program it starts is cut down again here. A CLI (`claude`, `codex`), Chrome and an MCP server are third-party programs: their crash reporters and
  * telemetry see everything they inherit, and a variable meant for the server (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`)
  * would re-point them. So each gets this allowlist, plus the few names it needs to find its own sign-in (`extra`).
  */
@@ -24,6 +25,18 @@ const KEEP_PREFIX = ['LC_', 'XDG_'];
  * (`claude setup-token`). A paid API key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) is never on this list: a
  * subscription provider means the plan. */
 export const CLI_SIGN_IN = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CODEX_HOME'];
+
+/** The settings the device process reads (every `AGENT_*` and `BROWSER_*` name under `agent/`, and the computer's name
+ * for pairing). `tests/local-agent.test.js` greps `agent/` so a new setting cannot be added without landing here. */
+export const DEVICE_SETTINGS = [
+  'AGENT_ALLOW_PRIVATE', 'AGENT_BROWSER', 'AGENT_BROWSER_ACCOUNTS', 'AGENT_BROWSER_ALLOWLIST', 'AGENT_BROWSER_ARGS', 'AGENT_BROWSER_PATH',
+  'AGENT_BROWSER_PROFILE', 'AGENT_BROWSER_QUIT_IDLE', 'AGENT_CONCURRENCY', 'AGENT_CONFIG', 'AGENT_PARENT_PID', 'AGENT_POLL_MS',
+  'AGENT_TAKEOVER_IDLE_MS', 'BROWSER_NO_SANDBOX', 'HOSTNAME', 'COMPUTERNAME',
+];
+
+/** The environment the server gives the device process it starts: the base allowlist, the device's own settings and the
+ * names the CLIs read for their sign-in. */
+export const deviceEnv = (base = process.env) => childEnv(base, [...DEVICE_SETTINGS, ...CLI_SIGN_IN]);
 
 /** `base` cut down to the allowlist, plus the exact names in `extra`. Only string values are kept. */
 export function childEnv(base = process.env, extra = []) {

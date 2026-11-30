@@ -175,3 +175,32 @@ test('with no agent on this computer there is nothing to add a server to', async
   const {dataFile} = await harness();
   assert.throws(() => addLocalMcpServer({dataFile, name: 'notes', command: 'ls'}), /not running on this computer/);
 });
+
+test('the device process gets an allowlisted environment: its own settings and sign-ins, never the server\'s keys', async () => {
+  const {store, dataFile} = await harness();
+  const spawned = [];
+  const spawn = (cmd, args, opts) => { spawned.push(opts.env); return new FakeChild(); };
+  const planted = {
+    PATH: '/bin', HOME: '/home/me', AGENT_CONCURRENCY: '4', AGENT_BROWSER_PATH: '/opt/chrome', BROWSER_NO_SANDBOX: '1', CLAUDE_CODE_OAUTH_TOKEN: 'plan-token',
+    OPENAI_API_KEY: 'sk-planted', ANTHROPIC_API_KEY: 'sk-ant-planted', AI_API_KEY: 'planted', GOOGLE_CLIENT_SECRET: 'planted', SLACK_CLIENT_SECRET: 'planted',
+    SMTP_PASS: 'planted', SMTP_HOST: 'mail.example', DASHBOARD_PASSWORD: 'planted', VAULT_KEY: 'planted', AGENT_SKIP_DOTENV: '1',
+  };
+  const handle = startLocalAgent(store, {dataFile, server: 'http://127.0.0.1:4173', env: planted, spawn, log: () => {}});
+  const env = spawned[0];
+  for (const kept of ['PATH', 'HOME', 'AGENT_CONCURRENCY', 'AGENT_BROWSER_PATH', 'BROWSER_NO_SANDBOX', 'CLAUDE_CODE_OAUTH_TOKEN']) assert.equal(env[kept], planted[kept], kept);
+  for (const name of Object.keys(env)) assert.ok(!Object.values(env).includes('planted') && !/sk-/.test(env[name]), `${name} leaked`);
+  for (const secret of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AI_API_KEY', 'GOOGLE_CLIENT_SECRET', 'SLACK_CLIENT_SECRET', 'SMTP_PASS', 'SMTP_HOST', 'DASHBOARD_PASSWORD', 'VAULT_KEY']) assert.equal(env[secret], undefined, secret);
+  await handle.stop();
+});
+
+test('every AGENT_ and BROWSER_ setting the device reads is on its allowlist', async () => {
+  const {DEVICE_SETTINGS} = await import('../agent/child-env.mjs');
+  const dir = path.join(path.dirname(path.dirname(new URL(import.meta.url).pathname)), 'agent');
+  const read = new Set();
+  for (const file of (await fs.readdir(dir)).filter(f => f.endsWith('.mjs'))) {
+    const text = await fs.readFile(path.join(dir, file), 'utf8');
+    for (const m of text.matchAll(/env(?:\?)?\.((?:AGENT|BROWSER)_[A-Z0-9_]+)/g)) read.add(m[1]);
+  }
+  assert.ok(read.size >= 10, `found ${[...read]}`);
+  for (const name of read) assert.ok(DEVICE_SETTINGS.includes(name), `${name} is read by the device but not passed to it`);
+});
