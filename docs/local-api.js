@@ -4,35 +4,36 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=7e46eb4ef0';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=7e46eb4ef0';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=7e46eb4ef0';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=7e46eb4ef0';
-import {intake} from './intake.js?v=7e46eb4ef0';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=7e46eb4ef0';
-import {publicProfile, cleanSkill} from './services.js?v=7e46eb4ef0';
-import {addTemplate, removeTemplate} from './templates.js?v=7e46eb4ef0';
-import {initialState, cleanText} from './core.js?v=7e46eb4ef0';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=7e46eb4ef0';
-import {RETENTION_DEFAULTS} from './retention.js?v=7e46eb4ef0';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=7e46eb4ef0';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=7e46eb4ef0';
-import {searchMessages, MAX_SEARCH_QUERY, SEARCH_RESULTS} from './message-search.js?v=7e46eb4ef0';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=7e46eb4ef0';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=7e46eb4ef0';
-import {createThread, titleFrom} from './threads.js?v=7e46eb4ef0';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=7e46eb4ef0';
-import {simulateGroup} from './group-simulator.js?v=7e46eb4ef0';
-import {BUSY_STATUSES} from './run-state.js?v=7e46eb4ef0';
-import {botSettings} from './bot-settings.js?v=7e46eb4ef0';
-import {denyBrowserRequest} from './bot-browser.js?v=7e46eb4ef0';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, setHandsOffOutside, restorePermissions} from './asks.js?v=7e46eb4ef0';
-import {applyPreset} from './presets.js?v=7e46eb4ef0';
-import {setLimits} from './limits.js?v=7e46eb4ef0';
-import {activityPage} from './activity-log.js?v=7e46eb4ef0';
-import {withLocalLock} from './locks.js?v=7e46eb4ef0';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=7e46eb4ef0';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=7e46eb4ef0';
+import {briefingMessage} from './briefing.js?v=bbe810f3a5';
+import {laneSettings, batchCard, answerItem, editItem} from './outbox.js?v=bbe810f3a5';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=bbe810f3a5';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove, goalFull} from './goals.js?v=bbe810f3a5';
+import {intake} from './intake.js?v=bbe810f3a5';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=bbe810f3a5';
+import {publicProfile, cleanSkill} from './services.js?v=bbe810f3a5';
+import {addTemplate, removeTemplate} from './templates.js?v=bbe810f3a5';
+import {initialState, cleanText} from './core.js?v=bbe810f3a5';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=bbe810f3a5';
+import {RETENTION_DEFAULTS} from './retention.js?v=bbe810f3a5';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=bbe810f3a5';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=bbe810f3a5';
+import {searchMessages, MAX_SEARCH_QUERY, SEARCH_RESULTS} from './message-search.js?v=bbe810f3a5';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=bbe810f3a5';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=bbe810f3a5';
+import {createThread, titleFrom} from './threads.js?v=bbe810f3a5';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=bbe810f3a5';
+import {simulateGroup} from './group-simulator.js?v=bbe810f3a5';
+import {BUSY_STATUSES} from './run-state.js?v=bbe810f3a5';
+import {botSettings} from './bot-settings.js?v=bbe810f3a5';
+import {denyBrowserRequest} from './bot-browser.js?v=bbe810f3a5';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, setHandsOffOutside, restorePermissions} from './asks.js?v=bbe810f3a5';
+import {applyPreset} from './presets.js?v=bbe810f3a5';
+import {setLimits} from './limits.js?v=bbe810f3a5';
+import {activityPage} from './activity-log.js?v=bbe810f3a5';
+import {withLocalLock} from './locks.js?v=bbe810f3a5';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=bbe810f3a5';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=bbe810f3a5';
+import {undoFreeChange, FREE_REFUSALS} from './free-changes.js?v=bbe810f3a5';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -340,7 +341,7 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state); return {guard: state.guard, resumed: body.stop === true ? 0 : parked.length, cancelled: body.stop === true ? parked.length : 0};
   }
   if (path === '/api/groups' && method === 'POST') { const g = addGroup(state, body); save(state); return g; }
-  if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots$/)) && method === 'POST') { const b = addBot(state, m[1], body); save(state); return b; }
+  if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots$/)) && method === 'POST') { const full = goalFull(state, m[1]); if (full) throw Object.assign(new Error(full), {status: 409}); const b = addBot(state, m[1], body); save(state); return b; }
   // Keep lasting bot profile edits in the store so they survive a reload, exactly
   // like the Node backend, instead of living only in browser-local UI state.
   if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots\/([a-z0-9-]+)$/)) && method === 'PATCH') { const b = updateBot(state, m[1], m[2], body); save(state); return b; }
@@ -538,7 +539,10 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     if (!item) throw Object.assign(new Error('That draft was not found.'), {status: 404});
     const out = answerItem(item, String(body.answer || ''));
     if (out.refusal) throw Object.assign(new Error(out.refusal), {status: 409});
-    Object.assign(item, out, {updatedAt: new Date().toISOString()});
+    // An edit with changes saves the item's own fields back, by the server's rule (shared/outbox.js `editItem`).
+    const edited = body.answer === 'edit' && body.changes && typeof body.changes === 'object' ? editItem(item, body.changes) : null;
+    if (edited?.refusal) throw Object.assign(new Error(edited.refusal), {status: 400});
+    Object.assign(item, edited || {}, out, {updatedAt: new Date().toISOString()}, body.answer === 'edit' ? {approval: null, fireAt: null, scheduledAt: null} : {});
     save(state);
     return {item, card: goal ? batchCard(goal, (state.outboxItems || []).filter(i => i.goalId === goal.id)) : null};
   }
@@ -671,12 +675,16 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/free-changes\/([A-Za-z0-9_-]+)\/undo$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
     if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
-    const change = Object.values(goal.freeChanges || {}).find(c => c.id === m[2]);
-    if (!change) throw Object.assign(new Error('That free change is no longer kept.'), {status: 404});
-    if (change.undoneAt) throw Object.assign(new Error('That change has already been put back.'), {status: 409});
-    change.undoneAt = new Date().toISOString();
+    // The same rule the server reads: the part must still be what the free change left, and it goes back once.
+    const out = undoFreeChange(goal, m[2]);
+    if (!out.ok) throw Object.assign(new Error(out.reason === 'applied' ? 'That change has already been put back.' : FREE_REFUSALS[out.reason] || 'That free change is no longer kept.'), {status: out.reason === 'gone' ? 404 : 409});
+    if (out.blueprint) {
+      goal.versions = [...(goal.versions || []), {version: (goal.blueprintVersion || 0) + 1, at: new Date().toISOString(), blueprint: goal.blueprint || emptyBlueprint()}].slice(-50);
+      goal.blueprint = out.blueprint;
+      goal.blueprintVersion = (goal.blueprintVersion || 0) + 1;
+    }
     save(state);
-    return {ok: true, change};
+    return {ok: true, change: out.change};
   }
   // A service's acting paths: a navigation to one of them always asks, whatever the profile's `update` says.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/action-paths$/)) && method === 'POST') {

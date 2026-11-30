@@ -6,8 +6,8 @@
  * These transitions are pure and mirror `workflow.js`: the Node worker and the
  * browser-local demo both run them, so the two backends cannot drift.
  */
-import {activity, cleanText} from './core.js?v=7e46eb4ef0';
-import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=7e46eb4ef0';
+import {activity, cleanText} from './core.js?v=bbe810f3a5';
+import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=bbe810f3a5';
 
 export const MAX_ATTEMPTS_DEFAULT = 5;
 
@@ -83,7 +83,11 @@ const PAYLOAD_KINDS = {
     const at = Number.isFinite(Number(timer.at)) ? Number(timer.at) : null;
     if (!at) fail('A timer needs the moment it fires.');
     const then = timer.then && typeof timer.then === 'object' ? timer.then : {};
-    const shape = ['outbox', 'playbook', 'wake', 'device'].filter(k => typeof then[k] === 'string');
+    // Waking a role and running a device task (spec §8.1) are not built: a timer naming one is refused here, so it never
+    // fires and silently does nothing.
+    const unbuilt = TIMER_UNBUILT.filter(k => then[k] !== undefined);
+    if (unbuilt.length) fail(`A timer can release an outbox item or start a playbook; "${unbuilt[0]}" is not something a timer can do yet.`);
+    const shape = TIMER_RELEASES.filter(k => typeof then[k] === 'string');
     if (!shape.length) fail('A timer needs something to release.');
     // `nextAt` is what `enqueueTask` stamps as the row's `runAt`, so the queue looks at this task only when its
     // slot has come. Without it every scheduled item would run the moment it was scheduled — a batch of five
@@ -114,6 +118,10 @@ const PAYLOAD_KINDS = {
     urgent: body.urgent === true,
   }),
 };
+
+/** What a timer may release (spec §8.1), and the two the spec names that are not built yet. */
+export const TIMER_RELEASES = ['outbox', 'playbook'];
+export const TIMER_UNBUILT = ['wake', 'device'];
 
 /** The task kinds that act on their own, with no owner tap and no model turn in front of them. The kill switch holds
  * every one of them, in all five places it is read (`enqueueTask`, `claimTasks`, `requeue`, `pauseAllSchedules`,

@@ -8,7 +8,7 @@
  * - **The stand-up is handed only inside data**: code-computed numbers, declared `enum` labels, counts, and notes
  *   with no outside mark. A marked note is only counted, never quoted (spec §9.2).
  */
-import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=7e46eb4ef0';
+import {MAX_RECORDS_PER_GOAL, NOTES, isMarked, insideValue, collectionShape, stats} from './records-rules.js?v=bbe810f3a5';
 
 /** The most bots a goal may name. The app's own per-group cap, kept here so a ceiling can never pass it. */
 export const MAX_GOAL_BOTS = 12;
@@ -159,13 +159,24 @@ export const MOVE_REFUSALS = {
   full: `A goal may have at most ${MAX_GOAL_BOTS} bots.`,
   gone: 'That bot is no longer in its group.',
 };
+/** Is this group a goal's, with no room for one more bot? The goal's own "Bots" ceiling, which only the owner raises,
+ * and never past `MAX_GOAL_BOTS`. Returns the refusal, or null when there is room (or the group is a plain team). */
+export function goalFull(state, groupId) {
+  const group = (state.groups || []).find(g => g.id === groupId);
+  const goal = (state.goals || []).find(g => g.groupId === groupId) || null;
+  const count = (group?.bots || []).length;
+  if (goal && count >= MAX_GOAL_BOTS) return MOVE_REFUSALS.full;
+  const cap = goal ? ceilingsOf(goal).bots : null;
+  if (Number.isFinite(cap) && count >= cap) return `This goal's ceilings allow ${cap} bot${cap === 1 ? '' : 's'}. Raise "Bots" on the goal's page first.`;
+  return null;
+}
 export function refuseMove(state, botId, toGroupId) {
   const group = (state.groups || []).find(g => g.id === toGroupId);
   if (!group) return MOVE_REFUSALS.gone;
   // The bot must exist somewhere: it is being moved into this goal's group, so it need not be there yet.
   const exists = (state.groups || []).some(g => (g.bots || []).some(b => b.id === botId));
   if (!exists) return MOVE_REFUSALS.gone;
-  if ((group.bots || []).length >= MAX_GOAL_BOTS && !(group.bots || []).some(b => b.id === botId)) return MOVE_REFUSALS.full;
+  if (!(group.bots || []).some(b => b.id === botId)) { const full = goalFull(state, toGroupId); if (full) return full; }
   // A bot that already works in another goal's group stays there until the owner moves it out: one goal at a time, and the
   // move is that owner's tap. A bot already in this goal's group is no move at all.
   const current = goalOfBot(state, botId);

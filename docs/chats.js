@@ -7,15 +7,17 @@
  *
  * Messages are display records only. Nothing here runs a bot or publishes.
  */
-import {cleanText} from './core.js?v=7e46eb4ef0';
-import {fail} from './errors.js?v=7e46eb4ef0';
-import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=7e46eb4ef0';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=7e46eb4ef0';
-import {orphanAsks} from './asks.js?v=7e46eb4ef0';
-import {attachmentRefs} from './attachments.js?v=7e46eb4ef0';
+import {cleanText} from './core.js?v=bbe810f3a5';
+import {fail} from './errors.js?v=bbe810f3a5';
+import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=bbe810f3a5';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=bbe810f3a5';
+import {orphanAsks} from './asks.js?v=bbe810f3a5';
+import {attachmentRefs} from './attachments.js?v=bbe810f3a5';
 
 export const MAX_CHAT_MESSAGES = 300;
 const MAX_TEXT = 8000;
+/** The largest change card a chat line keeps: the card carries the document its Apply sends. */
+const MAX_CARD_CHARS = 200000;
 const ROLES = ['user', 'bot', 'system'];
 /** Optional short fields a message may carry; anything else is dropped. */
 const LABELS = ['senderId', 'senderName', 'toBotId', 'runId', 'mode', 'kind', 'botId', 'askId', 'switchTo', 'connectorId', 'activityId', 'undoUntil', 'ruleId'];
@@ -128,7 +130,13 @@ export function addChatMessages(state, key, messages, {makeId = () => crypto.ran
   if (!Array.isArray(messages) || !messages.length) fail('Send at least one message.');
   if (messages.length > MAX_CHAT_MESSAGES) fail(`Send at most ${MAX_CHAT_MESSAGES} messages at once.`);
   const clean = messages.map(m => {
-    if (trusted) return entry(m, makeId, now);
+    if (trusted) {
+      const e = entry(m, makeId, now);
+      // A lead's change card (shared/blueprints.js `blueprintLine`): only the server writes one, so only a trusted line
+      // keeps it. Without it the feed has nothing to render and the Apply never reaches the owner.
+      if (e.kind === 'blueprint' && e.role === 'system' && m.card && typeof m.card === 'object' && JSON.stringify(m.card).length <= MAX_CARD_CHARS) e.card = m.card;
+      return e;
+    }
     const e = claimedSender(state, key, m, untrusted(state, key, entry(m, makeId, now)));
     // Only a resolved bot may speak as a bot: a nameless `bot` line would
     // otherwise plant text that reads as a teammate's, and the reader has no way

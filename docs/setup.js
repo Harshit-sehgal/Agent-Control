@@ -26,22 +26,22 @@
  *   make itself the primary bot, save a rule without the owner's tap, or reach a route the owner could not.
  *
  * Pure and browser-safe: the server reads replies with it and the UI paints the card from it. */
-import {cleanText, validHttpUrl} from './core.js?v=7e46eb4ef0';
-import {cleanEffort, CLI_MODELS, fallbackPicks} from './ai-presets.js?v=7e46eb4ef0';
-import {everyMinutes, cleanAt, cleanDay, whenWords, scheduleRows, MIN_EVERY, MAX_EVERY} from './schedules.js?v=7e46eb4ef0';
-import {controlFence} from './reply-blocks.js?v=7e46eb4ef0';
-import {companyBots, primaryOf} from './company.js?v=7e46eb4ef0';
-import {GRANT_LABELS, GRANT_CHOICES,  askText, pendingAsks, scopeOf,  isAskAction} from './asks.js?v=7e46eb4ef0';
-import {botSettings, validateBotSettings, groupSettings, validateGroupSettings, BOT_DEFAULTS, GROUP_DEFAULTS} from './bot-settings.js?v=7e46eb4ef0';
-import {grantWhat, payAlwaysText} from './ui-asks.js?v=7e46eb4ef0';
-import {COLOR_NAMES} from './ui-kit.js?v=7e46eb4ef0';
-import {SHAPES} from './company.js?v=7e46eb4ef0';
-import {limitsOf, BACKSTOP} from './limits.js?v=7e46eb4ef0';
-import {APPS, appById} from './app-catalog.js?v=7e46eb4ef0';
-import {PRESETS, presetOf} from './presets.js?v=7e46eb4ef0';
-import {titleOf as templateTitle} from './templates.js?v=7e46eb4ef0';
-import {briefingSchedule} from './briefing.js?v=7e46eb4ef0';
-import {monthByBot, tokensOf, short as shortCount} from './usage.js?v=7e46eb4ef0';
+import {cleanText, validHttpUrl} from './core.js?v=bbe810f3a5';
+import {cleanEffort, CLI_MODELS, fallbackPicks} from './ai-presets.js?v=bbe810f3a5';
+import {everyMinutes, cleanAt, cleanDay, whenWords, scheduleRows, MIN_EVERY, MAX_EVERY} from './schedules.js?v=bbe810f3a5';
+import {controlFence} from './reply-blocks.js?v=bbe810f3a5';
+import {companyBots, primaryOf} from './company.js?v=bbe810f3a5';
+import {GRANT_LABELS, GRANT_CHOICES,  askText, pendingAsks, scopeOf,  isAskAction} from './asks.js?v=bbe810f3a5';
+import {botSettings, validateBotSettings, groupSettings, validateGroupSettings, BOT_DEFAULTS, GROUP_DEFAULTS} from './bot-settings.js?v=bbe810f3a5';
+import {grantWhat, payAlwaysText} from './ui-asks.js?v=bbe810f3a5';
+import {COLOR_NAMES} from './ui-kit.js?v=bbe810f3a5';
+import {SHAPES} from './company.js?v=bbe810f3a5';
+import {limitsOf, BACKSTOP} from './limits.js?v=bbe810f3a5';
+import {APPS, appById} from './app-catalog.js?v=bbe810f3a5';
+import {PRESETS, presetOf} from './presets.js?v=bbe810f3a5';
+import {titleOf as templateTitle} from './templates.js?v=bbe810f3a5';
+import {briefingSchedule} from './briefing.js?v=bbe810f3a5';
+import {monthByBot, tokensOf, short as shortCount} from './usage.js?v=bbe810f3a5';
 
 export const SETUP_ACTIONS = ['model', 'job', 'rename', 'settings', 'team', 'rule', 'schedule', 'remove', 'open', 'signin', 'pause', 'limits', 'basics', 'forget', 'disconnect', 'thread', 'reconnect', 'connect', 'memory', 'template', 'preset', 'briefing'];
 /** The bot settings a bot may propose. Not the primary role, the browser approval mode, or layout (pins, order). */
@@ -661,7 +661,7 @@ export function workspaceBrief(state, {agents = [], connectors = [], speaker = n
     ...(state?.guard?.paused ? {paused: true} : {}),
     running: state?.guard?.paused ? 'every bot is paused; the owner resumes them with Resume on the banner' : 'every bot is running; nothing is paused',
     limits: (() => { const l = limitsOf(state); return LIMIT_KEYS.map(k => `${l[k] ?? `no limit (at most ${BACKSTOP[k]})`}${k === 'pages' ? ' pages per reply' : k === 'rounds' ? ' rounds of pages' : ' team steps'}`).join(', '); })(),
-    basicAccess: (state?.askBasics ? 'every bot asks the owner before opening a web page or reading a connected app' : 'every bot opens web pages and reads connected apps without asking; sending, posting, deleting and paying ask') + (state?.handsOff === true ? '. Hands-off is on: a send, a post or a connected-app change with no rule goes without asking; payments and deletes still ask' : ''),
+    basicAccess: (state?.askBasics ? 'every bot asks the owner before opening a web page or reading a connected app' : 'every bot opens web pages and reads connected apps without asking; sending, posting, deleting and paying ask') + (state?.handsOff === true ? `. Hands-off is on: a send, a post or a connected-app change with no rule goes without asking${state?.handsOffOutside === true ? ', even after a bot has read outside content (the owner switched that on)' : '; once a run has read a page, a connected app or an outside message, its sends still ask (the owner can switch that on in Settings → Permissions)'}; payments and deletes still ask` : ''),
     rules: rules.length ? rules : 'none',
     waitingOnOwner: waiting.length ? waiting : 'nothing',
     threads: threads.length ? threads : 'none',

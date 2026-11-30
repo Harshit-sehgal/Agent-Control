@@ -8,9 +8,9 @@
  *   applies through the card; a model's block cannot widen what a bot may do.
  * - **Only the owner's Apply changes the team.** In Phase 7 every change is a card; the sorting below only classifies.
  */
-import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=7e46eb4ef0';
-import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=7e46eb4ef0';
-import {itemActionProblem, parseDuration, laneGap, quietWindow} from './outbox.js?v=7e46eb4ef0';
+import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=bbe810f3a5';
+import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=bbe810f3a5';
+import {itemActionProblem, parseDuration, laneGap, quietWindow} from './outbox.js?v=bbe810f3a5';
 
 /** The newest versions kept per goal, oldest dropped first (spec §9.4). */
 export const MAX_VERSIONS = 50;
@@ -114,6 +114,12 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
       if (!step?.role && !step?.record && !step?.read && !step?.call && !step?.outbox && !step?.timer && !step?.notify && !step?.think) {
         add(`The playbook \`${book.key}\` has a step that does nothing: name a role, record, read, call, outbox, timer, notify or think.`);
       }
+      // A timer step releases an outbox item or starts a playbook; waking a role or a device task is not built, so it is
+      // refused here rather than applied to fire and do nothing.
+      if (isObject(step?.timer) && isObject(step.timer.then)) {
+        const other = Object.keys(step.timer.then).filter(k => !['outbox', 'playbook'].includes(k));
+        if (other.length) add(`The playbook \`${book.key}\` has a timer that would ${other[0] === 'wake' ? 'wake a role' : other[0] === 'device' ? 'run a device task' : `do \`${other[0]}\``}: a timer can release an outbox item or start a playbook ("${other[0]}" is not built yet).`);
+      }
       // An outbox step drafts an item the owner will approve; an action that could never send must not apply.
       if (step?.outbox) {
         const problem = itemActionProblem(step.outbox.action);
@@ -184,6 +190,8 @@ export function sortChange(change) {
   if (/^(grants|permissions|guards|secrets|contract)/.test(path) || /\.permissions$/.test(path)) return 'never';
   // Free: a role's job text, a new collection or field, a wider lane gap, a retiring role.
   if (/^roles\.[^.]+\.job$/.test(path)) return 'free';
+  // The diff names a changed role as one change listing its fields: a job edit is free only when the job is all it moved.
+  if (/^roles\.[^.]+$/.test(path) && change.kind === 'changed' && (change.fields || []).length === 1 && change.fields[0] === `${path}.job`) return 'free';
   if (/^collections\.[^.]+$/.test(path) && (change.kind === 'added' || change.added === true)) return 'free';
   if (/^roles\.[^.]+$/.test(path) && (change.kind === 'removed' || change.removed === true)) return 'free';
   // A lane's gap, whether the change names the gap itself or the whole lane. Only a change that moves the gap and

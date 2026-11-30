@@ -7,36 +7,37 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=7e46eb4ef0';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=7e46eb4ef0';
-import {requestOfMessage} from './bot-browser.js?v=7e46eb4ef0';
-import {validHttpUrl} from './core.js?v=7e46eb4ef0';
-import {MAX_CHAT_MESSAGES} from './chats.js?v=7e46eb4ef0';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=7e46eb4ef0';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=7e46eb4ef0';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=7e46eb4ef0';
-import {isPrimary} from './company.js?v=7e46eb4ef0';
-import {hasJob, modelChip} from './ui-profile-model.js?v=7e46eb4ef0';
-import {scheduleTaskBody} from './schedules.js?v=7e46eb4ef0';
-import {briefingTaskBody} from './briefing.js?v=7e46eb4ef0';
-import {feed, fileStrip} from './ui-feed.js?v=7e46eb4ef0';
-import {standupWords} from './ui-goal.js?v=7e46eb4ef0';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=7e46eb4ef0';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=7e46eb4ef0';
-import {askCard} from './ui-asks.js?v=7e46eb4ef0';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=7e46eb4ef0';
-import {undoToast} from './ui-settings.js?v=7e46eb4ef0';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=7e46eb4ef0';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=7e46eb4ef0';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=7e46eb4ef0';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=7e46eb4ef0';
-import {toast, confirmSheet, askSheet} from './ui-dialogs.js?v=7e46eb4ef0';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=7e46eb4ef0';
-import {cliChoice} from './ui-connect-model.js?v=7e46eb4ef0';
-import {connectAppNow} from './ui-connect.js?v=7e46eb4ef0';
-import {appById} from './app-catalog.js?v=7e46eb4ef0';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=7e46eb4ef0';
-import {usageWords} from './usage.js?v=7e46eb4ef0';
+import {OFFJOB_CHOICES} from './off-job.js?v=bbe810f3a5';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=bbe810f3a5';
+import {requestOfMessage} from './bot-browser.js?v=bbe810f3a5';
+import {validHttpUrl} from './core.js?v=bbe810f3a5';
+import {MAX_CHAT_MESSAGES} from './chats.js?v=bbe810f3a5';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=bbe810f3a5';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=bbe810f3a5';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=bbe810f3a5';
+import {isPrimary} from './company.js?v=bbe810f3a5';
+import {hasJob, modelChip} from './ui-profile-model.js?v=bbe810f3a5';
+import {scheduleTaskBody} from './schedules.js?v=bbe810f3a5';
+import {briefingTaskBody} from './briefing.js?v=bbe810f3a5';
+import {feed, fileStrip} from './ui-feed.js?v=bbe810f3a5';
+import {standupWords} from './ui-goal.js?v=bbe810f3a5';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=bbe810f3a5';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=bbe810f3a5';
+import {askCard} from './ui-asks.js?v=bbe810f3a5';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=bbe810f3a5';
+import {undoToast} from './ui-settings.js?v=bbe810f3a5';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=bbe810f3a5';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=bbe810f3a5';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=bbe810f3a5';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=bbe810f3a5';
+import {toast, confirmSheet, askSheet, openSheet, closeSheet} from './ui-dialogs.js?v=bbe810f3a5';
+import {editFields, editChanges} from './outbox.js?v=bbe810f3a5';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=bbe810f3a5';
+import {cliChoice} from './ui-connect-model.js?v=bbe810f3a5';
+import {connectAppNow} from './ui-connect.js?v=bbe810f3a5';
+import {appById} from './app-catalog.js?v=bbe810f3a5';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=bbe810f3a5';
+import {usageWords} from './usage.js?v=bbe810f3a5';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -640,8 +641,28 @@ async function answerOutbox(id, answer) {
   // it waits, approved, and the toast says so rather than promising a slot.
   const now = (store.state?.outboxItems || []).find(i => i.id === id);
   if (answer === 'approve' && now?.status === 'approved') { toast('Approved. It waits until its goal and lane can schedule it.'); return; }
-  const words = {approve: 'Approved. It goes out in its lane\'s own slot.', edit: 'Sent back to the team as a draft to change. Nothing goes out until it comes back for approval.', drop: 'Dropped. It will not go out.'};
+  const words = {approve: 'Approved. It goes out in its lane\'s own slot.', drop: 'Dropped. It will not go out.'};
   if (words[answer]) toast(words[answer]);
+}
+
+/** The item an open Edit sheet is changing: its fields were read from the goal's outbox, so the form is read back in
+ * their own types. */
+let editing = null;
+
+/** Edit opens the item's own fields (spec §8.2): its title, its preview and its call's arguments. Saving sends it back as
+ * a draft, and the approval covers the new payload. */
+async function editOutbox(id) {
+  const mirror = (store.state?.outboxItems || []).find(i => i.id === id);
+  if (!mirror) throw new Error('That draft is no longer waiting.');
+  const out = await api(`/api/goals/${encodeURIComponent(mirror.goalId)}/outbox`);
+  const item = (out?.items || []).find(i => i.id === id);
+  if (!item) throw new Error('That draft is no longer waiting.');
+  editing = item;
+  const long = f => f.type === 'string' && (f.name === 'preview' || f.value.length > 60 || f.value.includes('\n'));
+  const field = f => `<label class="fld"><span class="fld-l">${esc(f.label)}</span>${long(f)
+    ? `<textarea class="input" name="${esc(f.name)}" rows="3">${esc(f.value)}</textarea>`
+    : `<input class="input" name="${esc(f.name)}" value="${esc(f.value)}"${f.type === 'number' ? ' inputmode="decimal"' : ''}>`}</label>`;
+  openSheet(`<form id="outbox-edit-form">${editFields(item).map(field).join('')}<p class="fld-hint">Saving keeps it as a draft: nothing goes out until you approve it again.</p><div class="sheet-actions">${btn('Save as draft', null, {kind: 'primary', type: 'submit', wide: true})}</div></form>`, {title: 'Edit before it goes', sub: item.title || '', label: 'Edit an outbox item'});
 }
 
 export const conversationActions = {
@@ -690,7 +711,7 @@ export const conversationActions = {
     changed();
   },
   'outbox-approve': b => answerOutbox(b.dataset.id, 'approve'),
-  'outbox-edit': b => answerOutbox(b.dataset.id, 'edit'),
+  'outbox-edit': b => editOutbox(b.dataset.id),
   'outbox-drop': b => answerOutbox(b.dataset.id, 'drop'),
   // Approve all is one server call: every draft on the card is approved and each lane is scheduled once, so the
   // pacer spaces the whole batch instead of racing itself, and the owner hears one toast.
@@ -908,4 +929,16 @@ export const conversationActions = {
 };
 export const conversationForms = {
   'new-thread-form': (form, f) => startThread(f.message),
+  'outbox-edit-form': async (form, f) => {
+    const item = editing;
+    if (!item) throw new Error('That draft is no longer waiting.');
+    const changes = editChanges(item, f);
+    if (changes.refusal) throw new Error(changes.refusal);
+    await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(item.id)}`, 'POST', {answer: 'edit', changes});
+    editing = null;
+    closeSheet();
+    await sync();
+    changed();
+    toast('Saved as a draft. Approve it again to send it.');
+  },
 };

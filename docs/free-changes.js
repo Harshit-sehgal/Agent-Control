@@ -11,10 +11,12 @@
  * 4. **At most 5 a day, each with one-tap Undo**, and a change the owner applied is never undone by itself.
  */
 
+import {applyPlan, emptyBlueprint, CHANGE_KINDS} from './blueprints.js?v=bbe810f3a5';
+
 /** The most free changes one goal may make in a day. */
 export const FREE_LIMIT = 5;
 /** The marks that make a run's change a card: any of the existing taint flags. */
-export const MARKS = ['outsideInput', 'tainted', 'outsideRead', 'outsideMemory', 'outsideRecord', 'readOldChat'];
+export const MARKS = ['outsideInput', 'tainted', 'outsideRead', 'outsideMemory', 'readOldChat'];
 
 /** The sentence each refusal uses, so a card and a chat line say the same words. */
 export const FREE_REFUSALS = {
@@ -48,11 +50,12 @@ export function freeCountToday(goal, {now = Date.now()} = {}) {
 
 /** Record one free change: its path, what it was before and after, and why. It is shown in the next stand-up and can be
  * undone once. Returns the entry. */
-export function recordFreeChange(goal, {path, before = null, after = null, reason = ''} = {}, {now = Date.now(), makeId = null} = {}) {
+export function recordFreeChange(goal, {path, kind = null, before = null, after = null, reason = ''} = {}, {now = Date.now(), makeId = null} = {}) {
   goal.freeChanges ??= {};
   const at = new Date(now).toISOString();
   const id = makeId || `${day(now)}-${Object.keys(goal.freeChanges).length + 1}`;
-  const entry = {id, kind: 'free', path, before, after, reason: String(reason || '').slice(0, 300), at, byOwner: false};
+  // `change` is the diff's own kind (added, removed, changed), so Undo knows which way back is.
+  const entry = {id, kind: 'free', ...(CHANGE_KINDS.includes(kind) ? {change: kind} : {}), path, before, after, reason: String(reason || '').slice(0, 300), at, byOwner: false};
   goal.freeChanges[path.startsWith(day(now)) ? id : `${day(now)}:${id}`] = entry;
   // The month is bounded like the rest of a goal's record.
   const keys = Object.keys(goal.freeChanges).sort();
@@ -60,16 +63,33 @@ export function recordFreeChange(goal, {path, before = null, after = null, reaso
   return entry;
 }
 
-/** Undo one free change. It returns the change to apply backwards, or a refusal when the owner has applied something to the
- * same field since, because "a change you applied is never undone by itself" (spec §10.2 step 6). */
-export function undoFreeChange(goal, id) {
+/** The part of a blueprint a change path names (`roles.scout`, `collections.leads`, `goal`), or null when it is not there. */
+function partAt(blueprint, path) {
+  const [part, key] = String(path || '').split('.');
+  if (part === 'goal') return blueprint?.goal ?? null;
+  return (Array.isArray(blueprint?.[part]) ? blueprint[part] : []).find(item => (item?.key ?? item?.name) === key) ?? null;
+}
+
+/** Undo one free change. It returns the change to apply backwards and, for a change recorded with its kind, the blueprint
+ * with it put back (`blueprint`), which the caller applies. It refuses when the owner has applied something over the same
+ * part since, because "a change you applied is never undone by itself" (spec §10.2 step 6): the part must still be what the
+ * free change left. */
+export function undoFreeChange(goal, id, {now = Date.now()} = {}) {
   const entry = Object.values(goal?.freeChanges || {}).find(e => e.id === id) || null;
   if (!entry) return {ok: false, reason: 'gone'};
   if (entry.undoneAt) return {ok: false, reason: 'applied'};
   // A later owner-applied change to the same path wins: reverting it would undo the owner's own decision.
   const later = (goal?.appliedChanges || []).some(c => c.path === entry.path && c.byOwner === true && Date.parse(c.at) > Date.parse(entry.at));
   if (later) return {ok: false, reason: 'owner-later'};
-  entry.undoneAt = new Date().toISOString();
+  if (CHANGE_KINDS.includes(entry.change)) {
+    const left = entry.change === 'removed' ? null : entry.after;
+    if (JSON.stringify(partAt(goal?.blueprint, entry.path)) !== JSON.stringify(left ?? null)) return {ok: false, reason: 'owner-later'};
+    const back = {added: 'removed', removed: 'added', changed: 'changed'}[entry.change];
+    const change = {path: entry.path, kind: back, before: entry.after, after: entry.before};
+    entry.undoneAt = new Date(now).toISOString();
+    return {ok: true, change, blueprint: applyPlan(goal.blueprint || emptyBlueprint(), [change])};
+  }
+  entry.undoneAt = new Date(now).toISOString();
   return {ok: true, change: {path: entry.path, before: entry.after, after: entry.before}};
 }
 
@@ -81,7 +101,7 @@ export function freeChangeLines(goal) {
     .slice(0, 5)
     .map(e => ({
       id: e.id,
-      text: `${String(e.path).replace(/\.[^.]*$/, '')} changed by the stand-up${e.reason ? `: ${e.reason}` : ''}.`,
+      text: `${e.path} changed by the stand-up${e.reason ? `: ${e.reason}` : ''}.`,
       undo: true,
       at: e.at,
     }));
