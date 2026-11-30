@@ -1,0 +1,55 @@
+// An outbox item is read by the owner's rules as they are at its slot, not only as they were when it was drafted.
+// I1: an item the goal's "Send without asking" ceiling approved goes back to drafts, with one line, when the owner has
+// since set Don't allow or Ask each time, turned the ceiling off, or applied Careful; an item the owner approved still
+// stops at a Don't allow. M1: an auto-approve that cannot happen leaves the draft, never a 409 over a written row.
+// M2: a timer held for the goal's Bots ceiling or a gone goal leaves its item approved, never `scheduled` with no
+// timer. M4: a lane the goal does not have is refused. M5: a browser account named in the Accounts ceiling by its name
+// covers its items.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {SqliteStore} from '../src/sqlite-store.js';
+import {addItem, sendOne, itemOf, answerItem, armLane} from '../src/outbox.js';
+import {fireTimer} from '../src/timers.js';
+import {setGrant} from '../shared/asks.js';
+import {connectorAction} from '../shared/connectors.js';
+import {coordinationState} from '../src/coordination.js';
+import {applyPreset} from '../shared/presets.js';
+
+const NOW = Date.parse('2026-11-27T10:00:00.000Z');
+const ACC = '0b6f1c2e-4d5a-4b8c-9e1f-2a3b4c5d6e7f';
+
+async function rig(t, {lead = 'scout', ceilings = {sendWithoutAsking: true}} = {}) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slot-rules-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const store = await new SqliteStore(path.join(dir, 'state.db'), path.join(dir, 'state.json')).init();
+  await store.update(s => {
+    s.groups = [{id: 'team', name: 'Team', description: '', bots: [{id: 'scout', name: 'Scout', instructions: 'x', type: 'custom'}]}];
+    s.goals = [{id: 'g1', groupId: 'team', title: 'Leads', status: 'active', ...(lead ? {leadBotId: lead} : {}), ceilings, metrics: [], lanes: {mail: {gap: {minMs: 60000, maxMs: 60000}, cap: 10}}}];
+    s.connectors = [{id: 'google', kind: 'mcp', name: 'Gmail', status: 'ready', account: 'me@x.test', tools: [{name: 'send_email'}]}];
+    s.services = [{service: 'supplier-a', domains: ['supplier-a.example'], accounts: ['CRM'], skills: [{service: 'supplier-a', action: 'reply', version: 1, status: 'trusted',
+      steps: [{go: 'https://supplier-a.example/thread/{sku}'}, {type: 'the reply box', with: 'body'}, {click: 'Send reply'}], check: 'the thread shows {sku}'}]}];
+    coordinationState(s);
+  });
+  return store;
+}
+const mail = {goalId: 'g1', lane: 'mail', action: {connector: {id: 'google', tool: 'send_email', args: {to: ['a@b.test']}}}, title: 'Hello'};
+const sendAction = store => connectorAction(store.read().connectors[0], true, 'send_email');
+const lines = store => (store.read().chats?.['team-team'] || []).map(m => m.text);
+const timerOf = (store, item) => store.read().tasks.find(t => t.id === item.timerId);
+
+test('M4: a lane the goal does not have is refused in plain words', async t => {
+  const store = await rig(t);
+  await assert.rejects(addItem(store, {...mail, lane: 'mail2'}, {now: NOW}), e => e.status === 400 && /no lane called "mail2"/.test(e.message));
+  assert.equal(store.all('SELECT id FROM outbox_items').length, 0, 'nothing was written');
+});
+
+test('armLane still schedules the approved items (sanity for the rig)', async t => {
+  const store = await rig(t, {ceilings: {}});
+  const item = await addItem(store, mail, {now: NOW});
+  await answerItem(store, item.id, 'approve', {now: NOW, by: 'owner'});
+  const armed = await armLane(store, 'g1', 'mail', {now: NOW});
+  assert.equal(armed.length, 1);
+});

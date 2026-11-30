@@ -16,7 +16,7 @@ import {addChatMessages} from '../shared/chats.js';
 import * as recordsModuleImport from './records.js';
 import {
   ITEM_STATUSES, OPEN_STATUSES, draftItem, answerItem as answerRules, laneSettings, placeSlot, laneHold, laneLine, inQuietWindow,
-  settleOnStart, settleRestored, ITEM_REFUSALS, failedLine, itemActionProblem, editItem,
+  settleOnStart, settleRestored, ITEM_REFUSALS, failedLine, itemActionProblem, editItem, laneKeys,
 } from '../shared/outbox.js';
 import {isActive, ceilingsOf, MAX_TIMERS_PER_GOAL, MAX_TIMERS_PER_BOT} from '../shared/goals.js';
 import {enqueueTask, cancelTask} from '../shared/tasks.js';
@@ -127,6 +127,9 @@ export async function addItem(store, body, {now: at = NOW(), makeId = () => cryp
   if (action?.skill?.botId && !goalBot(state, goal, action.skill.botId)) fail('The bot that would open this page is not on this goal\'s team.', 400);
   // The bot that drafted it, when one did: its timers count against that bot's "Timers a bot" (`draftingBot`).
   if (body.botId && !goalBot(state, goal, body.botId)) fail('The bot that drafted this is not on this goal\'s team.', 400);
+  // A lane the goal does not have would be paced at default settings, around a lane the owner paused.
+  const lanes = laneKeys(goal);
+  if (lanes.length && body.lane != null && !lanes.includes(String(body.lane))) fail(`This goal has no lane called "${String(body.lane).slice(0, 60)}". Use one of its lanes: ${lanes.join(', ')}.`, 400);
   const item = draftItem({goalId: goal.id, lane: body.lane, account: body.account, action, title: body.title, preview: body.preview, status: body.status, botId: body.botId || null, now: at, makeId});
   item.payloadHash = payloadHash(item);
   write(store, item);
