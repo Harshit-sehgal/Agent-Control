@@ -8,15 +8,18 @@
  * 1. The Node engine validates every model output against the declared output
  *    contract before handing it to the next bot, so a bot cannot smuggle an
  *    unexpected payload through a handoff.
- * 2. Actions are gated by explicit permission. `publish.post` does not exist
- *    in the registry at all: no contract can ever grant automated publishing,
- *    which is the product's hard boundary.
+ * 2. Actions are gated by explicit permission. A contract never grants
+ *    publishing: there is no `publish.post` action here. A send or post goes
+ *    through the ask check (asks.js), and whether it asks is the owner's choice:
+ *    it asks unless the owner's own switch covers it (Hands-off, an Always
+ *    allow for that bot and site, a goal's Send without asking). Payments and
+ *    deletes still ask, and an explicit Deny or Ask each time always wins.
  *
  * Pure functions over bot records, like the other shared modules.
  */
-import {validHttpUrl} from './core.js?v=0dd108ea41';
-import {fail} from './errors.js?v=0dd108ea41';
-import {BASIC_KIT, isBasicKit, isAskAction, verdict} from './asks.js?v=0dd108ea41';
+import {validHttpUrl} from './core.js?v=d88636a17a';
+import {fail} from './errors.js?v=d88636a17a';
+import {BASIC_KIT, isBasicKit, isAskAction, verdict} from './asks.js?v=d88636a17a';
 
 export const CONTRACT_VERSION = 1;
 
@@ -24,8 +27,9 @@ export const INPUTS = ['objective', 'previous_output', 'settings', 'identity'];
 export const OUTPUT_KINDS = ['text', 'structured'];
 export const FIELD_TYPES = ['text', 'number', 'boolean', 'string_list', 'url'];
 
-/** Actions a bot may be granted. Deliberately absent: publish/post anything
- * externally. If it is not in this list, no profile can ever enable it.
+/** Actions a bot contract may be granted. No publish/post action is here, so
+ * no contract grants one: publishing is decided in the ask check by the owner's
+ * switches, never by a contract. If it is not in this list, no profile can ever enable it.
  * `browser.use` asks the user's paired local agent for a page; see
  * bot-browser.js for why a click on Post still asks the owner. `subagent.spawn`
  * lets a bot hand one small job to a helper model; see subagents.js for why

@@ -1014,7 +1014,7 @@ function settingsBody(k){const look=$('app').dataset.look,th=document.documentEl
   if(k==='perm'){const rows=Object.entries(S.grants).filter(([id])=>by(id)).flatMap(([id,g])=>Object.entries(g).map(([sc,v])=>`<div class="srow">${face(by(id),'s','')}<span class="w">${esc(sc)}<small>${by(id).name}</small></span><select class="sel" data-perm="${id}" data-scope="${esc(sc)}" aria-label="${esc(sc)}">${PERM_OPTS(sc).map(([o,l])=>`<option value="${o}" ${v===o?'selected':''}>${l}</option>`).join('')}</select></div>`)).join('');
     return `<p class="sub">Bots ask the first time they need something. What you answered is here. Paying or spending money never gets Always allow.</p>`+card(rows||'<div class="srow"><span class="w sub">Nothing granted yet.</span></div>','Granted')}
   if(k==='usage')return `<div class="scard pad">${usageHTML()}</div>`;
-  if(k==='computer')return card(srow('Server','<span class="ok">This laptop</span>','Bots run while it is awake')+srow('Move to Oracle VM','<span class="sub">Planned</span>','Keeps bots running when the laptop sleeps')+srow('Shared browser','<span class="sub">Asleep</span>','Bots use it with your permission; you can take over'),'Where bots run')}
+  if(k==='computer')return card(srow('Server','<span class="ok">This laptop</span>','Bots run while it is awake')+srow('Move to the Contabo VM','<span class="sub">Planned</span>','Keeps bots running when the laptop sleeps')+srow('Shared browser','<span class="sub">Asleep</span>','Bots use it with your permission; you can take over'),'Where bots run')}
 function phoneSettings(){
   const pr=(set,l,sub,v)=>`<button class="prow" data-set="${set}"><span class="w">${l}${sub?`<small>${sub}</small>`:''}</span>${v?`<span class="pv">${v}</span>`:''}${IC.chev}</button>`;
   const rules=Object.values(S.grants).reduce((n,g)=>n+Object.keys(g).length,0),th=document.documentElement.getAttribute('data-theme')||'';
@@ -1045,7 +1045,7 @@ function drawerHTML(){
       <button class="line" data-panel="company"><span class="w">Company</span><span class="sub">Who reports to whom</span></button></div>
     <div class="group navl"><button class="line setline" data-settings>${SETI.general}<span class="w">Settings</span><span class="sub">Account, models, connectors, looks</span></button></div>
     ${usageHTML()}
-    <p class="foot">Server: this laptop. Moving it to your Oracle VM is on the plan.</p>
+    <p class="foot">Server: this laptop. Moving it to a Contabo VM is on the plan.</p>
   </div>`;
 }
 const shapePick=(cur,tint)=>`<div class="shapes" role="radiogroup" aria-label="Shape">${SHAPES.map(([k,l])=>`<label class="shp" title="${l}"><input type="radio" name="shape" value="${k}"${k===cur?' checked':''} aria-label="${l}"><span>${face({id:'_s',name:'x',tint,shape:k},'','')}</span></label>`).join('')}</div>`;

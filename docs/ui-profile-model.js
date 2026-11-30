@@ -5,15 +5,15 @@
  *
  * A bot's manager is settings.reportsTo (company.js); "manager" is simply a bot
  * with reports, so any bot can become one by receiving a report. */
-import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=0dd108ea41';
-import {firstUnusedTint} from './bot-create.js?v=0dd108ea41';
-import {TINT_COUNT, dayLabel} from './ui-kit.js?v=0dd108ea41';
-import {jobOf} from './ui-company.js?v=0dd108ea41';
-import {ACTIVITY_CHIPS} from './activity-log.js?v=0dd108ea41';
-import {grantRows} from './ui-asks.js?v=0dd108ea41';
-import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=0dd108ea41';
-import {scheduleRows} from './schedules.js?v=0dd108ea41';
-import {WATCH_EVERY} from './watches.js?v=0dd108ea41';
+import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=d88636a17a';
+import {firstUnusedTint} from './bot-create.js?v=d88636a17a';
+import {TINT_COUNT, dayLabel} from './ui-kit.js?v=d88636a17a';
+import {jobOf} from './ui-company.js?v=d88636a17a';
+import {ACTIVITY_CHIPS} from './activity-log.js?v=d88636a17a';
+import {grantRows} from './ui-asks.js?v=d88636a17a';
+import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=d88636a17a';
+import {scheduleRows} from './schedules.js?v=d88636a17a';
+import {WATCH_EVERY} from './watches.js?v=d88636a17a';
 
 /** What a bot made without a job holds until the owner's first chat message
  * replaces it (the profile, the list and the chat all treat it as "no job yet"). */
@@ -400,7 +400,8 @@ export function goalGroupName(title) {
   return (name || 'New goal').slice(0, 80);
 }
 
-const roleName = role => { const name = String(role?.name || role?.key || '').trim(); return name ? name[0].toUpperCase() + name.slice(1) : 'A bot'; };
+// The name a role's bot will have (`roleToBot`): its own name, else its key, so the card names what Apply makes.
+const roleName = role => String(role?.name || role?.key || '').trim().slice(0, 60) || 'A bot';
 
 const STEP_KINDS = ['go', 'find', 'click', 'type', 'read', 'save'];
 

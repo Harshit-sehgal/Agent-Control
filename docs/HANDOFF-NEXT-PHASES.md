@@ -63,8 +63,9 @@ The server never dials the device. The device signs every request with HMAC (`do
 - A thread (`shared/threads.js`) is a group record with `settings.kind = 'thread'` and no bots of its own. The
   primary bot answers there; other bots join as guests.
 - Chat keys (`shared/chats.js`): a bot's own chat is keyed by its bot id; a group chat is `team-<groupId>`.
-- `POST /api/groups` still exists (`src/routes-groups.js`). The README says "There are no groups to create" in the
-  UI. Phase 4's "one goal is one group" needs a group the UI does not create today.
+- `POST /api/groups` still exists (`src/routes-groups.js`). There is no plain New group in the UI; since 30 Nov 2026
+  Start a goal and a template install create the goal's own group through it (`startGoal` in `shared/ui-actions.js`),
+  so "one goal is one group" never reuses Home.
 
 **Runs.**
 - A run (`state.groupRuns`, made by `createRun` in `shared/coordination.js`) is one piece of work in a chat: the
@@ -634,7 +635,7 @@ applies inside each PR and across them.
 
 | Decision | What it blocks | Default if the owner does not answer |
 |---|---|---|
-| §16.1 The publishing boundary: `shared/contracts.js` says "no contract can ever grant automated publishing", yet a click on Post with an Always allow already goes out. The spec suggests rewording it to "every outward action goes through an ask or the outbox, with an approval or a grant you gave". | Whether a lane may offer Always allow. It does not block §15's Phase 4 scope, which is approve-each and batch only. | Lanes offer no Always allow. Leave `shared/contracts.js` and SECURITY.md wording as they are. |
+| §16.1 The publishing boundary. **Decided (30 Nov 2026):** publishing without asking is the owner's choice, not the app's. Sends and posts go through the ask check; Hands-off, Always allow and a goal's Send without asking are the owner's switches, and a further switch lets Hands-off cover runs that read outside content. Payments and deletes still ask; an explicit Deny or Ask each time always wins. `shared/contracts.js`, SECURITY.md, README.md and AGENTS.md say so. | Nothing now. | Decided. |
 | §16.2 Sending without asking inside a goal | The ceiling default | Off, whatever Hands-off says (§8.2). One ceiling default flips it. |
 | Calls the spec made that the owner can change: a bot belongs to at most one goal; records are capped at 20,000 rows per goal and kept until the goal is deleted; a failing playbook is paused, not reverted | Nothing, unless changed | As the spec says |
 

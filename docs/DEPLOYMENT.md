@@ -287,7 +287,8 @@ others wait their turn in order; a bot never touches another bot's tab.
   Press **Hand back** when you are through.
 - **While you drive:** only that bot waits. A bot already mid-task finishes
   the step it is on, runs no further step, waits for the hand back and then
-  answers with the page as you left it. Other bots keep working, on that
+  answers with the page as you left it (within the server's 10-minute window for
+  that page; a longer takeover means the server has already failed the task). Other bots keep working, on that
   computer and on the server's browser, and a model run no longer waits behind
   a parked browser task (unless `AGENT_CONCURRENCY=1`, which runs one task at a
   time). A takeover has no clock: you hold the browser until

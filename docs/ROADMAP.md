@@ -21,7 +21,7 @@
 - **Transactional store.** `node:sqlite` behind the same `read()`/`update()` interface, with a schema-migration ledger and legacy JSON import (`src/sqlite-store.js`). A database written by a newer build is refused at boot instead of being opened, and the JSON store it replaced was removed rather than kept behind a switch.
 - **Multi-user control plane.** Accounts, revocable server-side sessions, workspaces and `viewer < member < admin < owner` roles; every write is gated by a route matrix and verified by `tests/authz-matrix.test.js` (`src/auth.js`).
 - **Structured tasks + durable queue.** Scheduled work became real tasks with status, attempts, leases and idempotency keys (`shared/tasks.js`, `src/queue.js`).
-- **Bot contracts + tool permissions.** Versioned input/output contracts validated before each handoff; actions are permission-gated, and no publish action exists anywhere (`shared/contracts.js`).
+- **Bot contracts + tool permissions.** Versioned input/output contracts validated before each handoff; actions are permission-gated, and no contract grants a publish action (`shared/contracts.js`): a send or post goes through the owner's ask, grants or Hands-off, and publishing without asking is the owner's choice.
 - **Local agent.** Hashed, single-use pairing codes; HMAC-signed outbound protocol; lease-based tasks; permission-scoped kinds (`agent/agent.mjs`, `src/agent.js`, [`AGENT-PROTOCOL.md`](AGENT-PROTOCOL.md)).
 - **Credentials, retention, backups.** AES-256-GCM vault (`src/vault.js`), configurable retention pruning (`shared/retention.js`), audited export/restore (`src/backup.js`).
 - **Provider-agnostic AI.** Any OpenAI-compatible endpoint via `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` (`src/ai.js`).
@@ -65,7 +65,7 @@
 ## Non-goals
 
 - Bypassing platform automation rules.
-- Posting to X without manual final action.
+- Posting anywhere without the owner's choice: a post asks unless the owner switched that off for it (Hands-off, an Always allow, a goal's Send without asking).
 - Pretending template output or unverified source material is independently verified.
 - Automatically granting tools or permissions based on text from a webpage.
 
@@ -73,7 +73,7 @@
 
 Already in the product: password resets and session revocation; durable job
 state and duplicate-execution prevention; least-privilege on every route
-(`tests/authz-matrix.test.js`); the posting guard for X in `SECURITY.md`.
+(`tests/authz-matrix.test.js`); the publishing rules in `SECURITY.md` (a post asks unless the owner chose otherwise).
 
 Still operator or process work:
 
