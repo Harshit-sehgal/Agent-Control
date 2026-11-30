@@ -11,6 +11,7 @@
 import {startSweep} from './interval.js';
 import * as agent from './agent.js';
 import {browserRuntime} from './browser-runtime.js';
+import {ACTED_NOTE} from '../agent/browser.mjs';
 import {browserLive} from './browser-live.js';
 import {fail} from '../shared/errors.js';
 import {addChatMessages} from '../shared/chats.js';
@@ -250,11 +251,13 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
   if (done?.watchId) return done;
   // The page behind an outbox item: the item settles on the skill's own proof, not on this page's words. `outboxRan`
   // carries a step that landed on an earlier attempt whose result was lost (a sign-in hold that failed on re-send),
-  // so a landed click is `unknown`, never a resendable `failed` (spec §8.2).
+  // and a device failure that names `ACTED_NOTE` (its deadline came after a click or a type ran), so a landed click is
+  // `unknown`, never a resendable `failed` (spec §8.2).
   if (done?.outboxId) {
     try {
       const {settleFromBrowser} = await import('./outbox.js');
-      await settleFromBrowser(store, done, {ok, result, error, ran: done.outboxRan === true});
+      const actedFirst = !ok && String(error || '').includes(ACTED_NOTE);
+      await settleFromBrowser(store, done, {ok, result, error, ran: done.outboxRan === true || actedFirst});
     } catch (error) { console.error('Outbox settle:', error.message); }
     return done;
   }

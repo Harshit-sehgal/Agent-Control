@@ -197,6 +197,10 @@ function actionExpression(step, approved = [], {person = false} = {}) {
   }
 }
 
+/** Said on a task that failed after a click or a type had already run on the page. The server reads it (src/bot-browser.js),
+ * so an outbox item behind such a page settles `unknown` (it may have gone out), never a resendable `failed`. */
+export const ACTED_NOTE = 'A click or a type had already run on the page, so what it did may have gone through.';
+
 // For tests only: the page scripts are strings that run in Chrome, so a test runs them against a fake page.
 export {SNAPSHOT, MAIN_TEXT, actionExpression};
 export const LOOK = pageRead({links: true});
@@ -382,14 +386,22 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
    * did has finished (a click is never cut in half or applied twice), every
    * remaining step is reported as not run instead of being applied to a page
    * someone else changed, and the result says `tookOver`. The gate may wait, so
-   * the load deadline is paused for as long as it does. */
+   * the load deadline is paused for as long as it does.
+   *
+   * When the deadline fails a task during its steps, the steps still queued stop at once: none runs after the
+   * failure. The failure waits for the step in flight to end, so the caller (the shared browser's lane) lets the
+   * tab go only once nothing more is happening on it, and it says `ACTED_NOTE` when a click or a type had run. */
   async function capture(url, {allow, steps = [], approved = [], timeoutMs = 60000, tab = null, onPage = null, settleMs = 600, gate = null, check = null} = {}) {
     if (!hostAllowed(url, allow)) throw new Error(`Refusing to open ${url}: its host is not in AGENT_BROWSER_ALLOWLIST.`);
     const blockedBefore = refused.length, blocked = [];
     let deadlineTimer = null, contextId = null, targetId = tab ? tab.targetId : null, left = timeoutMs, armedAt = 0, fail;
+    // `late` is the deadline's error once it fired: the body stops at its next check. `inFlight` is the step being
+    // applied now, and `acted` whether a click or a type has run (or may have: one still in flight counts).
+    let late = null, inFlight = null, acted = false;
+    const stop = () => { if (late) throw late; };
     const arm = () => { armedAt = Date.now(); deadlineTimer = setTimeout(() => fail(new Error(`The page did not finish loading within ${timeoutMs / 1000}s.`)), Math.max(1, left)); deadlineTimer.unref(); };
     const disarm = () => { clearTimeout(deadlineTimer); left -= Date.now() - armedAt; };
-    const deadline = new Promise((_, reject) => { fail = reject; arm(); });
+    const deadline = new Promise((_, reject) => { fail = error => { late = error; reject(error); }; arm(); });
     // The tab's own guard answers its paused requests; this capture only listens to what it blocks.
     if (tab) tab.sink = blocked;
     try {
@@ -449,15 +461,17 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
           // Optional interaction steps (a `browser.action` task). Each is bounded and
           // still gated by the allowlist + proxy; a `navigate` is checked here too.
           if (!mismatch) for (const step of steps.slice(0, MAX_ACTIONS)) {
+            stop();
             if (gate && !taken) {
               disarm();
-              try { taken = !(await gate()); } finally { arm(); }
+              try { taken = !(await gate()); } finally { if (!late) arm(); }
             }
+            stop();
             if (taken) { actions.push({op: String(step?.op || 'unknown'), ok: false, reason: 'You took over the browser, so this step was not run.'}); continue; }
             if (step?.op === 'navigate') {
               const target = String(step.url || '');
               if (!hostAllowed(target, allow)) { actions.push({op: 'navigate', ok: false, reason: 'host not in AGENT_BROWSER_ALLOWLIST'}); continue; }
-              const nav = await cdp.send('Page.navigate', {url: target}, sessionId);
+              const nav = await (inFlight = cdp.send('Page.navigate', {url: target}, sessionId));
               if (nav.errorText) { actions.push({op: 'navigate', ok: false, reason: nav.errorText}); continue; }
               await new Promise(resolve => setTimeout(resolve, Math.min(500, settleMs)));
               actions.push({op: 'navigate', ok: true, url: target});
@@ -467,7 +481,13 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
             const expression = actionExpression(step || {}, approved);
             if (!expression) { actions.push({op: String(step?.op || 'unknown'), ok: false, reason: 'unsupported action'}); continue; }
             const before = step.op === 'click' ? await currentUrl() : '';
-            const {result} = await cdp.send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true}, sessionId);
+            stop();
+            // A click or a type counts as run from the moment it is sent, until the page says it refused it.
+            const acting = step.op === 'click' || step.op === 'type', actedBefore = acted;
+            if (acting) acted = true;
+            const {result} = await (inFlight = cdp.send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true}, sessionId));
+            if (acting && !result?.value?.ok) acted = actedBefore;
+            stop();
             actions.push({op: step.op, ...(result?.value && typeof result.value === 'object' ? result.value : {ok: false})});
             // A skill's read step keeps its text under the name the skill gave it (spec §11.4).
             if ((step.op === 'find' || step.op === 'save') && step.save && typeof result?.value?.text === 'string') {
@@ -479,9 +499,10 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
               // 3 seconds at most, and a small share of a short deadline.
               const beat = Math.min(200, timeoutMs / 40);
               let moved = false;
-              for (let t = 0; t < 15 && !moved; t++) { await new Promise(resolve => setTimeout(resolve, beat)); moved = (await currentUrl()) !== before; }
+              for (let t = 0; t < 15 && !moved; t++) { await new Promise(resolve => setTimeout(resolve, beat)); stop(); moved = (await currentUrl()) !== before; }
               if (moved) {
                 for (let t = 0; t < 25; t++) {
+                  stop();
                   const {result: ready} = await cdp.send('Runtime.evaluate', {expression: 'document.readyState', returnByValue: true}, sessionId);
                   if (ready?.value === 'complete') break;
                   await new Promise(resolve => setTimeout(resolve, beat));
@@ -506,6 +527,7 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
               actions: [], check: {before: false, after: false}, checkMismatch: true,
             };
           }
+          stop();
           let page = await look();
           // A "checking your browser" wall often clears itself in a few seconds; wait for it rather than hand the bot the wall.
           for (let i = 0; i < 8 && botCheck(page.title, page.text); i++) { await new Promise(resolve => setTimeout(resolve, 1000)); page = await look(); }
@@ -544,6 +566,11 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
           };
         } finally { offPaused(); }
       })()]);
+    } catch (error) {
+      if (!late) throw error;
+      // The step being applied when the deadline came finishes (a click is never cut in half); nothing after it runs.
+      await inFlight?.catch(() => {});
+      throw acted ? new Error(`${late.message} ${ACTED_NOTE}`) : late;
     } finally {
       // The deadline only matters while loading; clear it so a successful capture
       // does not leave a timer holding a closure until it fires.
