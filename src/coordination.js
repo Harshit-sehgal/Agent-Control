@@ -7,7 +7,7 @@
 import {briefingMessage} from '../shared/briefing.js';
 import {scheduleRunEnded} from '../shared/schedules.js';
 import {randomUUID} from 'node:crypto';
-import {blueprintLine,parseBlueprintBlock} from '../shared/blueprints.js';
+import {blueprintLine,parseBlueprintBlock,stripBlueprintBlock} from '../shared/blueprints.js';
 import {applyFreeChanges} from './goal-apply.js';
 import {createRun,createEnvelope,declinedOf,runNote,planHandoffs,handoffTargets,instructLead,wakeBots,assessTask,summonableGuests,mayHandoff,chatKeyFor,chatIsBusy,rosterFor,previousFor,enlist,promisesAction,PROMISE_NOTE,MAX_HANDOFFS,INTERRUPT_STATUSES as INTERRUPT} from '../shared/coordination.js';
 import {isThread,noteMember} from '../shared/threads.js';
@@ -444,7 +444,7 @@ async function runGroupInner(store,id,executor){
       // neither keeps the fences the model happened to wrap around them.
       const gated=typeof validated==='string'?validated:JSON.stringify(validated);
       previous={botId:bot.id,output:gated.slice(0,3600)};
-      let toBotId=null,auto=[],holdBrowser=false,newAsks=[],stuckStop=null,signins=[];const notebook=[];
+      let carded=false,toBotId=null,auto=[],holdBrowser=false,newAsks=[],stuckStop=null,signins=[];const notebook=[];
       await store.update(s=>{coordinationState(s);const live=s.groupRuns.find(x=>x.id===id);if(!live||live.status!=='running')throw new Error('Run no longer active');
         const host=s.groups.find(x=>x.id===live.groupId);
         // A bot on a fallback model searched this chat's older lines and a hit came from outside text: the run counts as
@@ -473,7 +473,7 @@ async function runGroupInner(store,id,executor){
           if(goalOfStandup(live.chatKey)===goalHere.id){const marked=outsideRead(s,{runId:id,chatKey:live.chatKey,botId:bot.id,outsideInput:live.outsideInput===true})||browsed.records.length>0||conn.calls.length>0||live.outsideMemory===true||live.readOldChat===true||live.tainted===true;
             try{applyFreeChanges(s,store,goalHere.id,parseBlueprintBlock(reply),{marked,by:bot.name});}catch(error){console.error('Free change:',error.message);}}
           // The card goes to the group chat when the run was the stand-up's: that chat is the goal's home, and the owner reads it.
-          const line=blueprintLine(reply,goalHere,{botName:bot.name,makeId:randomUUID,now:stamp()});if(line){addChatMessages(s,goalOfStandup(live.chatKey)?`team-${live.groupId}`:live.chatKey||`team-${live.groupId}`,[line],{trusted:true});}}
+          const line=blueprintLine(reply,goalHere,{botName:bot.name,makeId:randomUUID,now:stamp()});if(line){carded=true;addChatMessages(s,goalOfStandup(live.chatKey)?`team-${live.groupId}`:live.chatKey||`team-${live.groupId}`,[line],{trusted:true});}}
         // A schedule runs with nobody watching: a site that signed it out is said to the owner now, once per site
         // per run, instead of waiting in a chat nobody opens (src/health-watch.js).
         // An account bot whose account already has an open sign-in card says nothing more: that card is the notice. Nor
@@ -486,7 +486,8 @@ async function runGroupInner(store,id,executor){
         // A `note` block is a control fence like the rest: it is parsed into the notebook above, and it never reaches the
         // chat text or the next bot's prompt (spec §9.1).
         const noteStripped=stripNoteBlocks((browsedAny?browsed.text:gated).trim()?(browsedAny?browsed.text:gated):stripBrowserBlocks(conn.text));
-        previous.output=noteStripped.slice(0,3600);
+        // A blueprint that became a change card above is shown as the card: the line keeps the lead's words around it.
+        previous.output=(carded?stripBlueprintBlock(noteStripped)||'I proposed a change to the plan: it is in the card above.':noteStripped).slice(0,3600);
         // A page the owner is already fine with goes out at once. When any page in the reply needs an
         // answer the whole reply waits for it, so the pages come back together.
         if(!browsed.asks.length)auto=browsed.records;
