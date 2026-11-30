@@ -11,16 +11,20 @@
  *   empty scratch directory, so a bot cannot touch the owner's files.
  * - A run has a timeout (the whole process group is killed) and an output cap, so
  *   a hung or runaway CLI fails that one run and the agent carries on.
- * - Failures get a clear code: `not-signed-in`, `usage-limit`, `cli-missing`,
- *   `timeout`, `output-too-large`, `empty-reply`, `bad-request`, `cli-failed`.
+ * - Failures get a clear code: `not-signed-in`, `usage-limit`, `model-not-found`,
+ *   `cli-missing` (also a broken install, which names its reason), `timeout`,
+ *   `output-too-large`, `empty-reply`, `bad-request`, `cli-failed`.
+ * - The CLI gets an allowlisted environment (`cliEnv`, agent/child-env.mjs).
  *
  * Flags, each read from the local `claude --help` / `codex exec --help`:
  *   claude -p --output-format stream-json --verbose --tools "" --safe-mode
  *          --strict-mcp-config --permission-prompts none --no-session-persistence
- *          --system-prompt <fixed text> [--model <m>]
+ *          --system-prompt <fixed text> [--input-format stream-json] [--model <m>] [--effort <e>]
  *   codex  exec --json --ephemeral --skip-git-repo-check --ignore-user-config
- *          --ignore-rules -s read-only -C <scratch> -c features.shell_tool=false
- *          [-m <m>] -          (the trailing `-` reads the prompt from stdin)
+ *          --ignore-rules -s read-only -C <scratch>
+ *          -c features.<f>=false for every feature in CODEX_FEATURES_OFF
+ *          [-m <m>] [-c model_reasoning_effort="<e>"] [-i <image>]…
+ *          -          (the trailing `-` reads the prompt from stdin)
  */
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
