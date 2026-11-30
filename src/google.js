@@ -99,9 +99,9 @@ export async function saveGoogleClient(store, workspaceId, body, {createdBy = nu
 
 const clientOf = store => {
   const c = googleOf(store.read());
-  if (!c?.clientCredentialId) fail('Save your Google client first (Settings → Connectors → Google).', 409);
+  if (!c?.clientCredentialId) fail('This older Google connection has no saved client. Remove it, then connect Gmail, Drive or Calendar from Connect apps.', 409);
   try { return JSON.parse(credentials.revealValue(store, c.clientCredentialId)); }
-  catch { fail('The saved Google client could not be read. Save it again.', 409); }
+  catch { fail('The saved Google client could not be read. Remove this connection, then connect Gmail, Drive or Calendar from Connect apps.', 409); }
 };
 
 // --- sign-in ---------------------------------------------------------------------------------------------

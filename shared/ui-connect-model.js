@@ -17,7 +17,7 @@ const GOOGLE_REASONS = {
   denied: 'Google sign-in was cancelled, so nothing was connected.',
   code: 'Google did not send back a sign-in code. Try Connect Google again.',
   'no-refresh-token': 'Google did not give this app lasting access. Remove the app from your Google account\'s third-party access, then connect again.',
-  setup: 'Save your Google client first, then choose Connect Google.',
+  setup: 'This older Google connection has no saved client. Remove it, then connect Gmail, Drive or Calendar from Connect apps.',
   google: 'Google refused the sign-in. Check the client ID, the secret and the redirect address.',
 };
 

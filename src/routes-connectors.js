@@ -12,7 +12,7 @@
  */
 import {publicConnectors, GOOGLE_ID} from '../shared/connectors.js';
 import {addMcpConnector, refreshConnector, removeConnector, publicBaseUrl} from './connectors.js';
-import {saveGoogleClient, startGoogleSignIn, takeGoogleFlow, finishGoogleSignIn, checkGoogle, googleSetup, resetGoogleTokenCache, GOOGLE_CALLBACK} from './google.js';
+import {startGoogleSignIn, takeGoogleFlow, finishGoogleSignIn, checkGoogle, googleSetup, resetGoogleTokenCache, GOOGLE_CALLBACK} from './google.js';
 import {cookie} from './http.js';
 import {startMcpSignIn, takeMcpFlow, finishMcpSignIn, reasonOf, oauthClients, MCP_CALLBACK} from './mcp-oauth.js';
 import {undoHeldSend} from './held-sends.js';
@@ -45,12 +45,9 @@ export function connectorRoutes(router, app = {}) {
   // Undo a send the owner had Always-allowed, while its window (activity entry `undoUntil`) is open.
   router.add('POST', '/api/activity/:id/undo', 'admin', c => undoHeldSend(c.store, c.params.id));
 
-  // Google. The owner pastes their own Cloud client; the secret goes straight to the vault.
-  router.add('POST', '/api/connectors/google/setup', 'owner', async c => {
-    const out = await saveGoogleClient(c.store, c.actor.workspaceId, await c.body(), {createdBy: c.actor.email});
-    return {...out, redirectUri: googleSetup(c.store, c.req).redirectUri};
-  });
-  // The browser navigates here (a link, not fetch): it answers 302 to Google.
+  // Google, the older way: a `kind: 'google'` connector whose client was pasted before Gmail, Drive and Calendar became
+  // catalogue apps on the `.env` client. No route saves a new client any more; one already saved keeps working (its
+  // Reconnect Google) until the connector is removed. The browser navigates here (a link, not fetch): it answers 302 to Google.
   router.add('GET', '/api/connectors/google/start', 'admin', c => {
     const {url, state} = startGoogleSignIn(c.store, c.actor.workspaceId, c.req);
     return reply(302, {ok: true}, {Location: url, 'Set-Cookie': flowCookie(state, {secure: publicBaseUrl(c.req).startsWith('https:'), maxAge: 600})});
