@@ -108,7 +108,7 @@ export function taskHandlers({ws, push}) {
     'playbook': async task => {
       const enqueue = (store, spec) => store.update(s => { tasks.enqueueTask(s, spec); return true; });
       const out = await runPlaybookStep(ws, task, {enqueue});
-      if (Number.isInteger(out?.next)) await enqueue(ws, {kind: 'playbook', title: `Playbook ${task.payload.playbook}: step ${out.next + 1}`, payload: {goalId: task.payload.goalId, playbook: task.payload.playbook, version: task.payload.version, step: out.next}});
+      if (Number.isInteger(out?.next)) await enqueue(ws, {kind: 'playbook', title: `Playbook ${task.payload.playbook}: step ${out.next + 1}`, payload: {goalId: task.payload.goalId, playbook: task.payload.playbook, version: task.payload.version, step: out.next, ...(task.payload.outside === true ? {outside: true} : {})}});
       return out;
     },
     'notification': async task => {

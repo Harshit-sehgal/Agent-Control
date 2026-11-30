@@ -61,6 +61,7 @@ import {meterTurn,fallbacksOf} from './usage.js';
 import {holdFollowUp} from './follow-ups.js';
 import {resolveConfig,aiAvailable} from './ai-providers.js';
 import {modelLimitLine} from './cli-model.js';
+import {playbookTurnEnded} from './timers.js';
 import {activity} from '../shared/core.js';
 import {failAgentTasks,agentsBrief} from './agent.js';
 import {workspaceBrief} from '../shared/setup.js';
@@ -157,7 +158,7 @@ function lastCallOrStop(live,state){
 }
 /** Pages one message may open before the bot is told to answer with what it has. */
 export const PAGE_NUDGE=15;
-export async function queueGroupRun(store,{groupId,message,directBotId=null,checkpoints=false,chatKey=null,browserDepth=0,confirmPlan,taskId=null,anyway=false,unattended=false,scheduleId=null,wait=false,outsideInput=false}={}){
+export async function queueGroupRun(store,{groupId,message,directBotId=null,checkpoints=false,chatKey=null,browserDepth=0,confirmPlan,taskId=null,anyway=false,unattended=false,scheduleId=null,wait=false,outsideInput=false,playbookThen=null}={}){
   // Validate the request against the store first so a missing group reports 404
   // and a busy group reports 409, instead of the AI-key check shadowing them
   // with a misleading 422 on an instance that simply has no key yet.
@@ -202,6 +203,8 @@ export async function queueGroupRun(store,{groupId,message,directBotId=null,chec
     if(unattended)run.unattended=true;
     // A run an outside event started: its text came from outside, so Hands-off does not cover its sends (shared/asks.js).
     if(outsideInput)run.outsideInput=true;
+    // A playbook's role turn: its end queues the playbook's next step (src/timers.js `playbookTurnEnded`).
+    if(playbookThen)run.playbookThen=playbookThen;
     if(run.status!=='awaiting_plan')wakeBots(group,run.task?.woke);
     if(run.task)say(s,run,{id:randomUUID(),role:'system',text:`${run.task.summary} ${run.task.doneWhen}${run.status==='awaiting_plan'?' Start it when you are ready.':''}`,runId:run.id,at:stamp()});
     // The owner's workspace limit on steps (Settings → Limits), when there is one, bounds every team.
@@ -266,7 +269,7 @@ export async function runBotTask(store,task,{queue=queueGroupRun,available=aiAva
   // line for a run that never started; the queue retries those.
   // The daily briefing is given the workspace's facts as they are now (shared/briefing.js), so it reports real work.
   const said=task.payload?.brief==='daily'?briefingMessage(message,store.read()):message;
-  const result=await queue(store,{groupId,message:said,directBotId:botId,chatKey,confirmPlan:false,unattended:true,scheduleId:task.id,...(task.payload?.source==='event'?{outsideInput:true}:{})});
+  const result=await queue(store,{groupId,message:said,directBotId:botId,chatKey,confirmPlan:false,unattended:true,scheduleId:task.id,...(task.payload?.source==='event'?{outsideInput:true}:{}),...(task.payload?.playbookThen?{playbookThen:task.payload.playbookThen}:{})});
   // The run is queued and durable; the line in the conversation is not. A failed
   // note used to reject the handler, which the queue retried - and the retry
   // queued the same message again, so one reminder cost two model runs. Only a
@@ -612,13 +615,13 @@ async function runGroupInner(store,id,executor){
       }
       i++;
     }
-    await store.update(s=>{const r=s.groupRuns.find(x=>x.id===id);if(r.task)r.task.closing=assessTask(r).note;endRun(r,'completed');r.lastOutput=previous?.output??null;say(s,r,runNote(r));if(r.scheduleId)scheduleRunEnded(s,r.scheduleId,{ok:true});activity(s,'group-run','Completed bot coordination run',{runId:id});});
+    await store.update(s=>{const r=s.groupRuns.find(x=>x.id===id);if(r.task)r.task.closing=assessTask(r).note;endRun(r,'completed');r.lastOutput=previous?.output??null;say(s,r,runNote(r));if(r.scheduleId)scheduleRunEnded(s,r.scheduleId,{ok:true});if(r.playbookThen)playbookTurnEnded(s,r.playbookThen,{ok:true});activity(s,'group-run','Completed bot coordination run',{runId:id});});
   // Only a run that was actually executing may be marked failed. A restart marks
   // live runs `interrupted`; overwriting that with `failed` would report a crash
   // the operator never saw as a model error and hide the explicit retry advice.
   }catch(e){
     let scheduled=null,failedNote=null;
-    const markFailed=s=>{scheduled=null;failedNote=null;const r=s.groupRuns?.find(x=>x.id===id);if(r&&r.status==='running'){endRun(r,'failed',{error:clean(e.message)});const note=runNote(r);failedNote=note.text;say(s,r,note);say(s,r,modelLimitLine(s,e,{runId:id}));
+    const markFailed=s=>{scheduled=null;failedNote=null;const r=s.groupRuns?.find(x=>x.id===id);if(r&&r.status==='running'){endRun(r,'failed',{error:clean(e.message)});const note=runNote(r);failedNote=note.text;say(s,r,note);say(s,r,modelLimitLine(s,e,{runId:id}));if(r.playbookThen)playbookTurnEnded(s,r.playbookThen,{ok:false});
       // A timer run fails with nobody watching: count it on its schedule (which stops itself when it keeps
       // failing) and tell the owner, instead of re-arming the same failure every period in silence.
       if(r.scheduleId){scheduled=scheduleRunEnded(s,r.scheduleId,{ok:false,error:{message:clean(e.message),code:e.code}});if(scheduled)say(s,r,{id:`${id}-schedule`.slice(0,64),role:'system',text:scheduled.text,runId:id});}

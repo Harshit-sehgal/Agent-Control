@@ -16,6 +16,7 @@ import {runStandup, undoFreeChangeFlow, standupSchedule, setStandup} from './sta
 import {freeChangeLines, FREE_REFUSALS} from '../shared/free-changes.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, roleToBot, runtimeParts, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
 import {enqueueTask, cancelTask} from '../shared/tasks.js';
+import {schedulePlaybooks} from './timers.js';
 import {MIN_TIMER_MS, MAX_TIMER_MS, nextDailyAt} from '../shared/goals.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate, installPlan, goalTemplate, MAX_GOAL_TEMPLATES} from '../shared/goal-templates.js';
 import {intake} from '../shared/intake.js';
@@ -498,21 +499,3 @@ export function goalRoutes(router) {
 
 const safeJson = text => { try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
 
-/** Each applied playbook with a daily trigger gets one daily `playbook` schedule from its first step (spec §8.4), on
- * the owner's clock; a playbook the blueprint dropped, or one with no daily trigger any more, has its schedule
- * cancelled. The other triggers (a timer, a watch, an event) start a playbook from their own machinery. Mutates `s`. */
-function schedulePlaybooks(s, goal) {
-  const prefix = `playbook:${goal.id}:`;
-  const daily = new Map((goal.playbooks || []).filter(b => typeof b?.on?.daily === 'string').map(b => [`${prefix}${b.key}`, b]));
-  for (const task of s.tasks || []) {
-    if (task.kind === 'playbook' && String(task.idempotencyKey || '').startsWith(prefix) && ['queued', 'paused'].includes(task.status) && !daily.has(task.idempotencyKey)) cancelTask(s, task.id);
-  }
-  const tz = goal.tz || (s.tasks || []).find(t => t.kind === 'bot-task' && t.payload?.tz)?.payload?.tz || '';
-  for (const [key, book] of daily) {
-    const live = (s.tasks || []).find(t => t.idempotencyKey === key);
-    const at = /^\d{1,2}:\d{2}$/.test(book.on.daily) ? book.on.daily.padStart(5, '0') : '09:00';
-    if (live && ['queued', 'paused', 'running'].includes(live.status) && live.payload?.at === at) continue;
-    if (live && ['queued', 'paused'].includes(live.status)) cancelTask(s, live.id);
-    enqueueTask(s, {kind: 'playbook', idempotencyKey: key, title: `Playbook: ${book.key}`, payload: {goalId: goal.id, playbook: book.key, step: 0, kind: 'interval', at, ...(tz ? {tz} : {}), nextAt: new Date(nextDailyAt(at, Date.now(), tz || 'UTC')).toISOString()}});
-  }
-}

@@ -9,7 +9,9 @@
  * ones a run checks, so they are read from `shared/asks.js`, `shared/goals.js` and `shared/limits.js` rather than copied.
  */
 import {logActivity} from '../shared/activity-log.js';
-import {ceilingsOf, isActive} from '../shared/goals.js';
+import {ceilingsOf, isActive, nextDailyAt, MIN_TIMER_MS, MAX_TIMER_MS} from '../shared/goals.js';
+import {enqueueTask, cancelTask} from '../shared/tasks.js';
+import {parseDuration} from '../shared/outbox.js';
 import {laneSettings, laneHold, laneLine, inQuietWindow} from '../shared/outbox.js';
 import {goalZone} from './outbox.js';
 import {FAIL_STREAK} from '../shared/limits.js';
@@ -111,6 +113,13 @@ export async function fireTimer(store, task, {now = Date.now()} = {}) {
     }
     return {acted: true, sent: out.status};
   }
+  // A playbook's own timer (`on: {timer}`): after the re-checks above, the playbook starts at its first step, through
+  // the same runner and its checks. A playbook that was paused or dropped since starts nothing.
+  if (then.playbook) {
+    const started = await store.update(s => startPlaybooks(s, {goalId: task.payload?.goalId, match: book => book.key === then.playbook}));
+    if (!started.length) await say(store, goal, `The timer "${timer.label || 'unnamed'}" started nothing: its playbook "${then.playbook}" is paused or gone.`);
+    return {acted: true, started: started.map(t => t.id)};
+  }
   return {acted: true};
 }
 
@@ -132,18 +141,90 @@ const storeSendOne = async (store, id, now) => (await import('./outbox.js')).sen
 /** One failure of a playbook. `FAIL_STREAK` failures in a row pause that playbook, not the goal, and the stand-up says
  * so (spec §8.4). Returns the playbook's streak after this failure. */
 export async function noteFailure(store, goalId, playbookKey) {
-  return store.update(s => {
-    const live = (s.goals || []).find(g => g.id === goalId);
-    const book = (live?.playbooks || []).find(b => (b.key || b.name) === playbookKey);
-    if (!book) return 0;
-    book.failStreak = (Number(book.failStreak) || 0) + 1;
-    if (book.failStreak >= FAIL_STREAK) {
-      book.paused = true;
-      book.pausedReason = `${FAIL_STREAK} runs in a row failed`;
-      logActivity(s, {kind: 'goal', text: `Playbook paused: ${playbookKey} (${book.failStreak} failures in a row)`});
+  return store.update(s => countFailure(s, goalId, playbookKey));
+}
+
+/** The same count, inside a store update the caller already holds (a run's end). Mutates `s`. */
+export function countFailure(s, goalId, playbookKey) {
+  const live = (s.goals || []).find(g => g.id === goalId);
+  const book = (live?.playbooks || []).find(b => (b.key || b.name) === playbookKey);
+  if (!book) return 0;
+  book.failStreak = (Number(book.failStreak) || 0) + 1;
+  if (book.failStreak >= FAIL_STREAK) {
+    book.paused = true;
+    book.pausedReason = `${FAIL_STREAK} runs in a row failed`;
+    logActivity(s, {kind: 'goal', text: `Playbook paused: ${playbookKey} (${book.failStreak} failures in a row)`});
+  }
+  return book.failStreak;
+}
+
+/** Start every playbook a trigger names (spec §8.4, §10.4): of each active goal (`goalId` narrows it to one, `goalOk`
+ * to the goals the trigger may reach), each playbook `match` accepts and that is not paused, queued at its first step.
+ * `outside` marks a start from outside text (a watch, an event): every step and turn it leads to is an outside run, so
+ * its sends ask and its drafts wait for the owner. A `playbook` task is a self-acting kind, so the kill switch holds it
+ * in `enqueueTask`. Mutates `s`; returns the tasks queued. */
+export function startPlaybooks(s, {goalId = null, goalOk = () => true, match, outside = false} = {}) {
+  const started = [];
+  for (const goal of s.goals || []) {
+    if ((goalId && goal.id !== goalId) || !isActive(goal) || !goalOk(goal)) continue;
+    for (const book of goal.playbooks || []) {
+      if (!book?.key || book.paused || !match(book, goal)) continue;
+      const {task} = enqueueTask(s, {kind: 'playbook', title: `Playbook: ${book.key}`, payload: {goalId: goal.id, playbook: book.key, step: 0, ...(outside ? {outside: true} : {})}});
+      started.push(task);
     }
-    return book.failStreak;
-  });
+  }
+  return started;
+}
+
+/** A role step's bot turn ended (spec §8.4): a completed turn queues the playbook's next step, through the same runner
+ * and its re-checks; a failed one counts toward the playbook's failure streak and queues nothing. `then` is the step to
+ * go on with, as the role step stored it on the run. Mutates `s`. */
+export function playbookTurnEnded(s, then, {ok}) {
+  if (!then?.goalId || !then.playbook || !Number.isInteger(then.step)) return null;
+  if (!ok) { countFailure(s, then.goalId, then.playbook); return null; }
+  const {task} = enqueueTask(s, {kind: 'playbook', title: `Playbook ${then.playbook}: step ${then.step + 1}`, payload: {goalId: then.goalId, playbook: then.playbook, version: Number.isInteger(then.version) ? then.version : 1, step: then.step, ...(then.outside ? {outside: true} : {})}});
+  return task;
+}
+
+/** A playbook's trigger time `on: {timer}` as a moment: a duration from now ("2h", "90m", "1d") or a date. Bounded like
+ * every timer (a few seconds to 30 days ahead); null when it is not one. */
+export function playbookTimerAt(value, now = Date.now()) {
+  const ms = parseDuration(value);
+  const at = ms !== null ? now + ms : Number.isFinite(Number(value)) ? Number(value) : Date.parse(String(value ?? ''));
+  if (!Number.isFinite(at) || at - now < MIN_TIMER_MS || at - now > MAX_TIMER_MS) return null;
+  return at;
+}
+
+/** Each applied playbook's own schedule (spec §8.4): a daily trigger gets one daily `playbook` schedule from its first
+ * step, on the owner's clock; a timer trigger gets one `timer` that starts it once, armed at the apply and not again
+ * while it waits or after it ran. A playbook the blueprint dropped, or whose trigger changed, has its schedule or timer
+ * cancelled. A watch and an event start a playbook from their own machinery (`startPlaybooks`). Mutates `s`. */
+export function schedulePlaybooks(s, goal) {
+  const prefix = `playbook:${goal.id}:`;
+  const daily = new Map((goal.playbooks || []).filter(b => typeof b?.on?.daily === 'string').map(b => [`${prefix}${b.key}`, b]));
+  for (const task of s.tasks || []) {
+    if (task.kind === 'playbook' && String(task.idempotencyKey || '').startsWith(prefix) && ['queued', 'paused'].includes(task.status) && !daily.has(task.idempotencyKey)) cancelTask(s, task.id);
+  }
+  const tz = goal.tz || (s.tasks || []).find(t => t.kind === 'bot-task' && t.payload?.tz)?.payload?.tz || '';
+  for (const [key, book] of daily) {
+    const live = (s.tasks || []).find(t => t.idempotencyKey === key);
+    const at = /^\d{1,2}:\d{2}$/.test(book.on.daily) ? book.on.daily.padStart(5, '0') : '09:00';
+    if (live && ['queued', 'paused', 'running'].includes(live.status) && live.payload?.at === at) continue;
+    if (live && ['queued', 'paused'].includes(live.status)) cancelTask(s, live.id);
+    enqueueTask(s, {kind: 'playbook', idempotencyKey: key, title: `Playbook: ${book.key}`, payload: {goalId: goal.id, playbook: book.key, step: 0, kind: 'interval', at, ...(tz ? {tz} : {}), nextAt: new Date(nextDailyAt(at, Date.now(), tz || 'UTC')).toISOString()}});
+  }
+  const timerPrefix = `playbook-timer:${goal.id}:`;
+  const timed = new Map((goal.playbooks || []).filter(b => b?.key && b.on?.timer !== undefined).map(b => [`${timerPrefix}${b.key}`, b]));
+  for (const task of s.tasks || []) {
+    if (task.kind === 'timer' && String(task.idempotencyKey || '').startsWith(timerPrefix) && ['queued', 'paused'].includes(task.status) && !timed.has(task.idempotencyKey)) cancelTask(s, task.id);
+  }
+  for (const [key, book] of timed) {
+    const live = (s.tasks || []).find(t => t.idempotencyKey === key);
+    if (live && live.status !== 'cancelled') continue;
+    const at = playbookTimerAt(book.on.timer);
+    if (at === null) continue;
+    enqueueTask(s, {kind: 'timer', idempotencyKey: key, title: `Playbook timer: ${book.key}`, payload: {goalId: goal.id, botId: null, timer: {at, label: `Start ${book.key}`, then: {playbook: book.key}}}});
+  }
 }
 
 export async function runPlaybookStep(store, task, {enqueue} = {}) {
@@ -179,7 +260,11 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
     const botId = [thisStep.bot, thisStep.role].find(id => id && team.some(b => b.id === id)) || null;
     const message = String(thisStep.message || thisStep.say || `Playbook ${playbook}: your step as ${thisStep.role || thisStep.bot}.`).slice(0, 2000);
     // A one-off schedule must name a moment ahead of now, so the turn is queued two seconds out.
-    if (enqueue) await enqueue(store, {kind: 'bot-task', title: `Playbook ${playbook}: ${thisStep.role || thisStep.bot}`, payload: {groupId: goal.groupId, botId, message, kind: 'once', nextAt: new Date(Date.now() + 2000).toISOString(), goalId, source: 'playbook'}});
+    // A step that waits carries the step after it onto the turn (`playbookThen`), and the run's end queues it
+    // (`playbookTurnEnded`). A playbook a watch or an event started stays an outside run in every turn it hands.
+    const outside = task.payload?.outside === true;
+    const then = thisStep.wait === false ? null : {goalId, playbook, version: Number.isInteger(task.payload?.version) ? task.payload.version : 1, step: step + 1, ...(outside ? {outside: true} : {})};
+    if (enqueue) await enqueue(store, {kind: 'bot-task', title: `Playbook ${playbook}: ${thisStep.role || thisStep.bot}`, payload: {groupId: goal.groupId, botId, message, kind: 'once', nextAt: new Date(Date.now() + 2000).toISOString(), goalId, ...(outside ? {source: 'event'} : {source: 'playbook'}), ...(then ? {playbookThen: then} : {})}});
     return {handed: true, next: thisStep.wait === false ? step + 1 : null, wait: thisStep.wait !== false};
   }
   // The `outbox` step: an item from the blueprint's template, waiting for the owner. The owner's approval is what sends
@@ -192,7 +277,7 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
       item = await addItem(store, {
         goalId, lane: spec.lane, account: spec.account,
         action: spec.action || null, title: spec.title || thisStep.title || 'Outbox draft', preview: spec.preview || '',
-      });
+      }, {fromOutside: task.payload?.outside === true});
     } catch (error) {
       // A blueprint checks this at apply, but a hand-written playbook can still carry an unsendable action:
       // stop with one line and count the failure, never draft a draft that could only ever fail at its slot.
