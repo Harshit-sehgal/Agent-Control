@@ -5,15 +5,15 @@
  *
  * A bot's manager is settings.reportsTo (company.js); "manager" is simply a bot
  * with reports, so any bot can become one by receiving a report. */
-import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=8f4a73d71e';
-import {firstUnusedTint} from './bot-create.js?v=8f4a73d71e';
-import {TINT_COUNT, dayLabel} from './ui-kit.js?v=8f4a73d71e';
-import {jobOf} from './ui-company.js?v=8f4a73d71e';
-import {ACTIVITY_CHIPS} from './activity-log.js?v=8f4a73d71e';
-import {grantRows} from './ui-asks.js?v=8f4a73d71e';
-import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=8f4a73d71e';
-import {scheduleRows} from './schedules.js?v=8f4a73d71e';
-import {WATCH_EVERY} from './watches.js?v=8f4a73d71e';
+import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=a7fc0d7831';
+import {firstUnusedTint} from './bot-create.js?v=a7fc0d7831';
+import {TINT_COUNT, dayLabel} from './ui-kit.js?v=a7fc0d7831';
+import {jobOf} from './ui-company.js?v=a7fc0d7831';
+import {ACTIVITY_CHIPS} from './activity-log.js?v=a7fc0d7831';
+import {grantRows} from './ui-asks.js?v=a7fc0d7831';
+import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=a7fc0d7831';
+import {scheduleRows} from './schedules.js?v=a7fc0d7831';
+import {WATCH_EVERY} from './watches.js?v=a7fc0d7831';
 
 /** What a bot made without a job holds until the owner's first chat message
  * replaces it (the profile, the list and the chat all treat it as "no job yet"). */
@@ -381,7 +381,7 @@ export function setupChecklist(state, {agents = 0, seen = false, demo = false} =
     {id: 'agent', label: 'Pair this computer so bots can open pages', done: Number(agents) > 0 || providers.some(p => p?.kind === 'local-cli'), go: {settings: 'agents'}},
     {id: 'task', label: `Send ${primary?.name || 'a bot'} a first task, or make a bot`, done: sent, go: primary ? {bot: primary.id} : {newBot: true}},
     {id: 'connect', label: 'Connect an app', done: (state?.connectors || []).length > 0, go: {settings: 'conn'}},
-    {id: 'perm', label: 'Choose what bots may do without asking', done: Boolean(seen) || (state?.grants || []).length > 0 || Boolean(state?.askBasics) || state?.handsOff === true, go: {settings: 'perm'}},
+    {id: 'perm', label: 'Choose what bots may do without asking', done: Boolean(seen) || (state?.grants || []).length > 0 || Boolean(state?.askBasics) || state?.handsOff === true || state?.handsOffOutside === true, go: {settings: 'perm'}},
   ];
   const items = demo ? all.filter(i => i.id !== 'model' && i.id !== 'agent') : all;
   const done = items.filter(i => i.done).length;

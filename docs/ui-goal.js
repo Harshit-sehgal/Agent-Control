@@ -7,9 +7,9 @@
  * Every number here is code-computed. Nothing on this page is a model's arithmetic, and a marked record field says so
  * rather than showing its value as if the owner wrote it.
  */
-import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=8f4a73d71e';
-import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=8f4a73d71e';
-import {isMarked, markedFields, NOTES} from './records-rules.js?v=8f4a73d71e';
+import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=a7fc0d7831';
+import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=a7fc0d7831';
+import {isMarked, markedFields, NOTES} from './records-rules.js?v=a7fc0d7831';
 
 const MIN = 60000, HOUR = 3600000, DAY = 86400000;
 
@@ -220,4 +220,4 @@ export function goalStatusLine(view) {
 
 /* The blueprint change card lives in `shared/blueprints.js`, beside the sorting it reads, so the lead's block can build
  * one without this module and without a cycle. It is re-exported here for callers that already import the goal page. */
-export {blueprintCard} from './blueprints.js?v=8f4a73d71e';
+export {blueprintCard} from './blueprints.js?v=a7fc0d7831';

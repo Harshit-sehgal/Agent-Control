@@ -668,6 +668,8 @@ export class SqliteStore {
       // The owner's Hands-off switch (shared/presets.js): sends, posts and connector writes with no rule go unasked.
       // A new install (no stored choice) starts on Hands-off; a stored choice of 0 or 1 is kept as it is.
       handsOff: this.kvGet('hands_off') !== '0',
+      // Hands-off also after a bot has read outside content (shared/asks.js). Off unless the owner turned it on.
+      handsOffOutside: this.kvGet('hands_off_outside') === '1',
       // The kill switch that holds every schedule (shared/tasks.js pauseAllSchedules); a restart keeps it on.
       schedulesPaused: this.kvGet('schedules_paused') === '1',
       // The owner's limits on how far bots go per message (shared/limits.js); empty is no limit.
@@ -794,6 +796,7 @@ export class SqliteStore {
       kv('guard', JSON.stringify(state.guard || freshGuard()));
       kv('ask_basics', state.askBasics ? '1' : '0');
       kv('hands_off', state.handsOff === true ? '1' : '0');
+      kv('hands_off_outside', state.handsOffOutside === true ? '1' : '0');
       kv('schedules_paused', state.schedulesPaused === true ? '1' : '0');
       kv('limits', JSON.stringify(state.limits || {}));
       kv('templates', JSON.stringify(state.templates || []));

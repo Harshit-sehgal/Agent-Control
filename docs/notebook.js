@@ -9,8 +9,8 @@
  *
  * Pure and browser-safe; the block grammar is the shared one in `reply-blocks.js`.
  */
-import {cleanText} from './core.js?v=8f4a73d71e';
-import {controlFence} from './reply-blocks.js?v=8f4a73d71e';
+import {cleanText} from './core.js?v=a7fc0d7831';
+import {controlFence} from './reply-blocks.js?v=a7fc0d7831';
 
 /** The longest line a notebook keeps. One line the team can scan beats a page nobody reads. */
 export const MAX_NOTE_CHARS = 500;

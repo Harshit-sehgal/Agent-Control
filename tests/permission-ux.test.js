@@ -43,7 +43,7 @@ test('the summary reads the bot\'s own rules, Careful and Hands-off, and leaves 
 
   const hands = permissionSummary({...stateOf(), handsOff: true}, 'mail');
   assert.ok(texts(hands.free).includes('Send, post and change connected apps on any site'));
-  assert.deepEqual(texts(hands.asks), ['Delete anything', 'Pay for anything, every time']);
+  assert.deepEqual(texts(hands.asks), ['Send, post or change a connected app after reading a web page, an app or an outside message', 'Delete anything', 'Pay for anything, every time']);
 });
 
 test('the summary names the limits the owner set, and a pause', () => {

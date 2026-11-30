@@ -69,7 +69,7 @@ export const ATTACHMENT_BACKUP_BYTES = 16 * 1024 * 1024;
 // The owner's settings kept in kv, as `tables.owner_settings` rows {key, value}.
 // A backup without that table (written before they travelled) leaves the live
 // values alone; one with it sets every key it names and resets the rest.
-const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'goal_templates', 'hands_off', 'limits', 'services', 'templates', 'usage', 'watches'];
+const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'goal_templates', 'hands_off', 'hands_off_outside', 'limits', 'services', 'templates', 'usage', 'watches'];
 // Not a device credential. agents.secret_hash cannot be SQL NULL (the column
 // is NOT NULL), and a backup must still restore the agent row.
 const REDACTED_AGENT_HASH = 'redacted';
@@ -243,7 +243,7 @@ function checkOwnerSettings(rows) {
     if (!row || !OWNER_SETTINGS.includes(row.key) || typeof row.value !== 'string') fail(`Backup holds a setting that is not an owner setting: "${String(row?.key).slice(0, 40)}".`);
     if (out.has(row.key)) fail(`Backup holds the setting "${row.key}" twice.`);
     const {key, value} = row;
-    if (key === 'ask_basics' || key === 'hands_off') {
+    if (key === 'ask_basics' || key === 'hands_off' || key === 'hands_off_outside') {
       if (value !== '0' && value !== '1') fail(`Backup setting "${key}" must be 0 or 1.`);
       out.set(key, value);
     } else if (key === 'limits') {
