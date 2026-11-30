@@ -1,8 +1,9 @@
 /** Read a page with a real browser, without a browser-automation library.
  *
  * Starts the Chrome, Chromium or Edge already installed on this device in
- * headless mode and speaks the DevTools protocol to it over Node's built-in
- * WebSocket. That gets pages that only render with JavaScript, which a plain
+ * headless mode and speaks the DevTools protocol to it over a pipe (its fds 3
+ * and 4, never a TCP port another local process could attach to). That gets
+ * pages that only render with JavaScript, which a plain
  * HTTP read cannot.
  *
  * What it will not do, by construction:
@@ -263,7 +264,9 @@ export async function startProxy({permit = publicOnly, lookup = dns.lookup, refu
 /** The Chrome command line. `profile` is the user-data-dir: a directory that is
  * kept (the shared browser's) or a throwaway one. Pure, so a test can read it. */
 export function browserArgs({profile, proxyPort, extraArgs = [], noSandbox = false}) {
-  return ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+  // DevTools on a pipe (fds 3 and 4), never a TCP port: a port on 127.0.0.1 can be found and attached to by any
+  // local process, and it would hand over every account's live context.
+  return ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--disable-background-networking', '--disable-sync', '--disable-gpu', '--mute-audio',
     // Several bots' tabs share one headless window: a tab that is not in front must not have its timers and rendering slowed.
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
@@ -274,21 +277,26 @@ export function browserArgs({profile, proxyPort, extraArgs = [], noSandbox = fal
     '--block-new-web-contents', ...extraArgs, 'about:blank'];
 }
 
-/** Start the browser and resolve its DevTools address. */
+/** Start the browser with DevTools on a pipe: `connection` is the DevTools client, `ready` resolves once the browser
+ * has answered on it, or rejects with why it did not start. */
 function launch(binary, profile, proxyPort, extraArgs) {
   // A container normally has no user namespaces, so Chrome's own sandbox cannot
   // start. The opt-in flag trades renderer isolation for a browser that runs;
   // the egress proxy, the allowlist and the fresh context still apply.
   const noSandbox = /^(1|true|on|yes)$/i.test(String(process.env.BROWSER_NO_SANDBOX || ''));
   // Chrome gets the device's allowlisted environment, never the app's keys or secrets (agent/child-env.mjs).
-  const child = spawn(binary, browserArgs({profile, proxyPort, extraArgs, noSandbox}), {stdio: ['ignore', 'ignore', 'pipe'], env: childEnv(process.env)});
-  const address = new Promise((resolve, reject) => {
-    let log = '';
-    child.stderr.on('data', chunk => { log += chunk; const found = /DevTools listening on (ws:\/\/\S+)/.exec(log); if (found) resolve(found[1]); });
+  // fd 3 carries commands to Chrome, fd 4 its replies and events.
+  const child = spawn(binary, browserArgs({profile, proxyPort, extraArgs, noSandbox}), {stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env: childEnv(process.env)});
+  const connection = connectPipe(child.stdio[3], child.stdio[4]);
+  let log = '';
+  child.stderr.on('data', chunk => { log = (log + chunk).slice(-4000); });
+  const ready = new Promise((resolve, reject) => {
     child.once('error', e => reject(new Error(`The browser at ${binary} could not be started: ${e.message}`)));
     child.once('exit', code => reject(new Error(`The browser exited before it was ready (code ${code}). ${log.trim().split('\n').pop() || ''}`.trim())));
+    // The pipe closing usually comes just before the exit, which says why: give it a moment to.
+    connection.send('Browser.getVersion').then(resolve, error => setTimeout(() => reject(error), 2000).unref());
   });
-  return {child, address};
+  return {child, connection, ready};
 }
 
 /** The newest refusal since index `from` that is for `url`'s own host, or ''.
@@ -303,31 +311,49 @@ export function ownRefusal(refused, from, url) {
   return '';
 }
 
-/** A DevTools connection: `send` resolves with the reply, `on` hears events
- * (the listener gets the params with the flat session id, and the browser's
- * own params as a second argument: a screencast frame's ack id is a field
- * named `sessionId` too), `onClose` hears the browser go away. */
-export async function connect(address) {
-  const socket = new WebSocket(address);
-  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('Could not connect to the browser.')); });
-  let next = 0;
+/** A DevTools connection over Chrome's pipe: `input` is the stream Chrome reads commands from (its fd 3), `output`
+ * the one it writes to (its fd 4), each message one JSON text ended by a NUL byte. `send` resolves with the reply,
+ * `on` hears events (the listener gets the params with the flat session id, and the browser's own params as a
+ * second argument: a screencast frame's ack id is a field named `sessionId` too), `onClose` hears the browser go away. */
+export function connectPipe(input, output) {
+  let next = 0, closed = false, buffer = '';
   const waiting = new Map(), listeners = new Map(), closers = [];
   // A browser that exits must not leave a command waiting for a reply that never comes.
-  socket.onclose = () => {
+  const gone = () => {
+    if (closed) return;
+    closed = true;
     for (const {reject} of waiting.values()) reject(new Error('The browser connection closed.'));
     waiting.clear();
     for (const closer of closers) closer();
   };
-  socket.onmessage = event => {
-    const message = JSON.parse(event.data);
+  const receive = text => {
+    let message;
+    try { message = JSON.parse(text); } catch { return; }
     if (message.id && waiting.has(message.id)) {
       const {resolve, reject} = waiting.get(message.id); waiting.delete(message.id);
       return message.error ? reject(new Error(message.error.message)) : resolve(message.result);
     }
     for (const listener of listeners.get(message.method) || []) listener({...message.params, sessionId: message.sessionId}, message.params);
   };
+  output.setEncoding('utf8');
+  output.on('data', chunk => {
+    buffer += chunk;
+    for (let end = buffer.indexOf('\0'); end >= 0; end = buffer.indexOf('\0')) {
+      const text = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      if (text) receive(text);
+    }
+  });
+  output.on('close', gone);
+  output.on('error', gone);
+  input.on('error', gone);
   return {
-    send: (method, params = {}, sessionId) => new Promise((resolve, reject) => { const id = ++next; waiting.set(id, {resolve, reject}); socket.send(JSON.stringify({id, method, params, sessionId})); }),
+    send: (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+      if (closed) return reject(new Error('The browser connection closed.'));
+      const id = ++next;
+      waiting.set(id, {resolve, reject});
+      input.write(`${JSON.stringify({id, method, params, sessionId})}\0`);
+    }),
     // `on` returns the unsubscribe, so a page's listener does not outlive the
     // page: a reused connection would otherwise deliver the closed target's
     // requests to the next capture's handler.
@@ -337,7 +363,7 @@ export async function connect(address) {
       return () => listeners.set(method, (listeners.get(method) || []).filter(entry => entry !== listener));
     },
     onClose: listener => { closers.push(listener); },
-    close: () => socket.close(),
+    close: () => { input.end(); output.destroy(); gone(); },
   };
 }
 
@@ -364,10 +390,11 @@ export async function startBrowserSession({binary = findBrowser(), permit = publ
     proxy = await startProxy({permit, refused});
     const started = launch(binary, dir, proxy.port, extraArgs);
     child = started.child;
-    try { cdp = await connect(await started.address); }
+    try { await started.ready; cdp = started.connection; }
     catch (error) {
-      // A process that never answered is still a process holding a port and a
-      // profile directory; close both before the caller sees the error.
+      // A process that never answered is still a process holding a profile
+      // directory, and the proxy holds a port; close both before the caller sees the error.
+      started.connection.close();
       proxy.close();
       child.kill('SIGKILL');
       throw error;
