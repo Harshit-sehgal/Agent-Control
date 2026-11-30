@@ -16,7 +16,7 @@ import {applyPlan, emptyBlueprint, CHANGE_KINDS} from './blueprints.js';
 /** The most free changes one goal may make in a day. */
 export const FREE_LIMIT = 5;
 /** The marks that make a run's change a card: any of the existing taint flags. */
-export const MARKS = ['outsideInput', 'tainted', 'outsideRead', 'outsideMemory', 'outsideRecord', 'readOldChat'];
+export const MARKS = ['outsideInput', 'tainted', 'outsideRead', 'outsideMemory', 'readOldChat'];
 
 /** The sentence each refusal uses, so a card and a chat line say the same words. */
 export const FREE_REFUSALS = {

@@ -113,3 +113,18 @@ test('the Undo route is the owner\'s, and it refuses to revert a change the owne
   assert.deepEqual(undone.body.change, {path: 'roles.scout.job', before: {job: 'b'}, after: {job: 'a'}});
   assert.equal((await send('POST', `/api/goals/g1/free-changes/${id}/undo`)).status, 404, 'a change undoes once');
 });
+
+test('the gate reads no mark that nothing sets: no run is handed record rows, so there is no `outsideRecord`', async () => {
+  const {MARKS} = await import('../shared/free-changes.js');
+  // A record's outside mark lives on its fields (`storedRow`); no model is handed a row today (the stand-up gets only
+  // inside data), so a reader mark would be one nothing sets. A path that hands rows to a model must add its own.
+  assert.equal(MARKS.includes('outsideRecord'), false);
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.dirname(path.dirname(new URL(import.meta.url).pathname));
+  for (const dir of ['src', 'shared']) {
+    for (const file of fs.readdirSync(path.join(root, dir)).filter(f => f.endsWith('.js'))) {
+      assert.equal(fs.readFileSync(path.join(root, dir, file), 'utf8').includes('outsideRecord'), false, `${dir}/${file}`);
+    }
+  }
+});

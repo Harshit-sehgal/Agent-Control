@@ -62,8 +62,10 @@ export function wellTyped(type, value) {
 }
 
 /** The outside marks for one row: every non-`number` field set, plus the row-level `outside` flag when any is.
- * `fromOutside` is whether the writing run was marked (tainted, outsideRead, outsideInput, outsideMemory,
- * outsideRecord or readOldChat). A note line is a row with a `text` field, so it marks the same way. */
+ * `fromOutside` is whether the writing run was marked (tainted, outsideRead, outsideInput, outsideMemory or readOldChat).
+ * These per-field marks are the whole record mark: no run is handed record rows today (the stand-up gets inside data
+ * only), so there is no reader mark; a path that hands a marked field to a model must mark that run itself. A note line
+ * is a row with a `text` field, so it marks the same way. */
 export function marksFor(shape, data, fromOutside) {
   const fields = {};
   let any = false;
