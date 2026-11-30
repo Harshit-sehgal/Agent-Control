@@ -14,7 +14,7 @@ import zlib from 'node:zlib';
 /** Eight numeric hextets, or null. Leading zeros, `::`, a dotted IPv4 tail and a
  * zone id (`%eth0`) all name the same address as the compressed form, so the
  * checks below compare numbers rather than the spelling the caller used. */
-function ipv6Hextets(text) {
+export function ipv6Hextets(text) {
   let body = String(text).toLowerCase();
   const zone = body.indexOf('%');
   if (zone >= 0) body = body.slice(0, zone);
