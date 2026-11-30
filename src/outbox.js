@@ -441,7 +441,9 @@ export async function sendOne(store, id, {now: at = Date.now(), use = null, devi
     return {ok: false, status: 'failed', item: failed, reason};
   };
   if (!call && !skillRef) return refuse('This item names no connector call and no skill, so nothing went out.');
-  const accountRefusal = ceilingListRefusal(goal, 'accounts', claimed.account || (claimed.lane ? laneSettings(goal, claimed.lane).account : null));
+  // A browser account may be listed in the ceiling by its name, as a connection may (the item carries its id).
+  const accountName = (store.readonly().browserAccounts || []).find(a => a.id === claimed.account)?.name;
+  const accountRefusal = ceilingListRefusal(goal, 'accounts', claimed.account || (claimed.lane ? laneSettings(goal, claimed.lane).account : null), [accountName]);
   if (accountRefusal) return refuse(accountRefusal);
   if (!call) return sendSkillItem(store, claimed, skillRef, {at, goal, refuse, dispatch});
   const connector = (store.readonly().connectors || []).find(c => c.id === call.id) || null;

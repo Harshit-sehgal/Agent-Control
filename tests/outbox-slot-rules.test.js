@@ -46,6 +46,21 @@ test('M4: a lane the goal does not have is refused in plain words', async t => {
   assert.equal(store.all('SELECT id FROM outbox_items').length, 0, 'nothing was written');
 });
 
+test('M5: a browser account named in the Accounts ceiling by its name covers its skill items', async t => {
+  const store = await rig(t, {ceilings: {accounts: ['CRM']}});
+  await store.update(s => {
+    s.browserAccounts = [{id: ACC, name: 'CRM', site: 'supplier-a.example', deviceId: 'pc1', storage: 'cookies'}];
+    s.groups[0].bots[0].settings = {browserAccount: ACC};
+    return true;
+  });
+  const item = await addItem(store, {goalId: 'g1', lane: 'mail', action: {skill: {id: 'reply', version: 1, params: {sku: 'AB-12', body: 'Hi.'}}}, title: 'Reply'}, {now: NOW});
+  await answerItem(store, item.id, 'approve', {now: NOW, by: 'owner'});
+  const pages = [];
+  const out = await sendOne(store, item.id, {now: NOW + 1000, dispatch: async (s, id) => { pages.push(id); return {}; }});
+  assert.equal(out.status, 'sending', out.reason);
+  assert.equal(pages.length, 1);
+});
+
 test('armLane still schedules the approved items (sanity for the rig)', async t => {
   const store = await rig(t, {ceilings: {}});
   const item = await addItem(store, mail, {now: NOW});
