@@ -12,7 +12,7 @@
  * Each gap is drawn on its own, so approving a batch of five chains them 5 to 15 minutes apart instead of bunching
  * them. `random` is injected so a test can pin it and the demo can keep it reproducible.
  */
-import {ceilingsOf} from './goals.js?v=a6de95e422';
+import {ceilingsOf} from './goals.js?v=7e46eb4ef0';
 
 /** The status chain of one item (spec §8.2). `unknown` is a send that may have happened: never resent. */
 export const ITEM_STATUSES = ['draft', 'approved', 'scheduled', 'sending', 'sent', 'failed', 'unknown', 'cancelled'];
