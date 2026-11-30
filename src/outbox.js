@@ -361,7 +361,8 @@ export async function armLane(store, goalId, laneKey, {now: at = Date.now(), ran
     for (const item of pending) {
       if (room <= 0) { out.held = 'timers'; break; }
       const botId = draftingBot(s, goal, item);
-      if (botId && (perBot.get(botId) || 0) >= botCap) { out.held = 'timers-bot'; break; }
+      // One bot at its "Timers a bot" leaves only its own items approved; the lane goes on with the other bots' items.
+      if (botId && (perBot.get(botId) || 0) >= botCap) { out.held = 'timers-bot'; continue; }
       const slot = placeSlot(lane, {now: at, lastScheduledAt, random, items: working, zone, except: item.id});
       if (slot.held) { out.held = slot.held; break; }
       lastScheduledAt = slot.fireAt;

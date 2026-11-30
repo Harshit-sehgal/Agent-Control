@@ -79,7 +79,12 @@ test('an outbox timer is counted against the bot that drafted its item, and "Tim
   assert.equal(out.held, 'timers-bot');
   const timers = store.read().tasks.filter(x => x.kind === 'timer' && x.id !== other);
   assert.deepEqual(timers.map(x => x.payload.botId), ['scout'], 'the timer names the drafting bot');
-  // An item with no drafting bot of its own is counted against the bot that would act: the goal's lead.
+  // An item with no drafting bot of its own is counted against the bot that would act, the goal's lead, and Scout's
+  // full count does not hold it back.
+  await addItem(store, {...body(4), botId: undefined});
+  const more = await armLane(store, 'g1', 'mail', {random: () => 0});
+  assert.deepEqual(more.map(i => i.title), ['Hi 4']);
+  assert.ok(store.read().tasks.some(x => x.kind === 'timer' && x.payload.botId === 'lead'));
   const {draftingBot} = await import('../src/outbox.js');
   const s = store.read();
   assert.equal(draftingBot(s, s.goals[0], {}), 'lead');
