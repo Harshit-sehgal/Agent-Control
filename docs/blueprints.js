@@ -8,9 +8,9 @@
  *   applies through the card; a model's block cannot widen what a bot may do.
  * - **Only the owner's Apply changes the team.** In Phase 7 every change is a card; the sorting below only classifies.
  */
-import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=4c5bcf3cf6';
-import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=4c5bcf3cf6';
-import {itemActionProblem, parseDuration, laneGap, quietWindow} from './outbox.js?v=4c5bcf3cf6';
+import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=a6de95e422';
+import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=a6de95e422';
+import {itemActionProblem, parseDuration, laneGap, quietWindow} from './outbox.js?v=a6de95e422';
 
 /** The newest versions kept per goal, oldest dropped first (spec §9.4). */
 export const MAX_VERSIONS = 50;
@@ -108,6 +108,7 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
     const on = book.on;
     if (!isObject(on) || !['daily', 'timer', 'watch', 'event'].some(k => on[k] !== undefined)) add(`The playbook \`${book.key}\` needs a trigger: daily, timer, watch or event.`);
     if (isObject(on) && on.daily !== undefined && !/^\d{1,2}:\d{2}$/.test(String(on.daily))) add(`The playbook \`${book.key}\` has a daily time that is not HH:MM.`);
+    if (isObject(on) && on.timer !== undefined && parseDuration(on.timer) === null && !Number.isFinite(Date.parse(String(on.timer)))) add(`The playbook \`${book.key}\` has a timer that is neither a duration (such as 2h) nor a date.`);
     for (const step of list(book.steps)) {
       if (step?.role && !keys.has(step.role)) add(`The playbook \`${book.key}\` has a step for the role \`${step.role}\`, and no such role exists.`);
       if (!step?.role && !step?.record && !step?.read && !step?.call && !step?.outbox && !step?.timer && !step?.notify && !step?.think) {

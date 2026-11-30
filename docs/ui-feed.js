@@ -9,15 +9,15 @@
  * Atlas") and opens the hops, the cards that wait on the owner, and a failure that
  * ended a run. What a bot read, which connector it used, and the lines a page or
  * connector call left on the way are stored but not shown (tests/clean-feed.test.js). */
-import {handoffs, hopLine, progressPill} from './ui-company.js?v=4c5bcf3cf6';
-import {isRunNote, runBelongsToChat} from './ui-model.js?v=4c5bcf3cf6';
-import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=4c5bcf3cf6';
-import {setupCardOf, setupDone} from './setup.js?v=4c5bcf3cf6';
-import {requestOfMessage} from './bot-browser.js?v=4c5bcf3cf6';
-import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=4c5bcf3cf6';
-import {esc, icon} from './ui-kit.js?v=4c5bcf3cf6';
-import {inWords} from './ui-goal.js?v=4c5bcf3cf6';
-import {laneSettings, actionWords} from './outbox.js?v=4c5bcf3cf6';
+import {handoffs, hopLine, progressPill} from './ui-company.js?v=a6de95e422';
+import {isRunNote, runBelongsToChat} from './ui-model.js?v=a6de95e422';
+import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=a6de95e422';
+import {setupCardOf, setupDone} from './setup.js?v=a6de95e422';
+import {requestOfMessage} from './bot-browser.js?v=a6de95e422';
+import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=a6de95e422';
+import {esc, icon} from './ui-kit.js?v=a6de95e422';
+import {inWords, standupState} from './ui-goal.js?v=a6de95e422';
+import {laneSettings, actionWords} from './outbox.js?v=a6de95e422';
 
 const isActive = status => status === 'queued' || status === 'running';
 const isAwaiting = status => String(status || '').startsWith('awaiting');
@@ -190,9 +190,7 @@ export function goalEntries(state, key, now = Date.now()) {
   }
   // The stand-up's daily time, with Move or turn off: on when its schedule waits, off otherwise. It sits where the goal
   // began, so it does not jump to the bottom of the chat every day.
-  const standup = (state.tasks || []).find(t => t.payload?.standupGoal === goal.id && ['queued', 'paused'].includes(t.status)) || null;
-  entries.push({kind: 'standup', at: goal.createdAt || new Date(now).toISOString(), goalId: goal.id,
-    standup: standup ? {on: true, time: standup.payload?.at || '', tz: standup.payload?.tz || 'UTC', next: inWords(Date.parse(standup.runAt || standup.payload?.nextAt || ''), now)} : {on: false}});
+  entries.push({kind: 'standup', at: goal.createdAt || new Date(now).toISOString(), goalId: goal.id, standup: standupState(state, goal.id, now)});
   return entries;
 }
 

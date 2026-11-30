@@ -5,20 +5,20 @@
  * They throw errors carrying an HTTP `status` so the same rules apply to the
  * Node HTTP routes and to any browser-local transport.
  */
-import {activity,cleanText,initialState} from './core.js?v=4c5bcf3cf6';
-import {fail} from './errors.js?v=4c5bcf3cf6';
-import {normalizeRetention} from './retention.js?v=4c5bcf3cf6';
-import * as contracts from './contracts.js?v=4c5bcf3cf6';
-import {pruneChats, releaseChatWork} from './chats.js?v=4c5bcf3cf6';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=4c5bcf3cf6';
-import {BUSY_STATUSES} from './coordination.js?v=4c5bcf3cf6';
-import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=4c5bcf3cf6';
-import {memoryState} from './memory.js?v=4c5bcf3cf6';
-import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=4c5bcf3cf6';
-import {freshGuard} from './runaway.js?v=4c5bcf3cf6';
-import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=4c5bcf3cf6';
-import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=4c5bcf3cf6';
-import {logActivity} from './activity-log.js?v=4c5bcf3cf6';
+import {activity,cleanText,initialState} from './core.js?v=a6de95e422';
+import {fail} from './errors.js?v=a6de95e422';
+import {normalizeRetention} from './retention.js?v=a6de95e422';
+import * as contracts from './contracts.js?v=a6de95e422';
+import {pruneChats, releaseChatWork} from './chats.js?v=a6de95e422';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=a6de95e422';
+import {BUSY_STATUSES} from './coordination.js?v=a6de95e422';
+import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=a6de95e422';
+import {memoryState} from './memory.js?v=a6de95e422';
+import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=a6de95e422';
+import {freshGuard} from './runaway.js?v=a6de95e422';
+import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=a6de95e422';
+import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=a6de95e422';
+import {logActivity} from './activity-log.js?v=a6de95e422';
 
 export const SCHEMA_VERSION = 3;
 
@@ -273,7 +273,9 @@ export function removeGroup(state, groupId) {
   if (state.groupMessages) delete state.groupMessages[groupId];
   // One goal is one group: a goal whose group is gone has nowhere to work, so it goes with it (a start that failed to
   // apply is taken back this way, and leaves nothing half-made).
+  const goalIds = (state.goals || []).filter(goal => goal.groupId === groupId).map(goal => goal.id);
   if (Array.isArray(state.goals)) state.goals = state.goals.filter(goal => goal.groupId !== groupId);
+  dropGoalWork(state, goalIds);
   releaseChatWork(state, `team-${groupId}`);
   const now = new Date().toISOString();
   for (const run of state.groupRuns || []) {
@@ -285,5 +287,21 @@ export function removeGroup(state, groupId) {
   cancelBotTasks(state, p => p.groupId === groupId);
   for (const b of g.bots) logActivity(state, {botId: b.id, kind: 'bots', text: `${b.name} was deleted.`});
   activity(state, 'group', `Removed group ${g.name}.`);
-  return {ok: true};
+  // The goals that went with it: the server drops their rows in its own tables (`dropGoalRows` in src/records.js).
+  return {ok: true, ...(goalIds.length ? {goalIds} : {})};
+}
+
+/** What a removed goal leaves in the state document: its timers and playbooks are cancelled (a self-acting task of a
+ * goal that is gone must never fire), and its outbox mirror (the Pages demo keeps its items here) is dropped. The
+ * server's tables are emptied by `dropGoalRows`. Mutates `state`. */
+export function dropGoalWork(state, goalIds) {
+  const gone = new Set(goalIds || []);
+  if (!gone.size) return;
+  const now = new Date().toISOString();
+  for (const t of state.tasks || []) {
+    if (!['timer', 'playbook'].includes(t.kind) || !gone.has(t.payload?.goalId) || !['queued', 'paused', 'running'].includes(t.status)) continue;
+    t.status = 'cancelled';
+    t.updatedAt = now;
+  }
+  if (Array.isArray(state.outboxItems)) state.outboxItems = state.outboxItems.filter(i => !gone.has(i.goalId));
 }

@@ -6,8 +6,8 @@
  * These transitions are pure and mirror `workflow.js`: the Node worker and the
  * browser-local demo both run them, so the two backends cannot drift.
  */
-import {activity, cleanText} from './core.js?v=4c5bcf3cf6';
-import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=4c5bcf3cf6';
+import {activity, cleanText} from './core.js?v=a6de95e422';
+import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=a6de95e422';
 
 export const MAX_ATTEMPTS_DEFAULT = 5;
 
@@ -68,7 +68,9 @@ const PAYLOAD_KINDS = {
     const tz = days || at ? cleanZone(body.tz) : '';
     // A goal's stand-up (src/standup.js) is marked so the handler runs the stand-up itself, never a model turn.
     const standup = typeof body.standupGoal === 'string' && body.standupGoal ? {standupGoal: cleanText(body.standupGoal, 64)} : {};
-    return {groupId, botId, message, label: cleanText(body.label, 200) || message.slice(0, 60), ...timing(body), ...(at ? {at} : {}), ...(on ? {on} : {}), ...(days ? {days} : {}), ...(tz ? {tz} : {}), ...brief, ...standup, ...(body.source === 'event' ? {source: 'event'} : {})};
+    // A playbook's role step (src/timers.js): the step to go on with when this turn ends, ids and numbers only.
+    const then = playbookThen(body.playbookThen);
+    return {groupId, botId, message, label: cleanText(body.label, 200) || message.slice(0, 60), ...timing(body), ...(at ? {at} : {}), ...(on ? {on} : {}), ...(days ? {days} : {}), ...(tz ? {tz} : {}), ...brief, ...standup, ...(body.source === 'event' ? {source: 'event'} : {}), ...(then ? {playbookThen: then} : {})};
   },
   'group-run': body => ({groupId: cleanText(body.groupId, 64), message: cleanText(body.message, 4000), directBotId: cleanText(body.directBotId, 64) || null}),
   'agent-job': body => ({action: cleanText(body.action, 64), params: body.params && typeof body.params === 'object' ? body.params : {}, agentId: cleanText(body.agentId, 64) || null}),
@@ -97,7 +99,10 @@ const PAYLOAD_KINDS = {
     if (!playbook) fail('A playbook task needs the playbook it runs.');
     // A playbook with a daily trigger runs as a daily schedule from its first step; a later step is a one-off.
     const daily = body.kind === 'interval' ? {...timing({...body, intervalMinutes: 1440}), ...(/^\d{2}:\d{2}$/.test(String(body.at || '')) ? {at: body.at} : {}), ...(cleanZone(body.tz) ? {tz: cleanZone(body.tz)} : {})} : {};
-    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0, ...daily};
+    // `outside`: a watch or an event started it, so every turn and draft it leads to is an outside run (spec §10.4).
+    // `input`: the outside text that started it (an event's body), quoted into a role step's message, never obeyed.
+    const input = typeof body.input === 'string' ? cleanText(body.input, MAX_PLAYBOOK_INPUT) : '';
+    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0, ...daily, ...(body.outside === true ? {outside: true} : {}), ...(input ? {input} : {})};
   },
   notification: body => ({
     notificationId: cleanText(body.notificationId, 64) || null,
@@ -114,6 +119,16 @@ const PAYLOAD_KINDS = {
  * every one of them, in all five places it is read (`enqueueTask`, `claimTasks`, `requeue`, `pauseAllSchedules`,
  * `resumeAllSchedules`), so a new kind cannot be added to the queue and quietly escape the switch (spec §8.1, §17). */
 export const SELF_ACTING_KINDS = ['bot-task', 'timer', 'playbook'];
+
+/** The step a playbook goes on with after a role turn: `{goalId, playbook, version, step, outside?}`, or null. */
+function playbookThen(value) {
+  if (!value || typeof value !== 'object') return null;
+  const goalId = cleanText(value.goalId, 64), playbook = cleanText(value.playbook, 64);
+  if (!goalId || !playbook || !Number.isInteger(value.step) || value.step < 0) return null;
+  const input = typeof value.input === 'string' ? cleanText(value.input, MAX_PLAYBOOK_INPUT) : '';
+  return {goalId, playbook, version: Number.isInteger(value.version) ? value.version : 1, step: value.step, ...(value.outside === true ? {outside: true} : {}), ...(input ? {input} : {})};
+}
+const MAX_PLAYBOOK_INPUT = 3000;
 
 export function fail(message, status = 400) {
   throw Object.assign(new Error(message), {status});

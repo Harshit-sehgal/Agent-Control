@@ -12,7 +12,7 @@
  * Each gap is drawn on its own, so approving a batch of five chains them 5 to 15 minutes apart instead of bunching
  * them. `random` is injected so a test can pin it and the demo can keep it reproducible.
  */
-import {ceilingsOf} from './goals.js?v=4c5bcf3cf6';
+import {ceilingsOf} from './goals.js?v=a6de95e422';
 
 /** The status chain of one item (spec §8.2). `unknown` is a send that may have happened: never resent. */
 export const ITEM_STATUSES = ['draft', 'approved', 'scheduled', 'sending', 'sent', 'failed', 'unknown', 'cancelled'];
@@ -333,10 +333,11 @@ export function itemActionProblem(action) {
  * over the account, the call and every parameter by `src/outbox.js`, which has the canonical JSON encoder. */
 /** A new item. It starts as a draft unless the caller names another open status: a restore or a test may need an item
  * that is already approved or scheduled, and a status outside the chain is never accepted. */
-export function draftItem({goalId, lane, account, action, title = '', preview = '', status = 'draft', now = Date.now(), makeId}) {
+export function draftItem({goalId, lane, account, action, title = '', preview = '', status = 'draft', botId = null, now = Date.now(), makeId}) {
   return {
     id: makeId(),
     goalId, lane, account, action,
+    ...(typeof botId === 'string' && botId ? {botId} : {}),
     title: String(title).slice(0, 200),
     preview: String(preview).slice(0, 500),
     status: ITEM_STATUSES.includes(status) ? status : 'draft',

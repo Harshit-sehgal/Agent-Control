@@ -5,24 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=4c5bcf3cf6';
-import {botStatus, botIsManager} from './ui-company.js?v=4c5bcf3cf6';
-import {primaryOf} from './company.js?v=4c5bcf3cf6';
-import {resetModelSearch} from './ui-admin.js?v=4c5bcf3cf6';
-import {esc, icon, field,  clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=4c5bcf3cf6';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=4c5bcf3cf6';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=4c5bcf3cf6';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=4c5bcf3cf6';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=4c5bcf3cf6';
-import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=4c5bcf3cf6';
-import {sendChat} from './ui-chat.js?v=4c5bcf3cf6';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=4c5bcf3cf6';
+import {SHAPES, COLORS, face} from './ui-face.js?v=a6de95e422';
+import {botStatus, botIsManager} from './ui-company.js?v=a6de95e422';
+import {primaryOf} from './company.js?v=a6de95e422';
+import {resetModelSearch} from './ui-admin.js?v=a6de95e422';
+import {esc, icon, field,  clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=a6de95e422';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=a6de95e422';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=a6de95e422';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=a6de95e422';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=a6de95e422';
+import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=a6de95e422';
+import {sendChat} from './ui-chat.js?v=a6de95e422';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=a6de95e422';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
   newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows, ownsGoals,
-} from './ui-profile-model.js?v=4c5bcf3cf6';
-import {WATCH_EVERY} from './watches.js?v=4c5bcf3cf6';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine,  versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=4c5bcf3cf6';
+} from './ui-profile-model.js?v=a6de95e422';
+import {WATCH_EVERY} from './watches.js?v=a6de95e422';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine,  versionRows, laneRows, standupState, standupWords, GOAL_CONTROLS} from './ui-goal.js?v=a6de95e422';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -668,6 +668,7 @@ export function goalPage(route) {
   const back = roundBtn('back', 'Back', 'back-to-list', {});
   if (!view) return `<section class="pg goal">${bar(back)}<div class="pg-body"><p class="pr-note">That goal is no longer here.</p></div></section>`;
   const {goal, ceilings, budget, bots} = view;
+  const standup = standupState(store.state, goal.id);
   const state = goal.status === 'active' ? 'Running' : goal.status === 'paused' ? 'Paused' : 'Archived';
   // Every button below calls an owner-only route, so only the owner sees it; anyone else reads the page.
   const own = ownsGoals(store.state, {demo: typeof document !== 'undefined' && isStaticDemo()}), ctl = html => (own ? html : '');
@@ -685,7 +686,7 @@ export function goalPage(route) {
       <span class="gl-name">${esc(row.title)}</span>
       <span class="gl-value">${esc(row.words)}${row.when ? ` <small>${esc(row.when)}</small>` : ''}</span>
       ${row.lane ? `<span class="gl-lane">${esc(row.lane)}</span>` : ''}
-      ${ctl(row.canApprove || row.canSendNow || row.canDrop ? `<span class="gl-acts">${row.canApprove ? `<button class="mini" data-action="outbox-approve" data-id="${esc(row.id)}">Approve</button>` : ''}${row.canSendNow ? `<button class="mini" data-action="outbox-send" data-id="${esc(row.id)}" data-goal="${esc(goal.id)}">Send now</button>` : ''}${row.canDrop ? `<button class="mini" data-action="outbox-drop" data-id="${esc(row.id)}">Drop</button>` : ''}</span>` : '')}
+      ${ctl(row.canApprove || row.canEdit || row.canSendNow || row.canDrop ? `<span class="gl-acts">${row.canApprove ? `<button class="mini" data-action="outbox-approve" data-id="${esc(row.id)}">Approve</button>` : ''}${row.canEdit ? `<button class="mini" data-action="outbox-edit" data-id="${esc(row.id)}">Edit</button>` : ''}${row.canSendNow ? `<button class="mini" data-action="outbox-send" data-id="${esc(row.id)}" data-goal="${esc(goal.id)}">Send now</button>` : ''}${row.canDrop ? `<button class="mini" data-action="outbox-drop" data-id="${esc(row.id)}">Drop</button>` : ''}</span>` : '')}
     </li>`).join('');
   const timers = timerRows(store.state, goal.id).map(row => `<li class="gl-row" data-timer="${esc(row.id)}">
       <span class="gl-name">${esc(row.label)}</span>
@@ -745,8 +746,8 @@ export function goalPage(route) {
       <span class="gl-name">${esc(c.what)}</span><span class="gl-value">${esc(c.when)}</span>
       <span class="gl-acts">${own && c.undo ? `<button class="mini" data-action="free-change-undo" data-id="${esc(c.id)}" data-goal="${esc(goal.id)}">Undo</button>` : ''}</span>
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">None yet.</span></li>'}</ul>
-    <p class="pr-note gl-standup">The stand-up runs daily under its own key. ${esc(GOAL_CONTROLS.standup)}
-      ${ctl(`<button class="mini" data-action="goal-standup" data-goal="${esc(goal.id)}">Run it now</button>`)}</p>
+    <p class="pr-note gl-standup">${esc(standupWords(standup))}. ${esc(GOAL_CONTROLS.standup)}
+      ${ctl(`<button class="mini" data-action="goal-standup-move" data-goal="${esc(goal.id)}">${standup.on ? 'Move or turn off' : 'Turn on'}</button><button class="mini" data-action="goal-standup" data-goal="${esc(goal.id)}">Run it now</button>`)}</p>
   </div></section>`;
 }
 

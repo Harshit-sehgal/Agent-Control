@@ -17,8 +17,8 @@
  * survives even with no AI provider. `mergeConsolidation` applies the result of
  * one model-written consolidation pass. Both are pure and bounded.
  */
-import {cleanText} from './core.js?v=4c5bcf3cf6';
-import {botSettings} from './bot-settings.js?v=4c5bcf3cf6';
+import {cleanText} from './core.js?v=a6de95e422';
+import {botSettings} from './bot-settings.js?v=a6de95e422';
 
 export const MEMORY_VERSION = 1;
 export const MAX_RULES = 50;
