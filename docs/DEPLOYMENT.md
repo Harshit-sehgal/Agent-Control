@@ -127,7 +127,9 @@ environment (`agent/child-env.mjs`: path, home, user, locale, terminal, temp and
 XDG folders, display, proxies and CA files) plus `CLAUDE_CONFIG_DIR`,
 `CLAUDE_CODE_OAUTH_TOKEN` and `CODEX_HOME`, so no API key, OAuth client secret
 or SMTP setting of the server reaches it, and the plan is what gets used.
-Chrome and stdio MCP servers get the same list without the three sign-in names. App actions
+Chrome and stdio MCP servers get the same list without the three sign-in names.
+The device process the server starts gets the list, the three sign-in names and
+its own `AGENT_*` and `BROWSER_*` settings (`deviceEnv`), nothing else. App actions
 (hand-offs, asks, creating bots, the browser) still travel as text fences, as for
 any bot.
 

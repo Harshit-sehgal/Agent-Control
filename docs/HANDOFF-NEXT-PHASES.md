@@ -493,7 +493,7 @@ page. It may be new UI.
    - Stats are computed in code: count, sum, median, by hour or weekday.
    - Backups carry `tables.records` with a cap and a `recordsLeftOut` list. A restore checks each row.
 10. Outside marks per field: every non-`number` field a marked run wrote is `outside: true`.
-    - A run handed a marked field is `outsideRecord`.
+    - No path hands record rows to a model yet, so there is no reader mark; a path that does must mark its run outside.
     - Numbers and code-computed aggregates are inside data.
     - Group labels are inside only for a number, a time bucket or a declared `enum`. Other values count as `other`.
     - Write it as an allow-list.
@@ -1014,7 +1014,7 @@ undo of free changes".
 
 - After Phase 7: blueprints, the diff and the apply route.
 - After Phase 4: the stand-up under `goal:<id>:standup`, handed inside data only.
-- The outside marks: `tainted`, `outsideRead`, `outsideInput`, `outsideMemory`, and `outsideRecord` from Phase 4.
+- The outside marks: `tainted`, `outsideRead`, `outsideInput`, `outsideMemory` and `readOldChat` (the planned `outsideRecord` was dropped: no path hands rows to a model).
 - The sorting is **not built yet; spec §10.2**.
 
 #### What must be built

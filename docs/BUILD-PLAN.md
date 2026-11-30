@@ -242,9 +242,9 @@ work should be added as a fresh section.
 - [x] 4. Goal v0: one goal as one group with brief, ceilings and budget; records with a key and outside marks; notes; the stand-up under its own key; the outbox table with approve-each and batch cards; `timer` and `playbook` task kinds held by the kill switch; lanes; restore rules; the `goal` activity kind and health checks
 - [x] 5. Connector accounts: several connections per app, pinned per bot
 - [x] 6. Reading: plain first, content types, safe redirects, `look` and images, images on handoffs
-- [x] 7. Blueprints you apply: validation, dry run, the diff card, a server apply route, versions, failing playbooks paused; watch and event playbooks
+- [x] 7. Blueprints you apply: validation, dry run, the diff card, a server apply route, versions, failing playbooks paused; watch, event and one-shot timer playbooks that go on after a role turn (only `role` steps run; the other step kinds are accepted and do nothing yet)
 - [x] 8. Services and skills: profiles whose `allowed` only narrows, the action vocabulary, the access ladder, confirmed rule summaries, every skill approved once, `actionPaths` set by you; intake; browser outbox items as trusted skills (check-first execution, `sent` only on the after-check; plan and rules in `shared/services.js`, sending in `src/outbox.js`, device in `agent/browser.mjs`)
-- [x] 9. Free changes: free / power / never, only from the stand-up's own run, 5 a day, undo
+- [x] 9. Free changes: free / power / never (a role's job edit is free), applied by themselves only from a run in the stand-up's chat that read nothing from outside, 5 a day, an Undo that reverts the blueprint and the team. The daily stand-up builds its line in code with no model call, so it makes no free changes itself yet
 - [x] 10. Goal templates
 
 ## Audit fixes, 30 Nov 2026
@@ -260,6 +260,9 @@ work should be added as a fresh section.
 - [x] Message search runs over every stored message (`GET /api/search/messages`), an old hit opens by reading back, and lines loaded by scrolling up survive polls; viewers may scroll back
 - [x] A restore keeps blueprint versions, older inline versions move to `goal_versions`, and an own `__proto__` key keeps its shape
 - [x] The CLIs, Chrome and MCP servers get an allowlisted environment (`agent/child-env.mjs`), and Chrome is driven over `--remote-debugging-pipe`
+- [x] The device process the server starts gets an allowlisted environment too (`deviceEnv`)
+- [x] Outbox Edit changes an item's title, preview and arguments or parameters and hashes the new payload; a timer naming `wake` or `device` is refused where it is made
+- [x] A blueprint role's browser account and connections are applied; moving or adding a bot reads the goal's Bots ceiling; an archived goal's runs keep its `goalId`; `outsideRecord` is gone
 - [x] A CLI that crashes at startup reports `broken` with its reason, and codex refusing a model id is `model-not-found`
 - [x] A page past its deadline stops before its next step and says if a click had gone out, and a takeover extends the page's deadline until the hand back
 - [x] A `read` step shows nothing of a tagged secret contenteditable, and a local model at `[::ffff:127.0.0.1]` is allowed

@@ -176,8 +176,10 @@ replay cache reject replays; agents run only permission-gated task kinds.
   must always be seen first.
 - The `claude` and `codex` CLIs, Chrome and stdio MCP servers that the device
   starts get only an allowlisted environment (`agent/child-env.mjs`), so the
-  server's keys and OAuth client secrets do not reach them; the device process
-  itself still inherits the server's environment. Chrome is driven over
+  server's keys and OAuth client secrets do not reach them. The device process
+  the server starts itself (`src/local-agent.js`) gets the same list plus its
+  own `AGENT_*` and `BROWSER_*` settings and the CLI sign-in names
+  (`deviceEnv`). Chrome is driven over
   `--remote-debugging-pipe`, so no DevTools port is open to other local
   processes.
 - Workspaces are separated by database file, and a session can only reach the
