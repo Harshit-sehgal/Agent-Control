@@ -33,6 +33,7 @@ import {activityPage} from './activity-log.js';
 import {withLocalLock} from './locks.js';
 import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js';
 import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js';
+import {undoFreeChange, FREE_REFUSALS} from './free-changes.js';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -671,12 +672,16 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/free-changes\/([A-Za-z0-9_-]+)\/undo$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
     if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
-    const change = Object.values(goal.freeChanges || {}).find(c => c.id === m[2]);
-    if (!change) throw Object.assign(new Error('That free change is no longer kept.'), {status: 404});
-    if (change.undoneAt) throw Object.assign(new Error('That change has already been put back.'), {status: 409});
-    change.undoneAt = new Date().toISOString();
+    // The same rule the server reads: the part must still be what the free change left, and it goes back once.
+    const out = undoFreeChange(goal, m[2]);
+    if (!out.ok) throw Object.assign(new Error(out.reason === 'applied' ? 'That change has already been put back.' : FREE_REFUSALS[out.reason] || 'That free change is no longer kept.'), {status: out.reason === 'gone' ? 404 : 409});
+    if (out.blueprint) {
+      goal.versions = [...(goal.versions || []), {version: (goal.blueprintVersion || 0) + 1, at: new Date().toISOString(), blueprint: goal.blueprint || emptyBlueprint()}].slice(-50);
+      goal.blueprint = out.blueprint;
+      goal.blueprintVersion = (goal.blueprintVersion || 0) + 1;
+    }
     save(state);
-    return {ok: true, change};
+    return {ok: true, change: out.change};
   }
   // A service's acting paths: a navigation to one of them always asks, whatever the profile's `update` says.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/action-paths$/)) && method === 'POST') {

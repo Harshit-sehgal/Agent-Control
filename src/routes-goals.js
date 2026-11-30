@@ -7,16 +7,16 @@
 import crypto from 'node:crypto';
 import {fail} from './http.js';
 import {logActivity} from '../shared/activity-log.js';
-import {makeGoal, MAX_GOALS, MAX_VERSIONS, ceilingsOf, ceilingChanges, refuseCeiling, refuseMove, goalOfGroup, standupKey} from '../shared/goals.js';
+import {makeGoal, MAX_GOALS, ceilingsOf, ceilingChanges, refuseCeiling, refuseMove, goalOfGroup, standupKey} from '../shared/goals.js';
 import {upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats} from './records.js';
-import {keepVersion, versionOf, versionIndex} from './goal-versions.js';
+import {versionOf, versionIndex} from './goal-versions.js';
 import {collectionShape} from '../shared/records-rules.js';
 import {addItem, itemsOf, itemOf, answerItem, armLane, armGoal, sendOne, laneRefusal, cancelTimersOf, moveItemSlot} from './outbox.js';
-import {runStandup, undoFreeChangeFlow, standupSchedule, setStandup} from './standup.js';
+import {runStandup, standupSchedule, setStandup} from './standup.js';
+import {applyBlueprintIn, undoFreeChangeIn} from './goal-apply.js';
 import {freeChangeLines, FREE_REFUSALS} from '../shared/free-changes.js';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, roleToBot, runtimeParts, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
 import {enqueueTask} from '../shared/tasks.js';
-import {schedulePlaybooks} from './timers.js';
 import {MIN_TIMER_MS, MAX_TIMER_MS} from '../shared/goals.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate, installPlan, goalTemplate, MAX_GOAL_TEMPLATES} from '../shared/goal-templates.js';
 import {intake} from '../shared/intake.js';
@@ -285,58 +285,13 @@ export function goalRoutes(router) {
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
     // The card is bound to what it showed: a diff that moved since is a fresh card, never a silent apply.
     if (typeof body.hash === 'string' && body.hash !== blueprintHash(goal.blueprint || emptyBlueprint(), changes)) fail(BLUEPRINT_REFUSALS.changed, 409);
-    const group = groupOf(c, goal.groupId);
-    const ops = botOps(next, {group, limits: ceilings, workspace: c.store.readonly()});
+    const ops = botOps(next, {group: groupOf(c, goal.groupId), limits: ceilings, workspace: c.store.readonly()});
     if (!ops.ok) fail(ops.problems[0], 409);
-    // One update: the bots, the goal's blueprint and its versions all land together or not at all.
-    const store = c.store;
-    const out = await store.update(s => {
-      const live = s.goals.find(g => g.id === goal.id);
-      const liveGroup = s.groups.find(g => g.id === goal.groupId);
-      const idByKey = new Map();
-      const applied = [];
-      for (const op of ops.ops) {
-        if (op.op === 'update') {
-          const bot = liveGroup.bots.find(b => b.id === op.botId);
-          if (bot) { bot.instructions = String(op.role.job).slice(0, 4000); idByKey.set(op.role.key, bot.id); applied.push({op: 'update', botId: bot.id}); }
-        } else if (op.op === 'create') {
-          // Checked again inside the update: a bot made elsewhere since the check must not share the new id.
-          if (s.groups.some(g => (g.bots || []).some(b => b.id === op.role.key))) throw Object.assign(new Error(`The role \`${op.role.key}\` has the id of a bot that already exists. Give the role another key.`), {status: 409});
-          const made = roleToBot(op.role, {idByKey, groupId: liveGroup.id});
-          // Only a role's own words and manager: no permission, account or connection comes from a blueprint.
-          liveGroup.bots.push({id: made.id, name: made.name, instructions: made.instructions, type: 'custom', settings: made.settings});
-          idByKey.set(op.role.key, made.id);
-          applied.push({op: 'create', botId: made.id});
-        } else if (op.op === 'retire') {
-          const at = liveGroup.bots.findIndex(b => b.id === op.botId);
-          if (at >= 0) { liveGroup.bots.splice(at, 1); applied.push({op: 'retire', botId: op.botId}); }
-        }
-      }
-      // A create whose manager had not been made yet is fixed in a second pass, so a chain reports correctly.
-      // A role is found by the bot it became (`idByKey`), not by a bot whose id happens to be its key: a bot matched by
-      // its name keeps its own id and still gets its manager.
-      for (const role of next.roles || []) {
-        const bot = liveGroup.bots.find(b => b.id === idByKey.get(role.key));
-        if (bot && role.reportsTo) bot.settings = {...(bot.settings || {}), reportsTo: idByKey.get(role.reportsTo) || null};
-      }
-      // The parts the runtime reads, in its own shape: the lanes `laneSettings` paces and the playbooks a step walks.
-      const parts = runtimeParts(next, live);
-      live.lanes = parts.lanes;
-      live.playbooks = parts.playbooks;
-      // Each playbook with a daily trigger gets its schedule; one the blueprint dropped stops.
-      schedulePlaybooks(s, live);
-      // The stand-up's daily schedule, if the goal has none yet (one the owner turned off is not brought back).
-      if (!(s.tasks || []).some(t => t.idempotencyKey === `standup:${live.id}`)) enqueueTask(s, standupSchedule(live, {state: s}));
-      // The versions: the previous document is kept in its own table (a blueprint each, so keeping them in this document
-      // meant re-serialising half a megabyte on every store update), and this record keeps only the number and when.
-      const nextVersion = (live.blueprintVersion || 0) + 1;
-      keepVersion(store, live.id, {version: nextVersion, blueprint: live.blueprint || emptyBlueprint()});
-      live.versions = [...(live.versions || []), {version: nextVersion, at: new Date().toISOString()}].slice(-MAX_VERSIONS);
-      live.blueprint = next;
-      live.blueprintVersion = (live.blueprintVersion || 0) + 1;
-      live.updatedAt = new Date().toISOString();
-      logActivity(s, {kind: 'goal', text: `Blueprint applied: ${changes.length} change${changes.length === 1 ? '' : 's'} to ${live.title}`});
-      return {applied, version: live.blueprintVersion};
+    // One update: the bots, the goal's blueprint and its versions all land together or not at all (src/goal-apply.js).
+    const out = await c.store.update(s => {
+      const applied = applyBlueprintIn(s, c.store, goal.id, next);
+      logActivity(s, {kind: 'goal', text: `Blueprint applied: ${changes.length} change${changes.length === 1 ? '' : 's'} to ${goal.title}`});
+      return applied;
     });
     return {...out, changes};
   });
@@ -355,7 +310,7 @@ export function goalRoutes(router) {
   // field since, because a change the owner applied is never undone by itself (spec §10.2 step 6).
   router.add('POST', '/api/goals/:goal/free-changes/:id/undo', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);
-    const out = await undoFreeChangeFlow(c.store, goal.id, c.params.id);
+    const out = await c.store.update(s => undoFreeChangeIn(s, c.store, goal.id, c.params.id));
     if (!out.ok) fail(FREE_REFUSALS[out.reason] || 'That free change is no longer kept.', out.reason === 'owner-later' ? 409 : 404);
     return {ok: true, change: out.change};
   });

@@ -7,7 +7,8 @@
 import {briefingMessage} from '../shared/briefing.js';
 import {scheduleRunEnded} from '../shared/schedules.js';
 import {randomUUID} from 'node:crypto';
-import {blueprintLine} from '../shared/blueprints.js';
+import {blueprintLine,parseBlueprintBlock} from '../shared/blueprints.js';
+import {applyFreeChanges} from './goal-apply.js';
 import {createRun,createEnvelope,declinedOf,runNote,planHandoffs,handoffTargets,instructLead,wakeBots,assessTask,summonableGuests,mayHandoff,chatKeyFor,chatIsBusy,rosterFor,previousFor,enlist,promisesAction,PROMISE_NOTE,MAX_HANDOFFS,INTERRUPT_STATUSES as INTERRUPT} from '../shared/coordination.js';
 import {isThread,noteMember} from '../shared/threads.js';
 import {isLead,companyBots} from '../shared/company.js';
@@ -40,7 +41,7 @@ import {parseOffJob,offJobMessage} from '../shared/off-job.js';
 import {STOPPABLE_STATUSES} from '../shared/run-state.js';
 import {botSettings,groupSettings,threadContext} from '../shared/bot-settings.js';
 import {stepsCap,limitsOf,FAIL_STREAK,runBudget} from '../shared/limits.js';
-import {addChatMessages} from '../shared/chats.js';
+import {addChatMessages,goalOfStandup} from '../shared/chats.js';
 import {notesToKeep, stripNoteBlocks} from '../shared/notebook.js';
 import {assertContractOutput} from '../shared/contracts.js';
 import {recordBrowserRequests,stripBrowserBlocks,isSearchPage,parseBrowserRequests,MAX_BROWSER_DEPTH,OPEN_REQUEST_STATUSES} from '../shared/bot-browser.js';
@@ -169,6 +170,7 @@ export async function queueGroupRun(store,{groupId,message,directBotId=null,chec
   // completion re-arms the task, and the retry used to queue the same message a
   // second time - a duplicate line in the chat and a second paid run.
   if(taskId){const prior=snapshot.groupRuns?.find(r=>r.taskId===taskId);if(prior)return {runId:prior.id,status:prior.status,deduped:true};}
+  // No goalId here: the chat key only decides busyness in the company group, and a stand-up key falls back to the team's.
   if(chatIsBusy(snapshot.groupRuns,probe,chatKeyFor(probe,{chatKey,directBotId}))){
     // A person's message waits for the bot to be free and then runs (src/follow-ups.js); a timer retries on its own.
     if(wait){let held=null;await store.update(s=>{held=holdFollowUp(s,{groupId,chatKey,directBotId,message:clean(message),checkpoints});});if(held)return {runId:held.runId,status:'waiting'};}
@@ -464,7 +466,13 @@ async function runGroupInner(store,id,executor){
         // A lead's `blueprint` block becomes the change card in the goal's group chat, and the document never reaches the
         // chat text (spec §10.2 step 2). Only a goal's group carries one.
         const goalHere=(s.goals||[]).find(g=>g.groupId===live.groupId&&g.status!=='archived')||null;
-        if(goalHere&&body.includes('```blueprint')){const line=blueprintLine(stripConnectorBlocks(body),goalHere,{botName:bot.name,makeId:randomUUID,now:stamp()});if(line){addChatMessages(s,live.chatKey||`team-${live.groupId}`,[line],{trusted:true});}}
+        // In the stand-up's own chat, the free changes apply by themselves first (spec §10.2's second step), unless the run
+        // read anything from outside; the card then shows only what is still the owner's.
+        if(goalHere&&body.includes('```blueprint')){const reply=stripConnectorBlocks(body);
+          if(goalOfStandup(live.chatKey)===goalHere.id){const marked=outsideRead(s,{runId:id,chatKey:live.chatKey,botId:bot.id,outsideInput:live.outsideInput===true})||browsed.records.length>0||conn.calls.length>0||live.outsideMemory===true||live.readOldChat===true||live.tainted===true;
+            try{applyFreeChanges(s,store,goalHere.id,parseBlueprintBlock(reply),{marked,by:bot.name});}catch(error){console.error('Free change:',error.message);}}
+          // The card goes to the group chat when the run was the stand-up's: that chat is the goal's home, and the owner reads it.
+          const line=blueprintLine(reply,goalHere,{botName:bot.name,makeId:randomUUID,now:stamp()});if(line){addChatMessages(s,goalOfStandup(live.chatKey)?`team-${live.groupId}`:live.chatKey||`team-${live.groupId}`,[line],{trusted:true});}}
         // A schedule runs with nobody watching: a site that signed it out is said to the owner now, once per site
         // per run, instead of waiting in a chat nobody opens (src/health-watch.js).
         // An account bot whose account already has an open sign-in card says nothing more: that card is the notice. Nor
