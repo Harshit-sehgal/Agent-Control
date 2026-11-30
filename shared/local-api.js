@@ -5,7 +5,7 @@
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
 import {briefingMessage} from './briefing.js';
-import {laneSettings, batchCard, answerItem} from './outbox.js';
+import {laneSettings, batchCard, answerItem, editItem} from './outbox.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js';
 import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove, goalFull} from './goals.js';
 import {intake} from './intake.js';
@@ -539,7 +539,10 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     if (!item) throw Object.assign(new Error('That draft was not found.'), {status: 404});
     const out = answerItem(item, String(body.answer || ''));
     if (out.refusal) throw Object.assign(new Error(out.refusal), {status: 409});
-    Object.assign(item, out, {updatedAt: new Date().toISOString()});
+    // An edit with changes saves the item's own fields back, by the server's rule (shared/outbox.js `editItem`).
+    const edited = body.answer === 'edit' && body.changes && typeof body.changes === 'object' ? editItem(item, body.changes) : null;
+    if (edited?.refusal) throw Object.assign(new Error(edited.refusal), {status: 400});
+    Object.assign(item, edited || {}, out, {updatedAt: new Date().toISOString()}, body.answer === 'edit' ? {approval: null, fireAt: null, scheduledAt: null} : {});
     save(state);
     return {item, card: goal ? batchCard(goal, (state.outboxItems || []).filter(i => i.goalId === goal.id)) : null};
   }

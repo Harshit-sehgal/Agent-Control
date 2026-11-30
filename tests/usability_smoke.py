@@ -3375,6 +3375,15 @@ async def real_goal_start_approve_schedule(page, base):
     await page.locator('#main .cv-goal').click()
     row = page.locator('#main .pg.goal li[data-item]', has_text='Intro to Acme')
     await expect(row).to_contain_text('Waiting for you')
+    # Edit opens the item's own fields and saves them back as a draft.
+    await row.locator('[data-action="outbox-edit"]').click()
+    await page.locator('#outbox-edit-form input[name="arg:to"]').fill('ceo@acme.example.test')
+    await page.locator('#outbox-edit-form [type=submit]').click()
+    await expect(page.locator('#toast')).to_contain_text('Saved as a draft')
+    edited = await page.evaluate("g => window.AGENT_API(`/api/goals/${g}/outbox`)", goal['id'])
+    assert next(i for i in edited['items'] if i['title'] == 'Intro to Acme')['action']['connector']['args']['to'] == 'ceo@acme.example.test'
+    row = page.locator('#main .pg.goal li[data-item]', has_text='Intro to Acme')
+    await expect(row).to_contain_text('Waiting for you')
     await row.locator('[data-action="outbox-approve"]').click()
     await expect(page.locator('#toast')).to_contain_text('Approved')
     item = next(i for i in (await api_state(page))['outboxItems'] if i['title'] == 'Intro to Acme')

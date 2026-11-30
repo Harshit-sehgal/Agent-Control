@@ -284,6 +284,73 @@ export function answerItem(item, answer, {now = Date.now()} = {}) {
   return {status: 'cancelled', cancelledAt: new Date(now).toISOString()};
 }
 
+/** Where an item's editable values live: a connector call's arguments, or a skill's parameters. */
+const valuesOf = action => (action?.connector ? {key: 'args', values: action.connector.args || {}} : action?.skill ? {key: 'params', values: action.skill.params || {}} : {key: null, values: {}});
+
+/** The fields Edit opens (spec §8.2): the item's title and preview, and each argument of its call (or parameter of its
+ * skill) by name. A value that is not text is shown as JSON and read back as its own type. The connector, the tool, the
+ * skill and its version, the lane and the account are not fields: changing those is a new item, not an edit. */
+export function editFields(item) {
+  const {values} = valuesOf(item?.action);
+  return [
+    {name: 'title', label: 'Title', value: String(item?.title ?? ''), type: 'string'},
+    {name: 'preview', label: 'Preview', value: String(item?.preview ?? ''), type: 'string'},
+    ...Object.entries(values).map(([key, value]) => ({
+      name: `arg:${key}`, label: key,
+      type: typeof value === 'string' ? 'string' : typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'json',
+      value: typeof value === 'string' ? value : JSON.stringify(value),
+    })),
+  ];
+}
+
+/** The Edit form's values back as changes `editItem` reads: each field in its own type. Returns the changes, or
+ * `{refusal}` naming the field that does not read. */
+export function editChanges(item, form = {}) {
+  const {key} = valuesOf(item?.action);
+  const out = {};
+  const values = {};
+  for (const field of editFields(item)) {
+    if (!Object.hasOwn(form, field.name)) continue;
+    const raw = String(form[field.name] ?? '');
+    let value = raw;
+    if (field.type === 'number') { value = Number(raw); if (raw.trim() === '' || !Number.isFinite(value)) return {refusal: `${field.label} must be a number.`}; }
+    else if (field.type === 'boolean') { if (!['true', 'false'].includes(raw.trim())) return {refusal: `${field.label} must be true or false.`}; value = raw.trim() === 'true'; }
+    else if (field.type === 'json') { try { value = JSON.parse(raw); } catch { return {refusal: `${field.label} is not valid JSON.`}; } }
+    if (field.name.startsWith('arg:')) values[field.name.slice(4)] = value;
+    else out[field.name] = value;
+  }
+  if (key && Object.keys(values).length) out[key] = {...valuesOf(item.action).values, ...values};
+  return out;
+}
+
+/** An edit to one item (spec §8.2): its title, its preview, and its call's arguments or its skill's parameters, each one
+ * the item already has. Anything else is refused, so an edit can never re-point a send at another connector, tool, skill,
+ * lane or account. Returns `{title, preview, action}` (the caller sends the item back to draft and hashes it again), or
+ * `{refusal}`. */
+export function editItem(item, changes = {}) {
+  const refused = answerItem(item, 'edit');
+  if (refused.refusal) return {refusal: refused.refusal};
+  const {key, values} = valuesOf(item.action);
+  const allowed = new Set(['title', 'preview', ...(key ? [key] : [])]);
+  const other = Object.keys(changes || {}).filter(k => !allowed.has(k));
+  if (other.length) return {refusal: `An edit changes only the title, the preview and the ${key === 'params' ? 'skill\'s parameters' : 'call\'s arguments'}: \`${other[0]}\` is not one of them.`};
+  let action = item.action;
+  if (key && changes[key] !== undefined) {
+    const given = changes[key];
+    if (!given || typeof given !== 'object' || Array.isArray(given)) return {refusal: 'The arguments are a list of names and values.'};
+    const extra = Object.keys(given).filter(k => !Object.hasOwn(values, k));
+    if (extra.length) return {refusal: `\`${extra[0]}\` is not one of this item's arguments, so an edit cannot add it.`};
+    action = key === 'args' ? {connector: {...item.action.connector, args: {...values, ...given}}} : {skill: {...item.action.skill, params: {...values, ...given}}};
+    const problem = itemActionProblem(action);
+    if (problem) return {refusal: problem};
+  }
+  return {
+    title: changes.title !== undefined ? String(changes.title).slice(0, 200) : item.title,
+    preview: changes.preview !== undefined ? String(changes.preview).slice(0, 500) : item.preview,
+    action,
+  };
+}
+
 /** The status an item shows in words, for the chat line and the goal page. */
 export const STATUS_WORDS = {
   draft: 'Waiting for you',

@@ -16,7 +16,7 @@ import {addChatMessages} from '../shared/chats.js';
 import * as recordsModuleImport from './records.js';
 import {
   ITEM_STATUSES, OPEN_STATUSES, draftItem, answerItem as answerRules, laneSettings, placeSlot, laneHold, laneLine, inQuietWindow,
-  settleOnStart, settleRestored, ITEM_REFUSALS, failedLine, itemActionProblem,
+  settleOnStart, settleRestored, ITEM_REFUSALS, failedLine, itemActionProblem, editItem,
 } from '../shared/outbox.js';
 import {isActive, ceilingsOf, MAX_TIMERS_PER_GOAL, MAX_TIMERS_PER_BOT} from '../shared/goals.js';
 import {enqueueTask, cancelTask} from '../shared/tasks.js';
@@ -201,14 +201,18 @@ export function moveItemSlot(store, item, fireAt) {
  * a drop cancels any timer waiting on it. Approving an item that is already approved or scheduled changes nothing.
  * Approving a skill item stamps the bot that will open its page and that bot's browser account onto it, so the hash
  * the approval covers names both: a different bot or account at the slot is a refusal, never a silent swap. */
-export async function answerItem(store, id, answer, {now: at = Date.now(), by = null} = {}) {
+export async function answerItem(store, id, answer, {now: at = Date.now(), by = null, changes = null} = {}) {
   needsStore(store);
   const item = itemOf(store, id);
   if (!item) fail('That draft was not found.', 404);
   const out = answerRules(item, answer, {now: at});
   if (out.refusal) fail(out.refusal, 409);
   if (answer === 'approve' && item.status !== 'draft') return item;
-  const next = {...item, ...out, updatedAt: new Date(at).toISOString()};
+  // Edit with the owner's changes (spec §8.2): only the item's own title, preview and arguments move, checked by the same
+  // pure rule the demo uses, and the hash below is taken over the new payload.
+  const edited = answer === 'edit' && changes && typeof changes === 'object' ? editItem(item, changes) : null;
+  if (edited?.refusal) fail(edited.refusal, 400);
+  const next = {...item, ...(edited || {}), ...out, updatedAt: new Date(at).toISOString()};
   if (answer === 'approve') {
     next.approval = {mode: by === 'ceiling' ? 'ceiling' : 'item', by, at: new Date(at).toISOString()};
     if (item.action?.skill) {

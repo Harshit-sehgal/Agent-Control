@@ -438,7 +438,7 @@ export function goalRoutes(router) {
     const goal = goalOf(c, c.params.goal);
     const body = (await c.body()) || {};
     if (!itemOf(c.store, c.params.item) || itemOf(c.store, c.params.item).goalId !== goal.id) fail('That draft was not found.', 404);
-    const answered = await answerItem(c.store, c.params.item, String(body.answer || ''), {by: c.actor?.email ?? null});
+    const answered = await answerItem(c.store, c.params.item, String(body.answer || ''), {by: c.actor?.email ?? null, changes: body.answer === 'edit' ? body.changes ?? null : null});
     if (body.answer === 'approve' && answered.status === 'approved') await armLane(c.store, goal.id, answered.lane);
     const item = itemOf(c.store, answered.id);
     await c.store.update(s => { logActivity(s, {kind: 'goal', text: `Outbox ${body.answer}: ${item.title || item.id}`}); return true; });
