@@ -5,9 +5,9 @@
  * message (up to MAX_CHAT_MESSAGES per chat in shared/chats.js) on the server, and over the whole in-memory state in the
  * Pages demo. Every word of the query must appear (in any order); case and accents are ignored. Pure and browser-safe
  * (tests/message-search.test.js). */
-import {esc, plain} from './ui-kit.js?v=bbe810f3a5';
-import {isThread} from './threads.js?v=bbe810f3a5';
-import {controlFence} from './reply-blocks.js?v=bbe810f3a5';
+import {esc, plain} from './ui-kit.js?v=19b9c7228d';
+import {isThread} from './threads.js?v=19b9c7228d';
+import {controlFence} from './reply-blocks.js?v=19b9c7228d';
 
 export const MAX_RESULTS = 40;
 /** What the search route answers with: at most this many hits, for a query cut to `MAX_SEARCH_QUERY` characters. */

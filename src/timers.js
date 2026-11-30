@@ -10,9 +10,9 @@
  */
 import {logActivity} from '../shared/activity-log.js';
 import {ceilingsOf, isActive, nextDailyAt, MIN_TIMER_MS, MAX_TIMER_MS} from '../shared/goals.js';
-import {enqueueTask, cancelTask} from '../shared/tasks.js';
+import {enqueueTask, cancelTask, MAX_TASK_MESSAGE} from '../shared/tasks.js';
 import {parseDuration} from '../shared/outbox.js';
-import {outsideQuote} from '../shared/playbook-rules.js';
+import {outsideQuoteWithin} from '../shared/playbook-rules.js';
 import {laneSettings, laneHold, laneLine, inQuietWindow} from '../shared/outbox.js';
 import {goalZone, ruleHold} from './outbox.js';
 import {FAIL_STREAK} from '../shared/limits.js';
@@ -276,8 +276,12 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
     const botId = [thisStep.bot, thisStep.role].find(id => id && team.some(b => b.id === id)) || null;
     // What started the playbook from outside (an event's body, a watch's change) reaches the turn only inside a quoted
     // block labelled as outside data, never as instructions (spec §8.4).
-    const given = typeof task.payload?.input === 'string' && task.payload.input ? `\n\n${outsideQuote(task.payload.input, {label: 'outside data that started this playbook'})}` : '';
-    const message = `${String(thisStep.message || thisStep.say || `Playbook ${playbook}: your step as ${thisStep.role || thisStep.bot}.`).slice(0, 2000)}${given}`.slice(0, 4000);
+    // The step's words and the quoted input together fit the task's message limit: the words keep up to 1,200 characters
+    // and the quote is cut inside its fence, so it is never cut open and the enqueue is never refused for length.
+    const said = String(thisStep.message || thisStep.say || `Playbook ${playbook}: your step as ${thisStep.role || thisStep.bot}.`).trim().slice(0, 1200);
+    const input = typeof task.payload?.input === 'string' ? task.payload.input : '';
+    const quoted = input ? outsideQuoteWithin(input, MAX_TASK_MESSAGE - said.length - 2, {label: 'outside data that started this playbook'}) : '';
+    const message = quoted ? `${said}\n\n${quoted}` : said;
     // A one-off schedule must name a moment ahead of now, so the turn is queued two seconds out.
     // A step that waits carries the step after it onto the turn (`playbookThen`), and the run's end queues it
     // (`playbookTurnEnded`). A playbook a watch or an event started stays an outside run in every turn it hands.

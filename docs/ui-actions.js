@@ -1,24 +1,25 @@
 /** What the UI can do, as three lookup tables keyed by `data-action`, form id and
  * control id. app.js owns the DOM events and dispatches here; handlers throw on
  * failure and the dispatcher turns that into one toast. */
-import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf, go} from './ui-store.js?v=bbe810f3a5';
-import {toast, closeSheet, openSheet} from './ui-dialogs.js?v=bbe810f3a5';
-import {esc} from './ui-kit.js?v=bbe810f3a5';
-import {intakeCard, goalGroupName} from './ui-profile-model.js?v=bbe810f3a5';
-import {sendChat, streamGroupRun, rerun} from './ui-chat.js?v=bbe810f3a5';
-import {runWithTyping} from './run-follow.js?v=bbe810f3a5';
-import {whoosh, react} from './ui-fx.js?v=bbe810f3a5';
-import {shellActions} from './ui-shell.js?v=bbe810f3a5';
-import {conversationActions, conversationForms, conversationChanges} from './ui-conversation.js?v=bbe810f3a5';
-import {attachBusy, takeAttachments} from './ui-attach.js?v=bbe810f3a5';
-import {profileActions, profileForms, profileChanges, lookChanged, nameTyped, adoptFirstMessage} from './ui-profile.js?v=bbe810f3a5';
-import {settingsActions, settingsChanges, reloadAdminPage} from './ui-settings.js?v=bbe810f3a5';
-import {changePasswordSheet} from './ui-sheets.js?v=bbe810f3a5';
-import {adminActions, adminForms, adminChanges, modelSearchInput, modelSearchKey} from './ui-admin.js?v=bbe810f3a5';
-import {takeoverActions, takeoverForms} from './ui-takeover.js?v=bbe810f3a5';
-import {computerActions, computerForms} from './ui-computer-view.js?v=bbe810f3a5';
-import {catalogSearch} from './ui-connect.js?v=bbe810f3a5';
-import {templateActions, templateForms} from './ui-templates.js?v=bbe810f3a5';
+import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf, go} from './ui-store.js?v=19b9c7228d';
+import {toast, closeSheet, openSheet} from './ui-dialogs.js?v=19b9c7228d';
+import {esc} from './ui-kit.js?v=19b9c7228d';
+import {intakeCard, goalGroupName} from './ui-profile-model.js?v=19b9c7228d';
+import {freeRoleKeys} from './blueprints.js?v=19b9c7228d';
+import {sendChat, streamGroupRun, rerun} from './ui-chat.js?v=19b9c7228d';
+import {runWithTyping} from './run-follow.js?v=19b9c7228d';
+import {whoosh, react} from './ui-fx.js?v=19b9c7228d';
+import {shellActions} from './ui-shell.js?v=19b9c7228d';
+import {conversationActions, conversationForms, conversationChanges} from './ui-conversation.js?v=19b9c7228d';
+import {attachBusy, takeAttachments} from './ui-attach.js?v=19b9c7228d';
+import {profileActions, profileForms, profileChanges, lookChanged, nameTyped, adoptFirstMessage} from './ui-profile.js?v=19b9c7228d';
+import {settingsActions, settingsChanges, reloadAdminPage} from './ui-settings.js?v=19b9c7228d';
+import {changePasswordSheet} from './ui-sheets.js?v=19b9c7228d';
+import {adminActions, adminForms, adminChanges, modelSearchInput, modelSearchKey} from './ui-admin.js?v=19b9c7228d';
+import {takeoverActions, takeoverForms} from './ui-takeover.js?v=19b9c7228d';
+import {computerActions, computerForms} from './ui-computer-view.js?v=19b9c7228d';
+import {catalogSearch} from './ui-connect.js?v=19b9c7228d';
+import {templateActions, templateForms} from './ui-templates.js?v=19b9c7228d';
 
 const adminCtx = {reload: reloadAdminPage};
 const chatId = () => chatKeyOf(store.route);
@@ -93,6 +94,8 @@ export const actions = {
  * same owner-only Check and Apply as any blueprint. If any step is refused, the group is removed again, and the goal goes
  * with it (`removeGroup`), so a failed start leaves nothing half-made; the error says why. */
 async function startGoal({title, brief, ceilings = null, blueprint}) {
+  // Intake and the templates use fixed role keys, and a key becomes its bot's id: rename any another goal's bot owns.
+  blueprint = freeRoleKeys(blueprint, (store.state?.groups || []).flatMap(g => (g.bots || []).map(b => b.id)));
   const group = await api('/api/groups', 'POST', {name: goalGroupName(title), description: String(brief || '').slice(0, 300)});
   if (!group?.id) throw new Error('The goal\'s group could not be made.');
   try {

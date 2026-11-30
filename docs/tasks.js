@@ -6,10 +6,12 @@
  * These transitions are pure and mirror `workflow.js`: the Node worker and the
  * browser-local demo both run them, so the two backends cannot drift.
  */
-import {activity, cleanText} from './core.js?v=bbe810f3a5';
-import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=bbe810f3a5';
+import {activity, cleanText} from './core.js?v=19b9c7228d';
+import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=19b9c7228d';
 
 export const MAX_ATTEMPTS_DEFAULT = 5;
+/** The longest message a scheduled `bot-task` may carry. */
+export const MAX_TASK_MESSAGE = 2000;
 
 /** Wall-clock retry budget: a task keeps retrying until this long after the
  * first failure of the current run, however many attempts that takes. Five
@@ -55,7 +57,7 @@ const PAYLOAD_KINDS = {
     const botId = cleanText(body.botId, 64) || null;
     const message = typeof body.message === 'string' ? body.message.trim() : '';
     if (!message) fail('A scheduled bot task needs a message.');
-    if (message.length > 2000) fail('The message must be 2000 characters or fewer.');
+    if (message.length > MAX_TASK_MESSAGE) fail(`The message must be ${MAX_TASK_MESSAGE} characters or fewer.`);
     if (!['once', 'interval'].includes(body.kind)) fail('Choose once or interval.');
     // A time of day ("08:00") is kept only for the words the owner reads; the clock is `nextAt`.
     const at = /^\d{2}:\d{2}$/.test(String(body.at || '')) ? body.at : null;

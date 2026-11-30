@@ -11,7 +11,7 @@
  * 4. **At most 5 a day, each with one-tap Undo**, and a change the owner applied is never undone by itself.
  */
 
-import {applyPlan, emptyBlueprint, CHANGE_KINDS} from './blueprints.js?v=bbe810f3a5';
+import {applyPlan, emptyBlueprint, CHANGE_KINDS} from './blueprints.js?v=19b9c7228d';
 
 /** The most free changes one goal may make in a day. */
 export const FREE_LIMIT = 5;

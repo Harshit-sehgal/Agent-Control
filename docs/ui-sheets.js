@@ -2,8 +2,8 @@
  * session ends) and the change-password sheet. Everything else that used to be a
  * sheet here (new bot, attach, scheduled task) is a page now (ui-profile.js). A group is made by
  * starting a goal (ui-actions.js); there is no plain New group. */
-import {esc, btn, field} from './ui-kit.js?v=bbe810f3a5';
-import {openSheet} from './ui-dialogs.js?v=bbe810f3a5';
+import {esc, btn, field} from './ui-kit.js?v=19b9c7228d';
+import {openSheet} from './ui-dialogs.js?v=19b9c7228d';
 
 const el = id => document.getElementById(id);
 

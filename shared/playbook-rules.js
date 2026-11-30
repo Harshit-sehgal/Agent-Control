@@ -232,5 +232,21 @@ export function outsideQuote(value, {label = 'outside data', fence = '`'} = {}) 
   return `${mark}${label}\n${text}\n${mark}`;
 }
 
+/** `outsideQuote`, cut so the whole quoted block (fence and label included) is at most `max` characters. The value is
+ * cut, never the fence, so what is left is still fenced as outside data; a cut value ends with a note saying so. */
+export function outsideQuoteWithin(value, max, options = {}) {
+  let text = String(value ?? '');
+  let quoted = outsideQuote(text, options);
+  const note = '\n[cut to fit]';
+  while (quoted.length > max && text) {
+    const over = quoted.length - max;
+    text = text.endsWith(note) ? text.slice(0, -note.length) : text;
+    text = text.slice(0, Math.max(0, text.length - over - note.length));
+    text = text ? text + note : '';
+    quoted = outsideQuote(text, options);
+  }
+  return quoted.length > max ? '' : quoted;
+}
+
 /** The fence a handoff uses for one value, exposed so a caller can quote several inputs consistently. */
 export const quote = outsideQuote;

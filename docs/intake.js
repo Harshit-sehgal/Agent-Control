@@ -7,8 +7,8 @@
  *
  * Pure and browser-safe, so the Pages demo runs the same intake (spec §13.2).
  */
-import {DEFAULT_CEILINGS} from './goals.js?v=bbe810f3a5';
-import {emptyBlueprint} from './blueprints.js?v=bbe810f3a5';
+import {DEFAULT_CEILINGS} from './goals.js?v=19b9c7228d';
+import {emptyBlueprint} from './blueprints.js?v=19b9c7228d';
 
 /** The spec's patterns (§12), by the shape of work rather than a platform. */
 export const PATTERNS = ['monitor', 'digest', 'outreach', 'triage', 'upkeep', 'research', 'booking', 'reporting', 'custom'];
