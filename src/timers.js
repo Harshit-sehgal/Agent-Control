@@ -83,7 +83,7 @@ export async function fireTimer(store, task, {now = Date.now()} = {}) {
   if (hold) {
     const refusal = hold.words;
     let after = '';
-    if (item?.status === 'scheduled' && ['cap', 'quiet', 'paused', 'goal-paused'].includes(hold.kind)) {
+    if (item?.status === 'scheduled' && ['cap', 'quiet', 'paused', 'goal-paused', 'bot'].includes(hold.kind)) {
       const at = await rearmItem(store, item.id, {now});
       after = at ? ` It goes out at ${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC instead.`
         : hold.kind === 'goal-paused' ? ' It waits, approved, until the goal runs again.'

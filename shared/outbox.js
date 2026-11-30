@@ -333,10 +333,11 @@ export function itemActionProblem(action) {
  * over the account, the call and every parameter by `src/outbox.js`, which has the canonical JSON encoder. */
 /** A new item. It starts as a draft unless the caller names another open status: a restore or a test may need an item
  * that is already approved or scheduled, and a status outside the chain is never accepted. */
-export function draftItem({goalId, lane, account, action, title = '', preview = '', status = 'draft', now = Date.now(), makeId}) {
+export function draftItem({goalId, lane, account, action, title = '', preview = '', status = 'draft', botId = null, now = Date.now(), makeId}) {
   return {
     id: makeId(),
     goalId, lane, account, action,
+    ...(typeof botId === 'string' && botId ? {botId} : {}),
     title: String(title).slice(0, 200),
     preview: String(preview).slice(0, 500),
     status: ITEM_STATUSES.includes(status) ? status : 'draft',

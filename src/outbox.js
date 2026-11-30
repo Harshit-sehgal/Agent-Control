@@ -18,7 +18,7 @@ import {
   ITEM_STATUSES, OPEN_STATUSES, draftItem, answerItem as answerRules, laneSettings, placeSlot, laneHold, laneLine, inQuietWindow,
   settleOnStart, settleRestored, ITEM_REFUSALS, failedLine, itemActionProblem,
 } from '../shared/outbox.js';
-import {isActive, ceilingsOf, MAX_TIMERS_PER_GOAL} from '../shared/goals.js';
+import {isActive, ceilingsOf, MAX_TIMERS_PER_GOAL, MAX_TIMERS_PER_BOT} from '../shared/goals.js';
 import {enqueueTask, cancelTask} from '../shared/tasks.js';
 
 const now = () => new Date().toISOString();
@@ -80,7 +80,7 @@ const write = (store, item) => store.run(
      payload_hash=excluded.payload_hash, status=excluded.status, fire_at=excluded.fire_at, timer_id=excluded.timer_id,
      approval=excluded.approval, result=excluded.result, error=excluded.error, updated_at=excluded.updated_at,
      scheduled_at=excluded.scheduled_at, sent_at=excluded.sent_at`,
-  item.id, item.goalId, item.lane ?? null, item.account ?? null, canonical({action: item.action ?? null, title: item.title ?? '', preview: item.preview ?? ''}),
+  item.id, item.goalId, item.lane ?? null, item.account ?? null, canonical({action: item.action ?? null, title: item.title ?? '', preview: item.preview ?? '', ...(item.botId ? {botId: item.botId} : {})}),
   item.payloadHash, item.status, item.fireAt ?? null, item.timerId ?? null,
   item.approval ? JSON.stringify(item.approval) : null, item.result ? JSON.stringify(item.result) : null, item.error ?? null,
   item.createdAt, item.updatedAt, item.scheduledAt ?? null, item.sentAt ?? null,
@@ -125,7 +125,9 @@ export async function addItem(store, body, {now: at = NOW(), makeId = () => cryp
   const state = store.readonly();
   const action = stampService(state, body.action);
   if (action?.skill?.botId && !goalBot(state, goal, action.skill.botId)) fail('The bot that would open this page is not on this goal\'s team.', 400);
-  const item = draftItem({goalId: goal.id, lane: body.lane, account: body.account, action, title: body.title, preview: body.preview, status: body.status, now: at, makeId});
+  // The bot that drafted it, when one did: its timers count against that bot's "Timers a bot" (`draftingBot`).
+  if (body.botId && !goalBot(state, goal, body.botId)) fail('The bot that drafted this is not on this goal\'s team.', 400);
+  const item = draftItem({goalId: goal.id, lane: body.lane, account: body.account, action, title: body.title, preview: body.preview, status: body.status, botId: body.botId || null, now: at, makeId});
   item.payloadHash = payloadHash(item);
   write(store, item);
   if (item.status === 'draft' && ceilingsOf(goal).sendWithoutAsking && !fromOutside && await mayGoWithoutAsking(store, goal, item)) {
@@ -168,6 +170,13 @@ async function mayGoWithoutAsking(store, goal, item) {
   });
 }
 const goalBotsOf = (state, goal) => (state.groups || []).find(g => g.id === goal?.groupId)?.bots || [];
+
+/** The bot an item's timers count against for "Timers a bot": the bot that drafted it, else the bot that would open
+ * its page, else the goal's lead, else its first bot; each only while it is on the goal's team. Null for a goal with no bots. */
+export function draftingBot(state, goal, item) {
+  for (const id of [item?.botId, item?.action?.skill?.botId, goal?.leadBotId]) if (id && goalBot(state, goal, id)) return id;
+  return goalBotsOf(state, goal)[0]?.id || null;
+}
 
 /** Every timer task still waiting to release this item. */
 const timersOfItem = (state, itemId) => (state.tasks || []).filter(t => t.kind === 'timer' && t.payload?.timer?.then?.outbox === itemId && ['queued', 'paused'].includes(t.status));
@@ -335,7 +344,14 @@ export async function armLane(store, goalId, laneKey, {now: at = Date.now(), ran
     // only the owner-editable ceilings, so this one is read here).
     const asked = goal.ceilings?.timersPerGoal;
     const timerCap = Number.isInteger(asked) && asked >= 0 ? Math.min(asked, MAX_TIMERS_PER_GOAL) : MAX_TIMERS_PER_GOAL;
-    let room = timerCap -(s.tasks || []).filter(t => t.kind === 'timer' && t.payload?.goalId === goalId && ['queued', 'paused'].includes(t.status)).length;
+    const waitingTimers = (s.tasks || []).filter(t => t.kind === 'timer' && ['queued', 'paused'].includes(t.status));
+    let room = timerCap - waitingTimers.filter(t => t.payload?.goalId === goalId).length;
+    // "Timers a bot", read like "Timers a goal": each item's timer counts against its drafting bot, with every timer
+    // that bot already has waiting, in any goal.
+    const askedBot = goal.ceilings?.timersPerBot;
+    const botCap = Number.isInteger(askedBot) && askedBot >= 0 ? Math.min(askedBot, MAX_TIMERS_PER_BOT) : MAX_TIMERS_PER_BOT;
+    const perBot = new Map();
+    for (const t of waitingTimers) if (t.payload?.botId) perBot.set(t.payload.botId, (perBot.get(t.payload.botId) || 0) + 1);
     const zone = goalZone(s, goal, lane);
     const iso = new Date(at).toISOString();
     // The lane's last slot in this goal, so a batch chains from where the lane already is.
@@ -344,14 +360,17 @@ export async function armLane(store, goalId, laneKey, {now: at = Date.now(), ran
     const working = items.filter(i => !waiting.has(i.id));
     for (const item of pending) {
       if (room <= 0) { out.held = 'timers'; break; }
+      const botId = draftingBot(s, goal, item);
+      if (botId && (perBot.get(botId) || 0) >= botCap) { out.held = 'timers-bot'; break; }
       const slot = placeSlot(lane, {now: at, lastScheduledAt, random, items: working, zone, except: item.id});
       if (slot.held) { out.held = slot.held; break; }
       lastScheduledAt = slot.fireAt;
       cancelItemTimers(s, item.id);
       // The item waits on a stored task, never on a process timer (spec §3.1, §8.1). Its key is new for every slot
       // drawn, so an item scheduled again after its earlier timer ran gets a timer of its own, not the finished row.
-      const {task} = enqueueTask(s, {kind: 'timer', idempotencyKey: `outbox:${item.id}:${makeId()}`, title: `Send: ${item.title || 'an item'}`, payload: {goalId, botId: null, timer: {at: slot.fireAt, label: item.title || 'Send', then: {outbox: item.id}}}});
+      const {task} = enqueueTask(s, {kind: 'timer', idempotencyKey: `outbox:${item.id}:${makeId()}`, title: `Send: ${item.title || 'an item'}`, payload: {goalId, botId, timer: {at: slot.fireAt, label: item.title || 'Send', then: {outbox: item.id}}}});
       room -= 1;
+      if (botId) perBot.set(botId, (perBot.get(botId) || 0) + 1);
       const next = {...item, status: 'scheduled', fireAt: new Date(slot.fireAt).toISOString(), scheduledAt: iso, updatedAt: iso, timerId: task.id};
       write(store, next);
       working.push(next);

@@ -59,3 +59,32 @@ test('a goal\'s tokens ceiling stops the next model call once the day\'s tokens 
   }), err => err.code === 'goal-budget' && /Tokens a day/.test(err.message));
   assert.equal(own.length, 1);
 });
+
+/* ---------- timersPerBot counts outbox timers against the drafting bot ---------- */
+
+test('an outbox timer is counted against the bot that drafted its item, and "Timers a bot" holds the rest', async t => {
+  const {addItem, armLane} = await import('../src/outbox.js');
+  const store = await rig(t, {
+    groups: [{id: 'home', name: 'Home', description: '', bots: [{id: 'scout', name: 'Scout', instructions: 'x'}, {id: 'lead', name: 'Lead', instructions: 'x'}]}],
+    goals: [{id: 'g1', groupId: 'home', title: 'Leads', status: 'active', leadBotId: 'lead', ceilings: {timersPerBot: 2, actionsPerLanePerDay: 50}, metrics: [], lanes: {mail: {account: 'a@x.test', gap: {minMs: 60000, maxMs: 60000}, cap: 50}}}],
+  });
+  await store.update(s => { s.connectors = [{id: 'google', kind: 'google', name: 'Gmail', status: 'ready'}]; });
+  // Scout already has one timer waiting from elsewhere: it counts.
+  const {enqueueTask} = await import('../shared/tasks.js');
+  const other = await store.update(s => enqueueTask(s, {kind: 'timer', title: 'Elsewhere', payload: {goalId: 'g1', botId: 'scout', timer: {at: Date.now() + 3600000, label: 'x', then: {outbox: 'elsewhere'}}}}).task.id);
+  const body = n => ({goalId: 'g1', lane: 'mail', account: 'a@x.test', botId: 'scout', status: 'approved', title: `Hi ${n}`, action: {connector: {id: 'google', tool: 'gmail.send', args: {to: ['b@x.test']}}}});
+  for (const n of [1, 2, 3]) await addItem(store, body(n));
+  const out = await armLane(store, 'g1', 'mail', {random: () => 0});
+  assert.equal(out.length, 1, 'only one more timer fits under Scout\'s two');
+  assert.equal(out.held, 'timers-bot');
+  const timers = store.read().tasks.filter(x => x.kind === 'timer' && x.id !== other);
+  assert.deepEqual(timers.map(x => x.payload.botId), ['scout'], 'the timer names the drafting bot');
+  // An item with no drafting bot of its own is counted against the bot that would act: the goal's lead.
+  const {draftingBot} = await import('../src/outbox.js');
+  const s = store.read();
+  assert.equal(draftingBot(s, s.goals[0], {}), 'lead');
+  assert.equal(draftingBot(s, s.goals[0], {botId: 'scout'}), 'scout');
+  assert.equal(draftingBot(s, s.goals[0], {botId: 'gone'}), 'lead', 'a bot that left the team no longer counts');
+  // A bot outside the goal's team is never stamped as the drafter.
+  await assert.rejects(addItem(store, {...body(5), botId: 'stranger'}), /not on this goal's team/);
+});

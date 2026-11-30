@@ -193,7 +193,7 @@ export function goalRoutes(router) {
   router.add('POST', '/api/goals/:goal/outbox', 'member', async c => {
     const goal = goalOf(c, c.params.goal);
     const body = (await c.body()) || {};
-    const item = await addItem(c.store, {goalId: goal.id, lane: body.lane, account: body.account, action: body.action, title: body.title, preview: body.preview}, {fromOutside: c.actor?.outside === true});
+    const item = await addItem(c.store, {goalId: goal.id, lane: body.lane, account: body.account, action: body.action, title: body.title, preview: body.preview, botId: typeof body.botId === 'string' ? body.botId : null}, {fromOutside: c.actor?.outside === true});
     return {item};
   });
 
