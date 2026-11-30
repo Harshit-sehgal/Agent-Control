@@ -193,8 +193,9 @@ export async function queueGroupRun(store,{groupId,message,directBotId=null,chec
     const confirm=confirmPlan===undefined?groupSettings(group).confirmPlan:Boolean(confirmPlan);
     const task=instructed.task?{...instructed.task,confirm}:null;
     // A run in a goal's group carries the goal, so its model calls count against that goal's budget (§9.3), and it
-    // records who started it, so a bot may cancel only its own work (§4.2).
-    const goalHere=(s.goals||[]).find(g=>g.groupId===group.id&&g.status!=='archived')||null;
+    // records who started it, so a bot may cancel only its own work (§4.2). An archived goal still holds its bots (a bot
+    // belongs to at most one goal, §9.2), so its runs carry it too: its budget and its ceilings keep binding.
+    const goalHere=(s.goals||[]).find(g=>g.groupId===group.id&&g.status!=='archived')||(s.goals||[]).find(g=>g.groupId===group.id)||null;
     const run=createRun({group,message:messageText,directBotId:instructed.directBotId,makeId:randomUUID,checkpoints:Boolean(checkpoints),chatKey,guests,task,anyway:anyway===true,...(goalHere?{goalId:goalHere.id}:{}),startedBy:{kind:taskId||scheduleId?'schedule':'owner',botId:instructed.directBotId||null}});
     // What the owner typed and asked every bot to remember goes to the company notes before the run reads them.
     if(!taskId&&!scheduleId&&!unattended){const saved=rememberFromOwner(s,messageText);if(saved?.length)run.remembered=saved.map(r=>String(r?.text??r).slice(0,200));}

@@ -80,3 +80,16 @@ test('move-bot and adding a bot both read the goal\'s own bot ceiling, not only 
   assert.equal((await send('POST', '/api/goals/g1/move-bot', {botId: 'spare'})).status, 200);
   assert.equal((await send('POST', '/api/groups/team/bots', {name: 'Extra', instructions: 'More.'})).status, 201);
 });
+
+test('an archived goal\'s runs still carry the goal, so its budget counts and its ceilings keep binding', async t => {
+  const {store} = await rig(t, {goal: {status: 'archived'}});
+  await store.update(s => { s.ai = {providers: [{id: 'p'}], defaultProviderId: 'p'}; s.handsOff = true; });
+  const {queueGroupRun} = await import('../src/coordination.js');
+  const queued = await queueGroupRun(store, {groupId: 'team', message: 'Send the follow-up.', directBotId: 'lead', chatKey: 'team-team'});
+  const run = store.read().groupRuns.find(r => r.id === queued.runId);
+  assert.equal(run.goalId, 'g1', 'the run is counted under its goal');
+  // Hands-off is on and the goal's Send without asking is off: the goal still decides, so a send asks.
+  const {verdict} = await import('../shared/asks.js');
+  const s = store.read();
+  assert.equal(verdict(s, s.groups[0].bots[0], 'send', 'mail.example', {goalId: run.goalId}).verdict, 'ask');
+});
