@@ -246,3 +246,21 @@ work should be added as a fresh section.
 - [x] 8. Services and skills: profiles whose `allowed` only narrows, the action vocabulary, the access ladder, confirmed rule summaries, every skill approved once, `actionPaths` set by you; intake; browser outbox items as trusted skills (check-first execution, `sent` only on the after-check; plan and rules in `shared/services.js`, sending in `src/outbox.js`, device in `agent/browser.mjs`)
 - [x] 9. Free changes: free / power / never, only from the stand-up's own run, 5 a day, undo
 - [x] 10. Goal templates
+
+## Audit fixes, 30 Nov 2026
+- [x] Publishing without asking is the owner's choice: the owner-only switch **Also after a bot has read outside content** (`state.handsOffOutside`, `POST /api/permissions/hands-off-outside`) lets Hands-off cover marked runs; a Deny or Ask each time still wins, payments and deletes still ask, and Careful and Balanced turn it off
+- [x] A goal's Send without asking yields to the owner's Ask each time as well as Deny, covers a goal bot's own chat, and Careful turns it off for every goal with Undo; notes from marked runs are stored marked
+- [x] Approving an outbox item schedules it, Approve all is one pass (`POST /api/goals/:goal/outbox/approve-all`), and Send without asking approves a new draft by itself unless its run read outside text or a rule says Ask each time or Deny
+- [x] Lanes belong to one goal, their cap counts by slot, and a slot moves past a full cap and past the lane's or goal's quiet hours; a refused timer re-arms its item, and each slot has its own timer
+- [x] Ceilings are enforced where they act: model runs and tokens a day in `meterTurn`, lane cap and gap, the accounts, connections and sites lists at send, model tiers in `validateBlueprint`, timers a goal in `armLane`
+- [x] The stand-up runs daily (`POST /api/goals/:goal/standup/schedule` moves it or turns it off), and a timer's time can be edited (`POST /api/goals/:goal/timers/:task/at`)
+- [x] An apply sets up the team's lanes, playbooks and enums, refuses a role key that names another group's bot, and two goals from one pattern get distinct bot ids
+- [x] Starting a goal shows the Apply card first and makes nothing until Apply; the goal gets a group of its own, a refused step removes it, and only the owner sees goal controls
+- [x] The snapshot keeps every unfinished run plus the newest 40 finished, its ETag sees goal, record and outbox rows written by SQL, and each goal carries its notes and counts
+- [x] Message search runs over every stored message (`GET /api/search/messages`), an old hit opens by reading back, and lines loaded by scrolling up survive polls; viewers may scroll back
+- [x] A restore keeps blueprint versions, older inline versions move to `goal_versions`, and an own `__proto__` key keeps its shape
+- [x] The CLIs, Chrome and MCP servers get an allowlisted environment (`agent/child-env.mjs`), and Chrome is driven over `--remote-debugging-pipe`
+- [x] A CLI that crashes at startup reports `broken` with its reason, and codex refusing a model id is `model-not-found`
+- [x] A page past its deadline stops before its next step and says if a click had gone out, and a takeover extends the page's deadline until the hand back
+- [x] A `read` step shows nothing of a tagged secret contenteditable, and a local model at `[::ffff:127.0.0.1]` is allowed
+- [x] CI runs the live, polish and usability smokes, each with its own time limit
