@@ -83,14 +83,17 @@ export function createBrowserHost({agentId, secret, configPath, env = process.en
       if (account) throw new Error(NEEDS_BROWSER);
       return said(await readPlain(target, {images: seeing.images}));
     }
-    const seen = said(await run(task));
-    // A site that turns the headless browser away, or a page that came back nearly empty, is read once more by a plain
-    // request that names itself; a page with steps, or one read as an account, keeps the browser's answer.
-    if (plainFallback(task, seen)) {
-      const plain = await readPlain(target, {images: seeing.images}).catch(() => null);
-      if (plain?.text && (turnedAway(seen) ? !turnedAway(plain) : preferRead(seen, plain) === plain)) return said(shared().scrub(task.payload?.botId, {...plain, readBy: 'plain'}, account));
+    return said(await read());
+    async function read() {
+      const seen = await run(task);
+      // A site that turns the headless browser away, or a page that came back nearly empty, is read once more by a plain
+      // request that names itself; a page with steps, or one read as an account, keeps the browser's answer.
+      if (plainFallback(task, seen)) {
+        const plain = await readPlain(target, {images: seeing.images}).catch(() => null);
+        if (plain?.text && (turnedAway(seen) ? !turnedAway(plain) : preferRead(seen, plain) === plain)) return shared().scrub(task.payload?.botId, {...plain, readBy: 'plain'}, account);
+      }
+      return seen;
     }
-    return seen;
   }
 
   /** The housekeeping, on a timer. A pass runs alone; one that fails is said in fixed words and the timer goes on. */
