@@ -8,7 +8,7 @@ import {complete, executeCustomBot} from '../src/ai.js';
 // instructions, a model's output) cannot widen what the system is allowed to do,
 // independent of what any model might decide to obey.
 
-test('no contract can ever grant automated publishing', () => {
+test('no bot permission named publish.post or post exists, so no bot\'s settings or wording can hold one', () => {
   assert.ok(!contracts.ACTIONS.includes('publish.post'), 'publishing must not exist in the action registry');
   assert.throws(() => contracts.validatePermissions(['publish.post']), /Unknown permission/);
   assert.throws(() => contracts.validatePermissions(['post']), /Unknown permission/);
