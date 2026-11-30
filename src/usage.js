@@ -16,9 +16,23 @@ import {ceilingsOf} from '../shared/goals.js';
  * reached. The sentence names the ceiling and where the owner raises it. */
 export function goalBudgetRefusal(goal, used) {
   const ceilings = ceilingsOf(goal);
-  if ((Number(used?.modelRuns) || 0) >= ceilings.modelRunsPerDay) return `The goal "${goal.title}" has used its ${ceilings.modelRunsPerDay} model runs for today, so this turn did not run. Raise "Model runs a day" under Ceilings on the goal's page, or it goes on tomorrow.`;
-  if ((Number(used?.tokens) || 0) >= ceilings.tokensPerDay) return `The goal "${goal.title}" has used its ${ceilings.tokensPerDay} tokens for today, so this turn did not run. Raise "Tokens a day" under Ceilings on the goal's page, or it goes on tomorrow.`;
+  if ((Number(used?.modelRuns) || 0) >= ceilings.modelRunsPerDay) return `The goal "${goal.title}" has used its ${ceilings.modelRunsPerDay} model runs for today, so this turn stopped before its next model call. Raise "Model runs a day" under Ceilings on the goal's page, or it goes on tomorrow.`;
+  if ((Number(used?.tokens) || 0) >= ceilings.tokensPerDay) return `The goal "${goal.title}" has used its ${ceilings.tokensPerDay} tokens for today, so this turn stopped before its next model call. Raise "Tokens a day" under Ceilings on the goal's page, or it goes on tomorrow.`;
   return null;
+}
+
+/** Throw the goal's budget refusal when its day is spent (`code: goal-budget`, permanent). Not a provider failure:
+ * `fallsBack` and `coolOffMs` read no such code, so no fallback model is asked and nothing rests. */
+function goalBudgetCheck(store, goalId) {
+  const goal = ((typeof store.readonly === 'function' ? store.readonly() : store.read())?.goals || []).find(g => g.id === goalId);
+  const refusal = goal ? goalBudgetRefusal(goal, usageOfGoal(goal, new Date().toISOString())) : null;
+  if (refusal) throw Object.assign(new Error(refusal), {code: 'goal-budget', permanent: true});
+}
+
+/** Before every model call of a turn (src/ai.js `callModel`): a goal's run stops at the call that would pass its
+ * "Model runs a day" or "Tokens a day" ceiling, not only at the next turn. A no-op outside a goal's turn. */
+export function checkBudget() {
+  scope.getStore()?.budget?.();
 }
 
 // One turn's scope: `sink` counts calls, `bots` holds each bot's note (see `turnNote`).
@@ -70,11 +84,8 @@ export async function meterTurn(store, {runId = null, goalId = null} = {}, fn) {
   // A goal's day is spent when its model runs or its tokens reach the ceiling (spec §9.3): the turn does not start, and
   // the run stops with the sentence that says which ceiling and where it is raised. Not a provider failure, so no
   // fallback model is tried for it.
-  if (goalId) {
-    const goal = ((typeof store.readonly === 'function' ? store.readonly() : store.read())?.goals || []).find(g => g.id === goalId);
-    const refusal = goal ? goalBudgetRefusal(goal, usageOfGoal(goal, new Date().toISOString())) : null;
-    if (refusal) throw Object.assign(new Error(refusal), {code: 'goal-budget', permanent: true});
-  }
+  const budget = goalId ? () => goalBudgetCheck(store, goalId) : null;
+  budget?.();
   const calls = [];
   const sink = async call => {
     const at = new Date().toISOString();
@@ -102,7 +113,7 @@ export async function meterTurn(store, {runId = null, goalId = null} = {}, fn) {
       }
     });
   };
-  const value = await scope.run({sink, bots: new Map()}, fn);
+  const value = await scope.run({sink, bots: new Map(), budget}, fn);
   return {value, calls, total: calls.reduce((t, c) => addUsage(t, c), null)};
 }
 
