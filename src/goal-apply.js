@@ -72,16 +72,17 @@ export function applyBlueprintIn(s, store, goalId, next, {ops = null} = {}) {
     if (!checked.ok) refuse(checked.problems[0] || 'That blueprint is not valid.');
     ops = checked.ops;
   }
-  // The version first: it is the one write here that can fail (its own table), so a failure leaves `s` untouched. The
-  // previous document is kept in that table, and this record keeps only the number and when.
+  // Each role's account and connections are resolved before anything is written, so a missing one leaves the team and
+  // the versions table untouched.
+  const before = new Map((live.blueprint?.roles || []).map(r => [r?.key, r]));
+  const access = new Map(ops.filter(op => op.op !== 'retire').map(op => [op.role.key, roleAccess(s, op.role, op.op === 'create' ? null : before.get(op.role.key))]));
+  // Then the version: the previous document goes to its own table (outside the state document), so it is written before
+  // `s` is touched, and a failure there leaves `s` as it was. This record keeps only the number and when.
   const nextVersion = (live.blueprintVersion || 0) + 1;
   keepVersion(store, live.id, {version: nextVersion, blueprint: live.blueprint || emptyBlueprint()});
   const liveGroup = s.groups.find(g => g.id === live.groupId);
   const idByKey = new Map();
   const applied = [];
-  // Each role's account and connections are resolved before anything moves, so a missing one leaves the team untouched.
-  const before = new Map((live.blueprint?.roles || []).map(r => [r?.key, r]));
-  const access = new Map(ops.filter(op => op.op !== 'retire').map(op => [op.role.key, roleAccess(s, op.role, op.op === 'create' ? null : before.get(op.role.key))]));
   for (const op of ops) {
     if (op.op === 'update') {
       const bot = liveGroup.bots.find(b => b.id === op.botId);

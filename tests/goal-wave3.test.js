@@ -94,17 +94,15 @@ test('an archived goal\'s runs still carry the goal, so its budget counts and it
   assert.equal(verdict(s, s.groups[0].bots[0], 'send', 'mail.example', {goalId: run.goalId}).verdict, 'ask');
 });
 
-test('applyBlueprintIn refuses a missing account before any bot moves, and keeps no half-applied team', async t => {
-  const {applyBlueprintIn, checkBlueprint} = await import('../src/goal-apply.js');
+test('applyBlueprintIn refuses a missing account before it writes a version or moves a bot', async t => {
+  const {applyBlueprintIn} = await import('../src/goal-apply.js');
   const {store} = await rig(t);
   const before = JSON.stringify(store.read().groups);
   const next = withWriter({browserAccount: 'Nowhere'});
-  await assert.rejects(store.update(s => {
-    const goal = s.goals.find(g => g.id === 'g1');
-    // The document itself may still pass the shape check; the account is read against the live workspace.
-    const checked = checkBlueprint(s, goal, next);
-    applyBlueprintIn(s, store, 'g1', next, checked.ok ? {ops: checked.ops} : {});
-  }), /does not exist|not valid|Nowhere/);
+  // Hand-built operations skip the document check, so the refusal comes from the account lookup itself.
+  const ops = [{op: 'create', role: next.roles[1]}];
+  await assert.rejects(store.update(s => { applyBlueprintIn(s, store, 'g1', next, {ops}); }), /That browser account does not exist/);
   assert.equal(JSON.stringify(store.read().groups), before);
   assert.equal(store.read().goals[0].blueprintVersion, 1);
+  assert.deepEqual(store.all('SELECT version FROM goal_versions WHERE goal_id=?', 'g1'), []);
 });
