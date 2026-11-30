@@ -114,6 +114,12 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
       if (!step?.role && !step?.record && !step?.read && !step?.call && !step?.outbox && !step?.timer && !step?.notify && !step?.think) {
         add(`The playbook \`${book.key}\` has a step that does nothing: name a role, record, read, call, outbox, timer, notify or think.`);
       }
+      // A timer step releases an outbox item or starts a playbook; waking a role or a device task is not built, so it is
+      // refused here rather than applied to fire and do nothing.
+      if (isObject(step?.timer) && isObject(step.timer.then)) {
+        const other = Object.keys(step.timer.then).filter(k => !['outbox', 'playbook'].includes(k));
+        if (other.length) add(`The playbook \`${book.key}\` has a timer that would ${other[0] === 'wake' ? 'wake a role' : other[0] === 'device' ? 'run a device task' : `do \`${other[0]}\``}: a timer can release an outbox item or start a playbook ("${other[0]}" is not built yet).`);
+      }
       // An outbox step drafts an item the owner will approve; an action that could never send must not apply.
       if (step?.outbox) {
         const problem = itemActionProblem(step.outbox.action);
