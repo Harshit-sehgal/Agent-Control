@@ -93,3 +93,18 @@ test('an archived goal\'s runs still carry the goal, so its budget counts and it
   const s = store.read();
   assert.equal(verdict(s, s.groups[0].bots[0], 'send', 'mail.example', {goalId: run.goalId}).verdict, 'ask');
 });
+
+test('applyBlueprintIn refuses a missing account before any bot moves, and keeps no half-applied team', async t => {
+  const {applyBlueprintIn, checkBlueprint} = await import('../src/goal-apply.js');
+  const {store} = await rig(t);
+  const before = JSON.stringify(store.read().groups);
+  const next = withWriter({browserAccount: 'Nowhere'});
+  await assert.rejects(store.update(s => {
+    const goal = s.goals.find(g => g.id === 'g1');
+    // The document itself may still pass the shape check; the account is read against the live workspace.
+    const checked = checkBlueprint(s, goal, next);
+    applyBlueprintIn(s, store, 'g1', next, checked.ok ? {ops: checked.ops} : {});
+  }), /does not exist|not valid|Nowhere/);
+  assert.equal(JSON.stringify(store.read().groups), before);
+  assert.equal(store.read().goals[0].blueprintVersion, 1);
+});

@@ -658,7 +658,8 @@ async function editOutbox(id) {
   const item = (out?.items || []).find(i => i.id === id);
   if (!item) throw new Error('That draft is no longer waiting.');
   editing = item;
-  const field = f => `<label class="fld"><span class="fld-l">${esc(f.label)}</span>${f.type === 'string' && (f.name === 'preview' || f.value.length > 60 || f.value.includes('\n'))
+  const long = f => f.type === 'string' && (f.name === 'preview' || f.value.length > 60 || f.value.includes('\n'));
+  const field = f => `<label class="fld"><span class="fld-l">${esc(f.label)}</span>${long(f)
     ? `<textarea class="input" name="${esc(f.name)}" rows="3">${esc(f.value)}</textarea>`
     : `<input class="input" name="${esc(f.name)}" value="${esc(f.value)}"${f.type === 'number' ? ' inputmode="decimal"' : ''}>`}</label>`;
   openSheet(`<form id="outbox-edit-form">${editFields(item).map(field).join('')}<p class="fld-hint">Saving keeps it as a draft: nothing goes out until you approve it again.</p><div class="sheet-actions">${btn('Save as draft', null, {kind: 'primary', type: 'submit', wide: true})}</div></form>`, {title: 'Edit before it goes', sub: item.title || '', label: 'Edit an outbox item'});
