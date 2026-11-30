@@ -236,3 +236,17 @@ test('with accounts off, no jar is opened, wiped or reported, and an account tas
   assert.deepEqual(r.host.accountReport(), []);
   assert.equal((await r.host.run(task({}))).text, 'signed out', 'the default profile still works');
 });
+
+test('a picture of a signed-in account\'s page is refused on the device unless the goal\'s ceiling allows it', async t => {
+  const r = rig(t);
+  await r.host.applyAccounts([{id: A, site: SITE}], 1);
+  const asked = [];
+  const readPlain = async (url, {images = false} = {}) => { asked.push(images); return {text: 'p'.repeat(600), title: 'Plain', finalUrl: HOME}; };
+  const off = await r.host.capture(task({account: A, deviceId: AGENT, look: true, images: true}), {browser: true, readPlain});
+  assert.match(off.seeingRefused || '', /signed-in page would send private data/);
+  const on = await r.host.capture(task({account: A, deviceId: AGENT, look: true, images: true, signedInPagesAsImages: true}), {browser: true, readPlain});
+  assert.equal(on.seeingRefused, undefined, 'the goal\'s ceiling is the one thing that turns it on');
+  // A page with no account is not a signed-in page: its images are listed as asked.
+  await r.host.capture(task({images: true}), {browser: false, readPlain});
+  assert.deepEqual(asked, [true]);
+});

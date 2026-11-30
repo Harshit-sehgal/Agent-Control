@@ -8,9 +8,9 @@
  *   applies through the card; a model's block cannot widen what a bot may do.
  * - **Only the owner's Apply changes the team.** In Phase 7 every change is a card; the sorting below only classifies.
  */
-import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=8f4a73d71e';
-import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=8f4a73d71e';
-import {itemActionProblem} from './outbox.js?v=8f4a73d71e';
+import {FIELD_TYPES, MAX_RECORDS_PER_GOAL} from './records-rules.js?v=19b9c7228d';
+import {CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=19b9c7228d';
+import {itemActionProblem, parseDuration, laneGap, quietWindow} from './outbox.js?v=19b9c7228d';
 
 /** The newest versions kept per goal, oldest dropped first (spec §9.4). */
 export const MAX_VERSIONS = 50;
@@ -35,23 +35,9 @@ export function emptyBlueprint() {
   return {goal: {}, roles: [], playbooks: [], lanes: [], collections: []};
 }
 
-/** A duration as milliseconds: `"5m"`, `"15 minutes"`, `"1h"`, or a number of milliseconds. Null when it is not one. */
-export function parseDuration(value) {
-  if (Number.isFinite(value)) return Number(value);
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(s|sec|second|m|min|minute|h|hour|d|day)s?\s*$/i.exec(String(value ?? ''));
-  if (!m) return null;
-  const n = Number(m[1]);
-  const unit = m[2].toLowerCase();
-  const scale = unit.startsWith('s') ? 1000 : unit.startsWith('h') ? 3600000 : unit.startsWith('d') ? 86400000 : 60000;
-  return Math.round(n * scale);
-}
-
-/** A lane gap, in milliseconds, from `{min, max}` in either spelling. */
-export function laneGap(gap) {
-  const min = parseDuration(gap?.min ?? gap?.minMs);
-  const max = parseDuration(gap?.max ?? gap?.maxMs);
-  return {min, max};
-}
+/** A duration and a lane gap are read where a lane is read (`shared/outbox.js`); they are re-exported here for the
+ * callers that already import blueprints. */
+export {parseDuration, laneGap};
 
 /** Every problem with a blueprint: its shape, its references, its numbers against the ceilings, and the things it may
  * never carry. Returns `{ok, problems}`; `problems` is a list of plain sentences a card or a chat line can show. */
@@ -91,6 +77,8 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
     keys.add(role.key);
     if (!role.job || !String(role.job).trim()) add(`The role \`${role.key}\` needs a job.`);
     if (role.model !== undefined && !MODEL_TIERS.includes(String(role.model))) add(`The role \`${role.key}\` names a model tier that does not exist ("${role.model}").`);
+    // The goal's `modelTiers` ceiling, when the owner set one, is the tiers its roles may use (an empty list allows any).
+    else if (role.model && Array.isArray(ceilings?.modelTiers) && ceilings.modelTiers.length && !ceilings.modelTiers.includes(String(role.model))) add(`The role \`${role.key}\` uses the ${role.model} model tier, and this goal's "Model tiers" ceiling allows only ${ceilings.modelTiers.join(', ')}. Change the ceiling on the goal's page to allow it.`);
     for (const field of Object.keys(role)) if (!ROLE_FIELDS.includes(field)) add(`The role \`${role.key}\` carries \`${field}\`, which a blueprint may not set.`);
     if (role.browserAccount !== undefined && role.browserAccount !== null) {
       if (!accounts || !accounts.some(a => a.id === role.browserAccount || a.name === role.browserAccount)) add(`The role \`${role.key}\` names a browser account that does not exist ("${role.browserAccount}").`);
@@ -120,10 +108,17 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
     const on = book.on;
     if (!isObject(on) || !['daily', 'timer', 'watch', 'event'].some(k => on[k] !== undefined)) add(`The playbook \`${book.key}\` needs a trigger: daily, timer, watch or event.`);
     if (isObject(on) && on.daily !== undefined && !/^\d{1,2}:\d{2}$/.test(String(on.daily))) add(`The playbook \`${book.key}\` has a daily time that is not HH:MM.`);
+    if (isObject(on) && on.timer !== undefined && parseDuration(on.timer) === null && !Number.isFinite(Date.parse(String(on.timer)))) add(`The playbook \`${book.key}\` has a timer that is neither a duration (such as 2h) nor a date.`);
     for (const step of list(book.steps)) {
       if (step?.role && !keys.has(step.role)) add(`The playbook \`${book.key}\` has a step for the role \`${step.role}\`, and no such role exists.`);
       if (!step?.role && !step?.record && !step?.read && !step?.call && !step?.outbox && !step?.timer && !step?.notify && !step?.think) {
         add(`The playbook \`${book.key}\` has a step that does nothing: name a role, record, read, call, outbox, timer, notify or think.`);
+      }
+      // A timer step releases an outbox item or starts a playbook; waking a role or a device task is not built, so it is
+      // refused here rather than applied to fire and do nothing.
+      if (isObject(step?.timer) && isObject(step.timer.then)) {
+        const other = Object.keys(step.timer.then).filter(k => !['outbox', 'playbook'].includes(k));
+        if (other.length) add(`The playbook \`${book.key}\` has a timer that would ${other[0] === 'wake' ? 'wake a role' : other[0] === 'device' ? 'run a device task' : `do \`${other[0]}\``}: a timer can release an outbox item or start a playbook ("${other[0]}" is not built yet).`);
       }
       // An outbox step drafts an item the owner will approve; an action that could never send must not apply.
       if (step?.outbox) {
@@ -141,6 +136,7 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
     else if (min > max) add(`The lane \`${lane.key}\` has a gap whose minimum is longer than its maximum.`);
     if (lane.dailyCap !== undefined && (!Number.isInteger(lane.dailyCap) || lane.dailyCap < 0 || lane.dailyCap > CEILING_BACKSTOP.actionsPerLanePerDay)) add(`The lane \`${lane.key}\` has a daily cap that is not a whole number up to ${CEILING_BACKSTOP.actionsPerLanePerDay}.`);
     if (lane.startAfter !== undefined && !['approval', 'now'].includes(lane.startAfter)) add(`The lane \`${lane.key}\` starts after \`${lane.startAfter}\`, which is not approval or now.`);
+    if (lane.quiet !== undefined && lane.quiet !== null && !quietWindow(lane.quiet)) add(`The lane \`${lane.key}\` has quiet hours that are not a window such as 19:00-08:30.`);
   }
   // Collections: a name, a key field, and declared field types.
   for (const collection of collections) {
@@ -194,10 +190,13 @@ export function sortChange(change) {
   if (/^(grants|permissions|guards|secrets|contract)/.test(path) || /\.permissions$/.test(path)) return 'never';
   // Free: a role's job text, a new collection or field, a wider lane gap, a retiring role.
   if (/^roles\.[^.]+\.job$/.test(path)) return 'free';
+  // The diff names a changed role as one change listing its fields: a job edit is free only when the job is all it moved.
+  if (/^roles\.[^.]+$/.test(path) && change.kind === 'changed' && (change.fields || []).length === 1 && change.fields[0] === `${path}.job`) return 'free';
   if (/^collections\.[^.]+$/.test(path) && (change.kind === 'added' || change.added === true)) return 'free';
   if (/^roles\.[^.]+$/.test(path) && (change.kind === 'removed' || change.removed === true)) return 'free';
-  // A lane's gap, whether the change names the gap itself or the whole lane.
-  if (/^lanes\.[^.]+\.gap$/.test(path) || (/^lanes\.[^.]+$/.test(path) && change.kind === 'changed' && (change.fields || []).some(f => f.endsWith('.gap')))) {
+  // A lane's gap, whether the change names the gap itself or the whole lane. Only a change that moves the gap and
+  // nothing else: a wider gap riding with a raised cap or a new `startAfter` is a power change as a whole.
+  if (/^lanes\.[^.]+\.gap$/.test(path) || (/^lanes\.[^.]+$/.test(path) && change.kind === 'changed' && (change.fields || []).length === 1 && change.fields[0] === `${path}.gap`)) {
     const before = laneGap(change.before?.gap ?? change.before).min, after = laneGap(change.after?.gap ?? change.after).min;
     if (Number.isFinite(before) && Number.isFinite(after)) {
       // A wider gap is free; a narrower one is below the owner's floor, so it is a card.
@@ -269,19 +268,28 @@ export {MAX_RECORDS_PER_GOAL, MAX_GOAL_BOTS};
  * bots: a role already in the group keeps its bot and takes its new job and manager; a new role adds a bot; a role the
  * blueprint dropped is retired. Nothing here carries a permission, an account id or a secret: the account and connection
  * choices arrive as names, and the route resolves them against what the owner has. */
-export function botOps(blueprint, {group, roster = [], limits = {}} = {}) {
+export function botOps(blueprint, {group, roster = [], limits = {}, workspace = null} = {}) {
   const roles = list(blueprint?.roles);
   const existing = new Map((group?.bots || roster || []).map(b => [b.id, b]));
   const byName = new Map([...existing.values()].map(b => [String(b.name).toLowerCase(), b]));
+  // Every bot outside this group, by id: a role's key becomes a new bot's id, and an id is one bot's for good — its
+  // grants, its browser account and its goal are all looked up by it, so a second bot must never take it.
+  const elsewhere = new Map((workspace?.groups || []).filter(g => g.id !== group?.id).flatMap(g => g.bots || []).map(b => [b.id, b]));
   const ops = [];
   const kept = new Set();
+  const taken = [];
   for (const role of roles) {
+    if (!existing.has(role.key) && !byName.has(String(role.name || role.key).toLowerCase()) && elsewhere.has(role.key)) {
+      taken.push(`The role \`${role.key}\` has the id of ${elsewhere.get(role.key).name || 'a bot'} outside this goal. Give the role another key.`);
+      continue;
+    }
     // A role's bot is found by its key (the bot id) or by a name that matches its job's bot, so a rename does not make a
     // second bot. A role with neither is new.
     const bot = existing.get(role.key) || byName.get(String(role.name || role.key).toLowerCase()) || null;
     if (bot) { kept.add(bot.id); ops.push({op: 'update', botId: bot.id, role}); }
     else ops.push({op: 'create', role});
   }
+  if (taken.length) return {ok: false, problems: taken, ops: []};
   for (const bot of existing.values()) if (!kept.has(bot.id)) ops.push({op: 'retire', botId: bot.id, name: bot.name});
   // A create past the goal's bot cap is refused rather than half-applied.
   const creating = ops.filter(o => o.op === 'create').length;
@@ -289,6 +297,33 @@ export function botOps(blueprint, {group, roster = [], limits = {}} = {}) {
     return {ok: false, problems: [`This goal's ceilings allow ${limits.bots} bots, and the apply would make ${existing.size + creating}.`], ops: []};
   }
   return {ok: true, problems: [], ops};
+}
+
+/** A new goal's blueprint with every role key that is already a bot's id renamed (`lead` → `lead-2`), and the roles'
+ * managers and the playbook steps that name it rewritten to match. Intake and the templates use fixed keys, so a second
+ * goal from the same pattern would otherwise be refused by the id guard in `botOps`. Only for a goal with no team yet:
+ * an existing goal's roles keep their keys, since a key is its bot's id. */
+export function freeRoleKeys(blueprint, takenIds = []) {
+  const owned = new Set([...takenIds].map(String));
+  const taken = new Set(owned);
+  const roles = list(blueprint?.roles);
+  for (const role of roles) if (role?.key) taken.add(String(role.key));
+  const renamed = new Map();
+  for (const role of roles) {
+    const key = role?.key && String(role.key);
+    if (!key || !owned.has(key)) continue;
+    let n = 2;
+    while (taken.has(`${key}-${n}`)) n += 1;
+    renamed.set(key, `${key}-${n}`);
+    taken.add(`${key}-${n}`);
+  }
+  if (!renamed.size) return blueprint;
+  const to = key => (renamed.has(key) ? renamed.get(key) : key);
+  return {
+    ...blueprint,
+    roles: roles.map(r => (isObject(r) ? {...r, key: to(r.key), ...(r.reportsTo ? {reportsTo: to(r.reportsTo)} : {})} : r)),
+    ...(Array.isArray(blueprint.playbooks) ? {playbooks: blueprint.playbooks.map(b => (isObject(b) && Array.isArray(b.steps) ? {...b, steps: b.steps.map(s => (isObject(s) && s.role ? {...s, role: to(s.role)} : s))} : b))} : {}),
+  };
 }
 
 /** The bot record a role becomes: its name from its key, its job, and its manager's bot id when that role exists. The
@@ -305,6 +340,37 @@ export function roleToBot(role, {idByKey = new Map(), groupId = null} = {}) {
     },
     groupId,
   };
+}
+
+/** The parts of an applied blueprint the runtime reads, in the runtime's own shape (spec §8.3, §8.4): `goal.lanes` as
+ * a map by key with `cap` and `gap: {minMs, maxMs}`, and `goal.playbooks` as the list `runPlaybookStep` walks. What
+ * only the running goal knows is kept from `previous` (the live goal): a lane the owner paused stays paused, and a
+ * playbook keeps its failure streak and its pause. Collections need no copy: `collectionShape` reads the blueprint. */
+export function runtimeParts(blueprint, previous = null) {
+  const oldLanes = previous?.lanes || {};
+  const oldLane = key => (Array.isArray(oldLanes) ? oldLanes.find(l => (l.key || l.name) === key) : oldLanes[key]) || {};
+  const lanes = {};
+  for (const lane of list(blueprint?.lanes)) {
+    if (!isObject(lane) || !lane.key) continue;
+    const {min, max} = laneGap(lane.gap);
+    lanes[lane.key] = {
+      key: lane.key,
+      ...(typeof lane.account === 'string' ? {account: lane.account} : {}),
+      ...(typeof lane.channel === 'string' ? {channel: lane.channel} : {}),
+      ...(Number.isFinite(min) && Number.isFinite(max) ? {gap: {minMs: min, maxMs: max}} : {}),
+      ...(Number.isInteger(lane.dailyCap) ? {cap: lane.dailyCap} : Number.isInteger(lane.cap) ? {cap: lane.cap} : {}),
+      startAfter: lane.startAfter === 'now' ? 'now' : 'approval',
+      ...(quietWindow(lane.quiet) ? {quiet: quietWindow(lane.quiet)} : {}),
+      ...(typeof lane.tz === 'string' && lane.tz ? {tz: lane.tz} : {}),
+      ...(oldLane(lane.key).paused === true ? {paused: true} : {}),
+    };
+  }
+  const oldBooks = new Map(list(previous?.playbooks).map(b => [b?.key || b?.name, b]));
+  const playbooks = list(blueprint?.playbooks).filter(b => isObject(b) && b.key).map(b => {
+    const old = oldBooks.get(b.key) || {};
+    return {...JSON.parse(JSON.stringify(b)), ...(old.failStreak ? {failStreak: old.failStreak} : {}), ...(old.paused ? {paused: true, pausedReason: old.pausedReason || ''} : {})};
+  });
+  return {lanes, playbooks};
 }
 
 /** The card a lead's blueprint change shows: only the diff, each change in plain words with its sort, and Apply, Edit or

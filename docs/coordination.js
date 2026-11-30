@@ -2,21 +2,21 @@
  * LLM output may only extend a run's recipients through `handoffTargets`, which
  * revalidates every target against this policy and the step cap.
  */
-import {SETUP_TOOL_HINT} from './setup.js?v=8f4a73d71e';
-import {botSettings,groupSettings,pipelineOf,MAX_STEPS_LIMIT} from './bot-settings.js?v=8f4a73d71e';
-import {BROWSER_TOOL_HINT,MAX_PAGE_CHARS} from './bot-browser.js?v=8f4a73d71e';
-import {CONNECTOR_TOOL_HINT} from './connectors.js?v=8f4a73d71e';
-import {NOTE_RULE} from './notebook.js?v=8f4a73d71e';
-import {SUBAGENT_PERMISSION,SUBAGENT_TOOL_HINT} from './subagents.js?v=8f4a73d71e';
-import {BOT_ASK_TOOL_HINT,companyList} from './bot-link.js?v=8f4a73d71e';
-import {limitText} from './ask-limits.js?v=8f4a73d71e';
-import {capabilityCard, goalHead} from './goals.js?v=8f4a73d71e';
-import {BOT_CREATE_TOOL_HINT,MAX_BOTS_PER_GROUP} from './bot-create.js?v=8f4a73d71e';
-import {memoryBlock} from './memory.js?v=8f4a73d71e';
-import {isThread} from './threads.js?v=8f4a73d71e';
-import {BUSY_STATUSES as BUSY} from './run-state.js?v=8f4a73d71e';
-import {companyBots,PRIMARY_GROUP,isLead,teamOf} from './company.js?v=8f4a73d71e';
-import {OFFJOB_RULE,OFFJOB_ANYWAY,basicAsk} from './off-job.js?v=8f4a73d71e';
+import {SETUP_TOOL_HINT} from './setup.js?v=19b9c7228d';
+import {botSettings,groupSettings,pipelineOf,MAX_STEPS_LIMIT} from './bot-settings.js?v=19b9c7228d';
+import {BROWSER_TOOL_HINT,MAX_PAGE_CHARS} from './bot-browser.js?v=19b9c7228d';
+import {CONNECTOR_TOOL_HINT} from './connectors.js?v=19b9c7228d';
+import {NOTE_RULE} from './notebook.js?v=19b9c7228d';
+import {SUBAGENT_PERMISSION,SUBAGENT_TOOL_HINT} from './subagents.js?v=19b9c7228d';
+import {BOT_ASK_TOOL_HINT,companyList} from './bot-link.js?v=19b9c7228d';
+import {limitText} from './ask-limits.js?v=19b9c7228d';
+import {capabilityCard, goalHead} from './goals.js?v=19b9c7228d';
+import {BOT_CREATE_TOOL_HINT,MAX_BOTS_PER_GROUP} from './bot-create.js?v=19b9c7228d';
+import {memoryBlock} from './memory.js?v=19b9c7228d';
+import {isThread} from './threads.js?v=19b9c7228d';
+import {BUSY_STATUSES as BUSY} from './run-state.js?v=19b9c7228d';
+import {companyBots,PRIMARY_GROUP,isLead,teamOf} from './company.js?v=19b9c7228d';
+import {OFFJOB_RULE,OFFJOB_ANYWAY,basicAsk} from './off-job.js?v=19b9c7228d';
 
 /** The default step count of a run: no limit of its own, only the backstop. A group may set fewer. */
 export const MAX_HANDOFFS = MAX_STEPS_LIMIT;
@@ -26,7 +26,7 @@ export {MAX_PAGE_CHARS};
 /** Which run statuses are busy or interruptible is decided once in
  * `shared/run-state.js`; re-exported here because callers have reached for them
  * through the coordination module since they were declared here. */
-export {BUSY_STATUSES, INTERRUPT_STATUSES} from './run-state.js?v=8f4a73d71e';
+export {BUSY_STATUSES, INTERRUPT_STATUSES} from './run-state.js?v=19b9c7228d';
 const normalize = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const safe = value => String(value ?? '').slice(0, MAX_CONTEXT_CHARS);
 const fail = (message, status) => Object.assign(new Error(message), {status});
@@ -204,9 +204,11 @@ export function planHandoffs(group, message, {directBotId = null, guests = []} =
 /** The conversation a request reports into: where it was started, as long as
  * that is this group's chat or one of its bots (never another group's). A
  * thread is its own chat and never a bot's. */
-export function chatKeyFor(group, {chatKey=null, directBotId=null}={}) {
+export function chatKeyFor(group, {chatKey=null, directBotId=null, goalId=null}={}) {
   const team=`team-${group.id}`;
   if(isThread(group))return team;
+  // The goal's own stand-up chat (spec §9.2): only the goal the server found for this group, never one a request names.
+  if(goalId&&chatKey===`goal:${goalId}:standup`)return chatKey;
   return [team,...group.bots.map(b=>b.id)].includes(chatKey)?chatKey:(directBotId||team);
 }
 
@@ -224,7 +226,7 @@ export function createRun({group, message, directBotId=null, now=new Date().toIS
   const planned=task?.botIds?.length ? {recipients: task.botIds.slice(0, cap), mode: 'tracked'} : null;
   const {recipients,mode}=planned || planHandoffs(group,message,{directBotId,guests});
   return {
-    chatKey: chatKeyFor(group,{chatKey,directBotId}),
+    chatKey: chatKeyFor(group,{chatKey,directBotId,goalId}),
     id:makeId(), groupId:group.id, input:safe(message), recipients,
     guestIds:recipients.filter(id=>!group.bots.some(b=>b.id===id)),
     maxSteps:cap, botHandoffs:settings.botHandoffs!==false,

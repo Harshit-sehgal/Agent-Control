@@ -22,6 +22,7 @@ import {sqlite} from './sqlite.js';
 import {fail} from './http.js';
 import * as wf from '../shared/workflow.js';
 import {freshGuard} from '../shared/runaway.js';
+import {moveInlineVersions} from './goal-versions.js';
 
 const now = () => new Date().toISOString();
 
@@ -488,10 +489,13 @@ const MIGRATIONS = [
  * dates, no maps, at most five levels deep. Measured on a realistic document, `structuredClone` is 1.30 ms and this is
  * 0.09 ms, because it copies every container a caller could hold and shares nothing but the immutable leaves.
  *
- * The contract is the same as `structuredClone`'s for what this store holds: every object and array is a new one, so a
- * step that mutates what it was given cannot reach the cache — and a step that throws leaves the cache untouched.
- * `structuredClone` is the fallback for anything this cannot copy (a `Date`, a `Map`), so a document that ever grows one
- * still works rather than silently sharing it. */
+ * Like `structuredClone`, every object and array is a new one, so a step that mutates what it was given cannot reach the
+ * cache — and a step that throws leaves the cache untouched. An own `__proto__` key (JSON.parse of model output, a
+ * connector result or a backup makes them) is copied as a plain own key, as `structuredClone` copies it, never set as
+ * the copy's prototype. One difference: an object the document holds in two places becomes two objects here, where
+ * `structuredClone` keeps one; a reload from SQL splits them the same way, and nothing relies on the sharing.
+ * `structuredClone` is the fallback for anything this cannot copy (a `Date`, a `Map`), and for anything nested deeper
+ * than twelve levels, so a document that ever grows one still works rather than silently sharing it. */
 export function copyDocument(value, depth = 0) {
   if (value === null || typeof value !== 'object') return value;
   // Past the deepest container the document is known to have, hand it to the platform copier rather than guess.
@@ -505,7 +509,11 @@ export function copyDocument(value, depth = 0) {
     return out;
   }
   const out = {};
-  for (const key of Object.keys(value)) out[key] = copyDocument(value[key], depth + 1);
+  for (const key of Object.keys(value)) {
+    // `out.__proto__ = …` would call the setter and change the copy's prototype; define it as the data property it is.
+    if (key === '__proto__') Object.defineProperty(out, key, {value: copyDocument(value[key], depth + 1), enumerable: true, writable: true, configurable: true});
+    else out[key] = copyDocument(value[key], depth + 1);
+  }
   return out;
 }
 
@@ -541,6 +549,9 @@ export class SqliteStore {
       // last transactions; it skips one fsync per commit.
       this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
       this.migrate();
+      // Blueprint versions an older build kept inside kv `goals` go to their table before the document is read, so the
+      // cache never holds them and Restore can read them (schema v18 only made the table).
+      this.transaction(() => moveInlineVersions(this));
       this.cache = await this.loadDocument();
     } catch (e) {
       // A store that failed to open must not keep the file handle: a newer
@@ -668,6 +679,8 @@ export class SqliteStore {
       // The owner's Hands-off switch (shared/presets.js): sends, posts and connector writes with no rule go unasked.
       // A new install (no stored choice) starts on Hands-off; a stored choice of 0 or 1 is kept as it is.
       handsOff: this.kvGet('hands_off') !== '0',
+      // Hands-off also after a bot has read outside content (shared/asks.js). Off unless the owner turned it on.
+      handsOffOutside: this.kvGet('hands_off_outside') === '1',
       // The kill switch that holds every schedule (shared/tasks.js pauseAllSchedules); a restart keeps it on.
       schedulesPaused: this.kvGet('schedules_paused') === '1',
       // The owner's limits on how far bots go per message (shared/limits.js); empty is no limit.
@@ -794,6 +807,7 @@ export class SqliteStore {
       kv('guard', JSON.stringify(state.guard || freshGuard()));
       kv('ask_basics', state.askBasics ? '1' : '0');
       kv('hands_off', state.handsOff === true ? '1' : '0');
+      kv('hands_off_outside', state.handsOffOutside === true ? '1' : '0');
       kv('schedules_paused', state.schedulesPaused === true ? '1' : '0');
       kv('limits', JSON.stringify(state.limits || {}));
       kv('templates', JSON.stringify(state.templates || []));

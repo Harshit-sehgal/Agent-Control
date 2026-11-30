@@ -11,6 +11,7 @@
 import {startSweep} from './interval.js';
 import * as agent from './agent.js';
 import {browserRuntime} from './browser-runtime.js';
+import {ACTED_NOTE} from '../agent/browser.mjs';
 import {browserLive} from './browser-live.js';
 import {fail} from '../shared/errors.js';
 import {addChatMessages} from '../shared/chats.js';
@@ -19,6 +20,7 @@ import {BROWSER_ACCOUNTS_V1} from '../shared/device-features.js';
 import {activity, cleanText} from '../shared/core.js';
 import {browserResultText, capturePageText, hostOf, MAX_BROWSER_DEPTH} from '../shared/bot-browser.js';
 import {logActivity} from '../shared/activity-log.js';
+import {ceilingsOf} from '../shared/goals.js';
 import {holdForSignin} from './signin-wait.js';
 import {notifySignin} from './ask-cards.js';
 
@@ -70,6 +72,19 @@ function accountNotPinned(store, account) {
 /** The lane a bot's pages queue on in the server's shared browser: its workspace and its id. The runtime is one
  * process for every workspace, and every workspace has a bot called `atlas`. */
 export const browserLane = (store, botId) => `${store?.dbPath || ''}\u0000${botId || ''}`;
+
+/** What a page task may ask to see (spec §7.4) and the goal's ceiling the device checks again. A run of a goal (its own
+ * `goalId`, else the goal of the bot's group) carries `signedInPagesAsImages` (`allow`, null outside a goal); a picture of a signed-in account's page
+ * (`look`, `images`) is dropped here, before dispatch, unless that ceiling is on, so the device is never asked for one.
+ * A page with no account asks for what the request asked for. */
+export function seeingOf(state, request, account) {
+  const run = request?.runId ? (state.groupRuns || []).find(r => r.id === request.runId) : null;
+  const inGroup = g => (state.groups || []).find(x => x.id === g.groupId)?.bots?.some(b => b.id === request?.botId);
+  const goal = (state.goals || []).find(g => (run?.goalId ? g.id === run.goalId : g.status !== 'archived' && inGroup(g))) || null;
+  const allow = goal ? ceilingsOf(goal).signedInPagesAsImages === true : false;
+  const picture = account && !allow ? {} : {...(request?.look === true ? {look: true} : {}), ...(request?.images === true ? {images: true} : {})};
+  return {picture, allow: goal ? allow : null};
+}
 
 /** Send a pending request to a local agent, or run it here. A request with no
  * capable agent stays pending, so pairing one and approving again still works. */
@@ -138,7 +153,8 @@ export async function dispatchBrowserRequest(store, id, {actor = null, runtime =
       const now = browserAccountOf(s, request.botId);
       if (now.missing) fail(ACCOUNT_GONE, 409);
       if (now.account?.id !== account?.id || now.account?.deviceId !== account?.deviceId) fail('This bot\'s browser account changed. Approve again.', 409);
-      const {task} = agent.enqueueAgentTask(store, agentId, {kind: request.kind, payload: {url: request.url, steps: request.steps, botId: request.botId, ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {})}, approved: approvedOf(request), ...(account ? {account: account.id} : {}), idempotencyKey: current.signinHolds ? `browser:${id}:${current.signinHolds}` : `browser:${id}`, createdBy: actor || `bot:${request.botId}`});
+      const seen = seeingOf(s, current, account);
+      const {task} = agent.enqueueAgentTask(store, agentId, {kind: request.kind, payload: {url: request.url, steps: request.steps, botId: request.botId, ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {}), ...seen.picture}, approved: approvedOf(request), ...(account ? {account: account.id} : {}), ...(seen.allow === null ? {} : {signedInPagesAsImages: seen.allow}), idempotencyKey: current.signinHolds ? `browser:${id}:${current.signinHolds}` : `browser:${id}`, createdBy: actor || `bot:${request.botId}`});
       taskId = task.id;
       current.agentTaskIds = [task.id]; current.notAfter = Date.now() + BROWSER_WAIT_MS; current.updatedAt = stamp();
       activity(s, 'agent', `Sent ${current.botName}'s browser request to a local agent.`, {requestId: id, taskId: task.id});
@@ -250,11 +266,13 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
   if (done?.watchId) return done;
   // The page behind an outbox item: the item settles on the skill's own proof, not on this page's words. `outboxRan`
   // carries a step that landed on an earlier attempt whose result was lost (a sign-in hold that failed on re-send),
-  // so a landed click is `unknown`, never a resendable `failed` (spec §8.2).
+  // and a device failure that names `ACTED_NOTE` (its deadline came after a click or a type ran), so a landed click is
+  // `unknown`, never a resendable `failed` (spec §8.2).
   if (done?.outboxId) {
     try {
       const {settleFromBrowser} = await import('./outbox.js');
-      await settleFromBrowser(store, done, {ok, result, error, ran: done.outboxRan === true});
+      const actedFirst = !ok && String(error || '').includes(ACTED_NOTE);
+      await settleFromBrowser(store, done, {ok, result, error, ran: done.outboxRan === true || actedFirst});
     } catch (error) { console.error('Outbox settle:', error.message); }
     return done;
   }
@@ -350,8 +368,10 @@ export async function handBackTakeover(store, sessionId, {workspaceId, runtime =
  * task already ended but whose request was never told — the server crashed between a replacement's revoke
  * and its page finish, or between a task's last write and the request's — is settled from the task's own
  * row here, so a result that already exists is never left waiting for a report that already happened.
+ * A page whose bot's tab the owner holds (a takeover) is parked on the device until the hand back, so its deadline is
+ * not reached while they drive: it is pushed on to a full wait from now on each pass, so the hand back still has one.
  * Returns how many pages were settled. */
-export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now()) {
+export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now(), {hub = browserLive} = {}) {
   if (typeof store.get !== 'function') return 0;
   let expired = 0;
   for (const request of (store.readonly().browserRequests || []).filter(r => r.status === 'dispatched' && r.via === 'agent')) {
@@ -367,9 +387,15 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
     for (const taskId of ids) {
       const task = store.get('SELECT agent_id,status FROM agent_tasks WHERE id=?', taskId);
       if (!task || !['queued', 'running'].includes(task.status)) continue;
-      const device = store.get('SELECT last_seen_at,paired_at,revoked_at FROM agents WHERE id=?', task.agent_id);
-      const reason = !agent.agentOnline(device, nowMs) ? 'Your computer went offline before it opened the page. Start the app on it again, then ask again.'
-        : Number.isFinite(request.notAfter) && nowMs > request.notAfter ? 'Your computer did not open the page in time.' : null;
+      const device = store.get('SELECT last_seen_at,paired_at,revoked_at,workspace_id FROM agents WHERE id=?', task.agent_id);
+      const offline = !agent.agentOnline(device, nowMs);
+      const late = Number.isFinite(request.notAfter) && nowMs > request.notAfter;
+      if (!offline && late && device?.workspace_id && hub.isDriving(device.workspace_id, request.botId)) {
+        await store.update(s => { const live = (s.browserRequests || []).find(r => r.id === request.id && r.status === 'dispatched'); if (live) live.notAfter = nowMs + BROWSER_WAIT_MS; });
+        continue;
+      }
+      const reason = offline ? 'Your computer went offline before it opened the page. Start the app on it again, then ask again.'
+        : late ? 'Your computer did not open the page in time.' : null;
       if (!reason) continue;
       agent.failAgentTasks(store, [taskId], reason);
       // A request an outbox item is waiting on may have reached the page before the app again lost it, so the item becomes

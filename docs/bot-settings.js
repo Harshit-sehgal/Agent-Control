@@ -7,11 +7,11 @@
  * off, but never grant an action (that is `contracts.js` permissions) or lift
  * the hard step cap.
  */
-import {cleanText} from './core.js?v=8f4a73d71e';
-import {fail} from './errors.js?v=8f4a73d71e';
-import {BACKSTOP} from './limits.js?v=8f4a73d71e';
-import {TINT_COUNT} from './ui-kit.js?v=8f4a73d71e';
-import {SHAPES} from './company.js?v=8f4a73d71e';
+import {cleanText} from './core.js?v=19b9c7228d';
+import {fail} from './errors.js?v=19b9c7228d';
+import {BACKSTOP} from './limits.js?v=19b9c7228d';
+import {TINT_COUNT} from './ui-kit.js?v=19b9c7228d';
+import {SHAPES} from './company.js?v=19b9c7228d';
 
 export const REPLY_LENGTHS = {short: 500, medium: 1500, long: 3000};
 export const ROUTING_MODES = ['pipeline', 'mentions', 'everyone'];

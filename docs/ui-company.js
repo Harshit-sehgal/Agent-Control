@@ -10,14 +10,17 @@
  * A run's trace holds one entry per step: {botId, output}. A bot-to-bot ask is
  * two entries, {botId: asker, kind: 'ask', to, task} and then
  * {botId: asked, kind: 'peer', to: asker, output}. */
-import {face} from './ui-face.js?v=8f4a73d71e';
-import {plain} from './ui-kit.js?v=8f4a73d71e';
-import {waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=8f4a73d71e';
+import {face} from './ui-face.js?v=19b9c7228d';
+import {plain} from './ui-kit.js?v=19b9c7228d';
+import {waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=19b9c7228d';
 
 const teamKey = id => `team-${id}`;
 const settingsOf = bot => bot?.settings || {};
 const botsOf = state => (state?.groups || []).find(g => g.id === 'home')?.bots || [];
-const threadsOf = state => (state?.groups || []).filter(g => g?.settings?.kind === 'thread');
+// A goal's group is listed with the threads: it is a chat of its own (the goal's cards, timer lines and stand-up live
+// there), not one of the primary's. Home is never one, and an archived goal's group drops out of the list.
+const hasLiveGoal = (state, g) => g?.id !== 'home' && (state?.goals || []).some(x => x.groupId === g?.id && x.status !== 'archived');
+const threadsOf = state => (state?.groups || []).filter(g => g?.settings?.kind === 'thread' || hasLiveGoal(state, g));
 const primaryOf = bots => bots.find(b => settingsOf(b).lead === true);
 const managerOf = (bot, bots) => settingsOf(bot).lead !== true && bots.some(b => b !== bot && settingsOf(b).reportsTo === bot.id);
 const isAwaiting = status => String(status || '').startsWith('awaiting');
@@ -158,7 +161,7 @@ export function threadRows(state, {now = Date.now(), seen = {}} = {}) {
     const pill = live ? progressPill(live, state, {now}) : null;
     const who = (pill && bots.find(b => b.id === pill.botId)) || primary;
     return {
-      id: group.id, chatKey: key, title: group.name, ownerId: group.settings.ownerId || primary?.id || null,
+      id: group.id, chatKey: key, title: group.name, ownerId: group.settings?.ownerId || primary?.id || null,
       faceBot: who?.id || null,
       face: who ? face(who, {size: 36, state: waiting ? 'waiting' : pill ? 'working' : 'awake', primary: who === primary, index: bots.indexOf(who)}) : '',
       preview: line.preview, at: line.at || group.createdAt || '', needs, waiting,

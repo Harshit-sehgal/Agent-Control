@@ -6,10 +6,12 @@
  * These transitions are pure and mirror `workflow.js`: the Node worker and the
  * browser-local demo both run them, so the two backends cannot drift.
  */
-import {activity, cleanText} from './core.js?v=8f4a73d71e';
-import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=8f4a73d71e';
+import {activity, cleanText} from './core.js?v=19b9c7228d';
+import {cleanDay, cleanZone, DAY_RULES, keepWallTime, needsZone, skipToDays} from './schedules.js?v=19b9c7228d';
 
 export const MAX_ATTEMPTS_DEFAULT = 5;
+/** The longest message a scheduled `bot-task` may carry. */
+export const MAX_TASK_MESSAGE = 2000;
 
 /** Wall-clock retry budget: a task keeps retrying until this long after the
  * first failure of the current run, however many attempts that takes. Five
@@ -55,7 +57,7 @@ const PAYLOAD_KINDS = {
     const botId = cleanText(body.botId, 64) || null;
     const message = typeof body.message === 'string' ? body.message.trim() : '';
     if (!message) fail('A scheduled bot task needs a message.');
-    if (message.length > 2000) fail('The message must be 2000 characters or fewer.');
+    if (message.length > MAX_TASK_MESSAGE) fail(`The message must be ${MAX_TASK_MESSAGE} characters or fewer.`);
     if (!['once', 'interval'].includes(body.kind)) fail('Choose once or interval.');
     // A time of day ("08:00") is kept only for the words the owner reads; the clock is `nextAt`.
     const at = /^\d{2}:\d{2}$/.test(String(body.at || '')) ? body.at : null;
@@ -66,7 +68,11 @@ const PAYLOAD_KINDS = {
     const days = dayRule(body);
     // The owner's time zone, so a time of day and a day rule stay on their clock (keepWallTime, skipToDays in shared/schedules.js).
     const tz = days || at ? cleanZone(body.tz) : '';
-    return {groupId, botId, message, label: cleanText(body.label, 200) || message.slice(0, 60), ...timing(body), ...(at ? {at} : {}), ...(on ? {on} : {}), ...(days ? {days} : {}), ...(tz ? {tz} : {}), ...brief, ...(body.source === 'event' ? {source: 'event'} : {})};
+    // A goal's stand-up (src/standup.js) is marked so the handler runs the stand-up itself, never a model turn.
+    const standup = typeof body.standupGoal === 'string' && body.standupGoal ? {standupGoal: cleanText(body.standupGoal, 64)} : {};
+    // A playbook's role step (src/timers.js): the step to go on with when this turn ends, ids and numbers only.
+    const then = playbookThen(body.playbookThen);
+    return {groupId, botId, message, label: cleanText(body.label, 200) || message.slice(0, 60), ...timing(body), ...(at ? {at} : {}), ...(on ? {on} : {}), ...(days ? {days} : {}), ...(tz ? {tz} : {}), ...brief, ...standup, ...(body.source === 'event' ? {source: 'event'} : {}), ...(then ? {playbookThen: then} : {})};
   },
   'group-run': body => ({groupId: cleanText(body.groupId, 64), message: cleanText(body.message, 4000), directBotId: cleanText(body.directBotId, 64) || null}),
   'agent-job': body => ({action: cleanText(body.action, 64), params: body.params && typeof body.params === 'object' ? body.params : {}, agentId: cleanText(body.agentId, 64) || null}),
@@ -79,7 +85,11 @@ const PAYLOAD_KINDS = {
     const at = Number.isFinite(Number(timer.at)) ? Number(timer.at) : null;
     if (!at) fail('A timer needs the moment it fires.');
     const then = timer.then && typeof timer.then === 'object' ? timer.then : {};
-    const shape = ['outbox', 'playbook', 'wake', 'device'].filter(k => typeof then[k] === 'string');
+    // Waking a role and running a device task (spec §8.1) are not built: a timer naming one is refused here, so it never
+    // fires and silently does nothing.
+    const unbuilt = TIMER_UNBUILT.filter(k => then[k] !== undefined);
+    if (unbuilt.length) fail(`A timer can release an outbox item or start a playbook; "${unbuilt[0]}" is not something a timer can do yet.`);
+    const shape = TIMER_RELEASES.filter(k => typeof then[k] === 'string');
     if (!shape.length) fail('A timer needs something to release.');
     // `nextAt` is what `enqueueTask` stamps as the row's `runAt`, so the queue looks at this task only when its
     // slot has come. Without it every scheduled item would run the moment it was scheduled — a batch of five
@@ -93,7 +103,12 @@ const PAYLOAD_KINDS = {
     if (!goalId) fail('A playbook needs the goal it belongs to.');
     const playbook = cleanText(body.playbook, 64);
     if (!playbook) fail('A playbook task needs the playbook it runs.');
-    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0};
+    // A playbook with a daily trigger runs as a daily schedule from its first step; a later step is a one-off.
+    const daily = body.kind === 'interval' ? {...timing({...body, intervalMinutes: 1440}), ...(/^\d{2}:\d{2}$/.test(String(body.at || '')) ? {at: body.at} : {}), ...(cleanZone(body.tz) ? {tz: cleanZone(body.tz)} : {})} : {};
+    // `outside`: a watch or an event started it, so every turn and draft it leads to is an outside run (spec §10.4).
+    // `input`: the outside text that started it (an event's body), quoted into a role step's message, never obeyed.
+    const input = typeof body.input === 'string' ? cleanText(body.input, MAX_PLAYBOOK_INPUT) : '';
+    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0, ...daily, ...(body.outside === true ? {outside: true} : {}), ...(input ? {input} : {})};
   },
   notification: body => ({
     notificationId: cleanText(body.notificationId, 64) || null,
@@ -106,10 +121,24 @@ const PAYLOAD_KINDS = {
   }),
 };
 
+/** What a timer may release (spec §8.1), and the two the spec names that are not built yet. */
+export const TIMER_RELEASES = ['outbox', 'playbook'];
+export const TIMER_UNBUILT = ['wake', 'device'];
+
 /** The task kinds that act on their own, with no owner tap and no model turn in front of them. The kill switch holds
  * every one of them, in all five places it is read (`enqueueTask`, `claimTasks`, `requeue`, `pauseAllSchedules`,
  * `resumeAllSchedules`), so a new kind cannot be added to the queue and quietly escape the switch (spec §8.1, §17). */
 export const SELF_ACTING_KINDS = ['bot-task', 'timer', 'playbook'];
+
+/** The step a playbook goes on with after a role turn: `{goalId, playbook, version, step, outside?}`, or null. */
+function playbookThen(value) {
+  if (!value || typeof value !== 'object') return null;
+  const goalId = cleanText(value.goalId, 64), playbook = cleanText(value.playbook, 64);
+  if (!goalId || !playbook || !Number.isInteger(value.step) || value.step < 0) return null;
+  const input = typeof value.input === 'string' ? cleanText(value.input, MAX_PLAYBOOK_INPUT) : '';
+  return {goalId, playbook, version: Number.isInteger(value.version) ? value.version : 1, step: value.step, ...(value.outside === true ? {outside: true} : {}), ...(input ? {input} : {})};
+}
+const MAX_PLAYBOOK_INPUT = 3000;
 
 export function fail(message, status = 400) {
   throw Object.assign(new Error(message), {status});

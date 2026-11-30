@@ -5,20 +5,20 @@
  * They throw errors carrying an HTTP `status` so the same rules apply to the
  * Node HTTP routes and to any browser-local transport.
  */
-import {activity,cleanText,initialState} from './core.js?v=8f4a73d71e';
-import {fail} from './errors.js?v=8f4a73d71e';
-import {normalizeRetention} from './retention.js?v=8f4a73d71e';
-import * as contracts from './contracts.js?v=8f4a73d71e';
-import {pruneChats, releaseChatWork} from './chats.js?v=8f4a73d71e';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=8f4a73d71e';
-import {BUSY_STATUSES} from './coordination.js?v=8f4a73d71e';
-import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=8f4a73d71e';
-import {memoryState} from './memory.js?v=8f4a73d71e';
-import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=8f4a73d71e';
-import {freshGuard} from './runaway.js?v=8f4a73d71e';
-import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=8f4a73d71e';
-import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=8f4a73d71e';
-import {logActivity} from './activity-log.js?v=8f4a73d71e';
+import {activity,cleanText,initialState} from './core.js?v=19b9c7228d';
+import {fail} from './errors.js?v=19b9c7228d';
+import {normalizeRetention} from './retention.js?v=19b9c7228d';
+import * as contracts from './contracts.js?v=19b9c7228d';
+import {pruneChats, releaseChatWork} from './chats.js?v=19b9c7228d';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=19b9c7228d';
+import {BUSY_STATUSES} from './coordination.js?v=19b9c7228d';
+import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=19b9c7228d';
+import {memoryState} from './memory.js?v=19b9c7228d';
+import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=19b9c7228d';
+import {freshGuard} from './runaway.js?v=19b9c7228d';
+import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=19b9c7228d';
+import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=19b9c7228d';
+import {logActivity} from './activity-log.js?v=19b9c7228d';
 
 export const SCHEMA_VERSION = 3;
 
@@ -271,6 +271,11 @@ export function removeGroup(state, groupId) {
   for (const b of g.bots) forgetBot(state, b.id);
   if (state.chats) delete state.chats[`team-${groupId}`];
   if (state.groupMessages) delete state.groupMessages[groupId];
+  // One goal is one group: a goal whose group is gone has nowhere to work, so it goes with it (a start that failed to
+  // apply is taken back this way, and leaves nothing half-made).
+  const goalIds = (state.goals || []).filter(goal => goal.groupId === groupId).map(goal => goal.id);
+  if (Array.isArray(state.goals)) state.goals = state.goals.filter(goal => goal.groupId !== groupId);
+  dropGoalWork(state, goalIds);
   releaseChatWork(state, `team-${groupId}`);
   const now = new Date().toISOString();
   for (const run of state.groupRuns || []) {
@@ -282,5 +287,21 @@ export function removeGroup(state, groupId) {
   cancelBotTasks(state, p => p.groupId === groupId);
   for (const b of g.bots) logActivity(state, {botId: b.id, kind: 'bots', text: `${b.name} was deleted.`});
   activity(state, 'group', `Removed group ${g.name}.`);
-  return {ok: true};
+  // The goals that went with it: the server drops their rows in its own tables (`dropGoalRows` in src/records.js).
+  return {ok: true, ...(goalIds.length ? {goalIds} : {})};
+}
+
+/** What a removed goal leaves in the state document: its timers and playbooks are cancelled (a self-acting task of a
+ * goal that is gone must never fire), and its outbox mirror (the Pages demo keeps its items here) is dropped. The
+ * server's tables are emptied by `dropGoalRows`. Mutates `state`. */
+export function dropGoalWork(state, goalIds) {
+  const gone = new Set(goalIds || []);
+  if (!gone.size) return;
+  const now = new Date().toISOString();
+  for (const t of state.tasks || []) {
+    if (!['timer', 'playbook'].includes(t.kind) || !gone.has(t.payload?.goalId) || !['queued', 'paused', 'running'].includes(t.status)) continue;
+    t.status = 'cancelled';
+    t.updatedAt = now;
+  }
+  if (Array.isArray(state.outboxItems)) state.outboxItems = state.outboxItems.filter(i => !gone.has(i.goalId));
 }

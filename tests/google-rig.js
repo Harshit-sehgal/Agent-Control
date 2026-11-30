@@ -7,7 +7,7 @@ import path from 'node:path';
 import {createApp} from '../src/app.js';
 import {SqliteStore} from '../src/sqlite-store.js';
 import * as agent from '../src/agent.js';
-import {googleFlows} from '../src/google.js';
+import {googleFlows, saveGoogleClient, googleSetup} from '../src/google.js';
 import {fakeGoogle, CLIENT} from './google-fixture.js';
 
 export async function rig(t, {role = 'owner', env = {}} = {}) {
@@ -39,7 +39,14 @@ export async function rig(t, {role = 'owner', env = {}} = {}) {
   return {google, store, call, setEnv, dir};
 }
 
-export const setup = r => r.call('POST', '/api/connectors/google/setup', {body: CLIENT});
+/** A client saved the older way. No route saves one any more (Gmail, Drive and Calendar use the `.env` client), but a
+ * `kind: 'google'` connector saved before keeps working, so these tests save it straight to the vault as that route did. */
+export async function setup(r, body = CLIENT) {
+  try {
+    const out = await saveGoogleClient(r.store, 'default', body, {createdBy: 'o@example.test'});
+    return {status: 200, body: {...out, redirectUri: googleSetup(r.store, {headers: {host: 'bots.example.com'}, socket: {}}).redirectUri}};
+  } catch (error) { return {status: error.status || 500, body: {error: error.message}}; }
+}
 /** Start a sign-in and return what the browser would carry to the callback. */
 export async function start(r) {
   const out = await r.call('GET', '/api/connectors/google/start');

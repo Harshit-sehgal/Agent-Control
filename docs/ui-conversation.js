@@ -7,34 +7,37 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=8f4a73d71e';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=8f4a73d71e';
-import {requestOfMessage} from './bot-browser.js?v=8f4a73d71e';
-import {validHttpUrl} from './core.js?v=8f4a73d71e';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=8f4a73d71e';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=8f4a73d71e';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=8f4a73d71e';
-import {isPrimary} from './company.js?v=8f4a73d71e';
-import {hasJob, modelChip} from './ui-profile-model.js?v=8f4a73d71e';
-import {scheduleTaskBody} from './schedules.js?v=8f4a73d71e';
-import {briefingTaskBody} from './briefing.js?v=8f4a73d71e';
-import {feed, fileStrip} from './ui-feed.js?v=8f4a73d71e';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=8f4a73d71e';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=8f4a73d71e';
-import {askCard} from './ui-asks.js?v=8f4a73d71e';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=8f4a73d71e';
-import {undoToast} from './ui-settings.js?v=8f4a73d71e';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=8f4a73d71e';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=8f4a73d71e';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=8f4a73d71e';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=8f4a73d71e';
-import {toast, confirmSheet} from './ui-dialogs.js?v=8f4a73d71e';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=8f4a73d71e';
-import {cliChoice} from './ui-connect-model.js?v=8f4a73d71e';
-import {connectAppNow} from './ui-connect.js?v=8f4a73d71e';
-import {appById} from './app-catalog.js?v=8f4a73d71e';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=8f4a73d71e';
-import {usageWords} from './usage.js?v=8f4a73d71e';
+import {OFFJOB_CHOICES} from './off-job.js?v=19b9c7228d';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=19b9c7228d';
+import {requestOfMessage} from './bot-browser.js?v=19b9c7228d';
+import {validHttpUrl} from './core.js?v=19b9c7228d';
+import {MAX_CHAT_MESSAGES} from './chats.js?v=19b9c7228d';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=19b9c7228d';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=19b9c7228d';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=19b9c7228d';
+import {isPrimary} from './company.js?v=19b9c7228d';
+import {hasJob, modelChip} from './ui-profile-model.js?v=19b9c7228d';
+import {scheduleTaskBody} from './schedules.js?v=19b9c7228d';
+import {briefingTaskBody} from './briefing.js?v=19b9c7228d';
+import {feed, fileStrip} from './ui-feed.js?v=19b9c7228d';
+import {standupWords} from './ui-goal.js?v=19b9c7228d';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=19b9c7228d';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=19b9c7228d';
+import {askCard} from './ui-asks.js?v=19b9c7228d';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=19b9c7228d';
+import {undoToast} from './ui-settings.js?v=19b9c7228d';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=19b9c7228d';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=19b9c7228d';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=19b9c7228d';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=19b9c7228d';
+import {toast, confirmSheet, askSheet, openSheet, closeSheet} from './ui-dialogs.js?v=19b9c7228d';
+import {editFields, editChanges} from './outbox.js?v=19b9c7228d';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=19b9c7228d';
+import {cliChoice} from './ui-connect-model.js?v=19b9c7228d';
+import {connectAppNow} from './ui-connect.js?v=19b9c7228d';
+import {appById} from './app-catalog.js?v=19b9c7228d';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=19b9c7228d';
+import {usageWords} from './usage.js?v=19b9c7228d';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -320,6 +323,7 @@ function entryHtml(entry, conv) {
     case 'learned': return learnedEntry(entry);
     case 'outbox': return outboxEntry(entry, conv);
     case 'timer': return timerEntry(entry, conv);
+    case 'standup': return standupEntry(entry);
     case 'blueprint': return blueprintEntry(entry);
     default: return '';
   }
@@ -434,29 +438,46 @@ export function renderConversation() {
 /** The snapshot carries the newest `SNAPSHOT_CHAT_MESSAGES` of each chat; older ones are read on demand. When the reader
  * scrolls to the top, the page before the oldest message it has is fetched and prepended, and the reader is put back
  * where they were looking — the same scroll position, not the new top. One request at a time, and never for a chat whose
- * whole history is already here. */
+ * whole history is already here. What was loaded stays through later polls until the reader leaves the chat (`adopt` in
+ * chats.js keeps it for the open chat).
+ *
+ * With `target` (a search hit older than what is on screen), pages are read back until that message arrives, at most the
+ * whole kept history, and `showHit` then scrolls to it. A target that never arrives (it was deleted) is let go, so the
+ * next paint does not look again. */
 const loadingOlder = new Set();
-async function loadOlder(conv) {
+const PAGE = 100;
+async function loadOlder(conv, {target = null} = {}) {
   const scroller = el('cv-scroll');
-  if (!scroller || scroller.scrollTop > 80 || loadingOlder.has(conv.id)) return;
-  const list = store.messages[conv.id] || [];
-  const first = list[0];
+  if (!scroller || (!target && scroller.scrollTop > 80) || loadingOlder.has(conv.id)) return;
   // No messages at all means nothing to anchor to; a full window with no older ones left ends here too.
-  if (!first) return;
+  if (!(store.messages[conv.id] || [])[0]) return;
   loadingOlder.add(conv.id);
+  let found = false, grew = false;
   try {
-    const key = `/api/chats/${encodeURIComponent(conv.id)}/messages?limit=100&before=${encodeURIComponent(first.id)}`;
-    const out = await api(key);
-    const older = (out?.messages || []).filter(m => m?.id && !list.some(have => have.id === m.id));
-    if (!older.length) return;
-    // Prepended, and the reader kept at the same message: the height the older block added is how far to scroll down.
-    const before = scroller.scrollHeight;
-    store.messages[conv.id] = [...older, ...list];
-    renderConversation();
-    const scroller2 = el('cv-scroll');
-    if (scroller2) scroller2.scrollTop += scroller2.scrollHeight - before;
+    for (let page = 0; page <= Math.ceil(MAX_CHAT_MESSAGES / PAGE); page++) {
+      const list = store.messages[conv.id] || [];
+      const first = list[0];
+      if (!first) break;
+      const out = await api(`/api/chats/${encodeURIComponent(conv.id)}/messages?limit=${PAGE}&before=${encodeURIComponent(first.id)}`);
+      const older = (out?.messages || []).filter(m => m?.id && !list.some(have => have.id === m.id));
+      if (!older.length) break;
+      const before = el('cv-scroll')?.scrollHeight || 0;
+      store.messages[conv.id] = [...older, ...list];
+      grew = true;
+      if (!target) {
+        // Prepended, and the reader kept at the same message: the height the older block added is how far to scroll down.
+        renderConversation();
+        const scroller2 = el('cv-scroll');
+        if (scroller2) scroller2.scrollTop += scroller2.scrollHeight - before;
+        return;
+      }
+      if (older.some(m => m.id === target)) { found = true; break; }
+    }
   } catch { /* A failed read leaves the reader where they are; the next scroll tries again. */ }
   finally { loadingOlder.delete(conv.id); }
+  if (!target) return;
+  if (!found && store.focusMessage?.id === target) store.focusMessage = null;
+  if (grew) renderConversation();
 }
 
 /** The pinned-replies strip under the header (per person, on this device), kept open while it is redrawn. */
@@ -477,7 +498,11 @@ function showHit(conv) {
   if (!hit) return;
   if (hit.key !== conv.id) { store.focusMessage = null; return; }
   const node = el('cv-log')?.querySelector(`[data-m="${CSS.escape(hit.id)}"]`);
-  if (!node) return;
+  if (!node) {
+    // Search reads every stored message, the chat only its newest: a hit older than what is here is read back to first.
+    if (!(store.messages[conv.id] || []).some(m => m.id === hit.id)) loadOlder(conv, {target: hit.id});
+    return;
+  }
   store.focusMessage = null;
   node.scrollIntoView({block: 'center'});
   node.classList.add('cv-hit');
@@ -562,6 +587,7 @@ function outboxEntry(entry, conv) {
   return `<div class="cv-card ob-card" data-outbox="${esc(entry.goalId || '')}">
     <div class="cv-card-top">${esc(entry.title)}</div>
     <ul class="ob-list">${items.map(i => `<li class="ob-item" data-item="${esc(i.id)}"><span class="ob-title">${esc(i.title || 'An action')}</span>
+      <span class="ob-where">${esc([i.does, i.account ? `as ${i.account}` : '', i.lane ? `lane ${i.lane}` : ''].filter(Boolean).join(' · '))}</span>
       <span class="ob-acts"><button class="mini" data-action="outbox-approve" data-id="${esc(i.id)}">Approve</button><button class="mini" data-action="outbox-edit" data-id="${esc(i.id)}">Edit</button><button class="mini" data-action="outbox-drop" data-id="${esc(i.id)}">Drop</button></span></li>`).join('')}</ul>
     <button class="prim" data-action="outbox-approve-all">Approve all</button>
   </div>`;
@@ -588,7 +614,17 @@ function timerEntry(entry) {
     <span class="cv-timer-label">${esc(t.label || 'A timer')}</span>
     <span class="cv-timer-when">${esc(t.countdown || '')}</span>
     ${t.account ? `<span class="cv-timer-account">${esc(t.account)}</span>` : ''}
-    <span class="cv-timer-acts"><button class="mini" data-action="timer-now" data-id="${esc(t.id || '')}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(t.id || '')}">Cancel</button></span>
+    <span class="cv-timer-acts"><button class="mini" data-action="timer-now" data-id="${esc(t.id || '')}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(t.id || '')}">Cancel</button><button class="mini" data-action="timer-edit" data-id="${esc(t.id || '')}">Edit</button></span>
+  </div>`;
+}
+
+/** The goal's stand-up line in its group chat: when it runs each day, with Move or turn off (or Turn on when it is off). */
+function standupEntry(entry) {
+  const st = entry.standup || {};
+  const words = standupWords(st);
+  return `<div class="cv-line cv-timer cv-standup" data-standup="${esc(entry.goalId || '')}">
+    <span class="cv-timer-label">${esc(words)}</span>
+    <span class="cv-timer-acts"><button class="mini" data-action="goal-standup-move" data-goal="${esc(entry.goalId || '')}">${st.on ? 'Move or turn off' : 'Turn on'}</button></span>
   </div>`;
 }
 
@@ -601,8 +637,32 @@ async function answerOutbox(id, answer) {
   await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, 'POST', {answer});
   await sync();
   changed();
-  const words = {approve: 'Approved. It goes out in its lane\'s own slot.', edit: 'Sent back to the team as a draft to change. Nothing goes out until it comes back for approval.', drop: 'Dropped. It will not go out.'};
+  // An approval schedules the item unless its goal or lane is paused (or the goal has no room for another timer): then
+  // it waits, approved, and the toast says so rather than promising a slot.
+  const now = (store.state?.outboxItems || []).find(i => i.id === id);
+  if (answer === 'approve' && now?.status === 'approved') { toast('Approved. It waits until its goal and lane can schedule it.'); return; }
+  const words = {approve: 'Approved. It goes out in its lane\'s own slot.', drop: 'Dropped. It will not go out.'};
   if (words[answer]) toast(words[answer]);
+}
+
+/** The item an open Edit sheet is changing: its fields were read from the goal's outbox, so the form is read back in
+ * their own types. */
+let editing = null;
+
+/** Edit opens the item's own fields (spec §8.2): its title, its preview and its call's arguments. Saving sends it back as
+ * a draft, and the approval covers the new payload. */
+async function editOutbox(id) {
+  const mirror = (store.state?.outboxItems || []).find(i => i.id === id);
+  if (!mirror) throw new Error('That draft is no longer waiting.');
+  const out = await api(`/api/goals/${encodeURIComponent(mirror.goalId)}/outbox`);
+  const item = (out?.items || []).find(i => i.id === id);
+  if (!item) throw new Error('That draft is no longer waiting.');
+  editing = item;
+  const long = f => f.type === 'string' && (f.name === 'preview' || f.value.length > 60 || f.value.includes('\n'));
+  const field = f => `<label class="fld"><span class="fld-l">${esc(f.label)}</span>${long(f)
+    ? `<textarea class="input" name="${esc(f.name)}" rows="3">${esc(f.value)}</textarea>`
+    : `<input class="input" name="${esc(f.name)}" value="${esc(f.value)}"${f.type === 'number' ? ' inputmode="decimal"' : ''}>`}</label>`;
+  openSheet(`<form id="outbox-edit-form">${editFields(item).map(field).join('')}<p class="fld-hint">Saving keeps it as a draft: nothing goes out until you approve it again.</p><div class="sheet-actions">${btn('Save as draft', null, {kind: 'primary', type: 'submit', wide: true})}</div></form>`, {title: 'Edit before it goes', sub: item.title || '', label: 'Edit an outbox item'});
 }
 
 export const conversationActions = {
@@ -651,12 +711,27 @@ export const conversationActions = {
     changed();
   },
   'outbox-approve': b => answerOutbox(b.dataset.id, 'approve'),
-  'outbox-edit': b => answerOutbox(b.dataset.id, 'edit'),
+  'outbox-edit': b => editOutbox(b.dataset.id),
   'outbox-drop': b => answerOutbox(b.dataset.id, 'drop'),
-  'outbox-approve-all': b => {
+  // Approve all is one server call: every draft on the card is approved and each lane is scheduled once, so the
+  // pacer spaces the whole batch instead of racing itself, and the owner hears one toast.
+  'outbox-approve-all': async b => {
     const card = b.closest('.ob-card');
+    const goalId = card?.dataset?.outbox;
     const ids = [...(card?.querySelectorAll('.ob-item') || [])].map(li => li.dataset.item);
-    return Promise.all(ids.map(id => answerOutbox(id, 'approve')));
+    if (!goalId || !ids.length) return;
+    const out = await api(`/api/goals/${encodeURIComponent(goalId)}/outbox/approve-all`, 'POST', {ids});
+    await sync();
+    changed();
+    const approved = Number(out?.approved) || 0;
+    const scheduled = Number(out?.scheduled) || 0;
+    const refused = out?.refused?.length || 0;
+    const waiting = Math.max(0, approved - scheduled);
+    const parts = [`${approved} approved`];
+    if (scheduled) parts.push(`${scheduled} scheduled in ${scheduled === 1 ? 'its' : 'their'} lane's own slot`);
+    if (waiting) parts.push(`${waiting} waiting until the goal and lane can schedule ${waiting === 1 ? 'it' : 'them'}`);
+    if (refused) parts.push(`${refused} not approved (${out.refused[0].reason || 'refused'})`);
+    toast(`${parts.join(', ')}.`);
   },
   // A timer's own controls: send its item now, or cancel it.
   'timer-now': async b => {
@@ -668,6 +743,36 @@ export const conversationActions = {
     await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(itemId)}/send`, 'POST', {});
     await sync();
     changed();
+  },
+  // The stand-up's daily time, or off (UI #5): a button with `data-goal` on the goal page opens this. The server keeps one
+  // daily schedule per goal and moves it, so a second tap never makes a second stand-up.
+  'goal-standup-move': async b => {
+    const goalId = b.dataset.goal;
+    if (!goalId) return;
+    const typed = await askSheet('When should the stand-up run each day?', {sub: 'A time like 09:00, in the goal\'s own time zone. Type off to turn it off.', placeholder: '09:00', submit: 'Save'});
+    if (typed === null || typed === undefined || !String(typed).trim()) return;
+    const text = String(typed).trim().toLowerCase();
+    const off = text === 'off';
+    if (!off && !/^\d{2}:\d{2}$/.test(text)) throw new Error('Say the time as HH:MM, such as 09:00, or off.');
+    await api(`/api/goals/${encodeURIComponent(goalId)}/standup/schedule`, 'POST', off ? {off: true} : {at: text});
+    await sync();
+    changed();
+    toast(off ? 'The stand-up is off. Run it now still works.' : `The stand-up runs daily at ${text}.`);
+  },
+  // A timer's Edit: a new time, as minutes from now or a date and time in UTC. The server checks it against the timer limits.
+  'timer-edit': async b => {
+    const timer = (store.state?.tasks || []).find(t => t.id === b.dataset.id);
+    const goalId = timer?.payload?.goalId;
+    if (!goalId) throw new Error('That timer is no longer waiting.');
+    const typed = await askSheet('When should it go?', {sub: 'Minutes from now (like 30), or a date and time in UTC (like 2026-12-01 09:30).', placeholder: '30', submit: 'Move'});
+    if (typed === null || typed === undefined || !String(typed).trim()) return;
+    const text = String(typed).trim();
+    const at = /^\d+$/.test(text) ? Date.now() + Number(text) * 60_000 : Date.parse(text.replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? '' : 'Z'));
+    if (!Number.isFinite(at)) throw new Error('That time was not understood.');
+    await api(`/api/goals/${encodeURIComponent(goalId)}/timers/${encodeURIComponent(timer.id)}/at`, 'POST', {at: new Date(at).toISOString()});
+    await sync();
+    changed();
+    toast('Moved.');
   },
   'timer-cancel': async b => {
     // The task route is `DELETE /api/tasks/:id` (cancelTask); there is no `/cancel`.
@@ -824,4 +929,16 @@ export const conversationActions = {
 };
 export const conversationForms = {
   'new-thread-form': (form, f) => startThread(f.message),
+  'outbox-edit-form': async (form, f) => {
+    const item = editing;
+    if (!item) throw new Error('That draft is no longer waiting.');
+    const changes = editChanges(item, f);
+    if (changes.refusal) throw new Error(changes.refusal);
+    await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(item.id)}`, 'POST', {answer: 'edit', changes});
+    editing = null;
+    closeSheet();
+    await sync();
+    changed();
+    toast('Saved as a draft. Approve it again to send it.');
+  },
 };

@@ -13,7 +13,7 @@ import {resolveConfig} from './ai-providers.js';
 import {pauseAll} from '../shared/runaway.js';
 import {queueGroupRun, resumeGuardedRuns, resumeGroupRun, resumeBrowserRun, decidePlan, cancelRun, coordinationState} from './coordination.js';
 import {recordBrowserRequests, denyBrowserRequest, BROWSER_TOOL_HINT} from '../shared/bot-browser.js';
-import {setGrant, setAskBasics, restorePermissions} from '../shared/asks.js';
+import {setGrant, setAskBasics, setHandsOffOutside, restorePermissions} from '../shared/asks.js';
 import {applyPreset} from '../shared/presets.js';
 import {setLimits} from '../shared/limits.js';
 import {addAskCards, notifyAsks} from './ask-cards.js';
@@ -31,7 +31,8 @@ import {failAgentTasks} from './agent.js';
 import {fail, requireSecureSecret} from './http.js';
 import {reply, allows} from './router.js';
 import {peek} from './sqlite-store.js';
-import {goalOfBot} from '../shared/goals.js';
+import {dropGoalRows} from './records.js';
+import {goalOfBot, goalFull} from '../shared/goals.js';
 
 /** Deny waiting pages (clear chat, remove bot) then drop the agent jobs those
  * pages had already been sent as, so the device is not still asked to open them. */
@@ -204,13 +205,18 @@ function assertConnectionPin(c, settings) {
 
 export function groupRoutes(router) {
   router.add('POST', '/api/groups', 'member', async c => { const b = await c.body(); return reply(201, await c.store.update(s => wf.addGroup(s, b))); });
-  router.add('POST', '/api/groups/:group/bots', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return reply(201, await c.store.update(s => wf.addBot(s, c.params.group, b))); });
+  router.add('POST', '/api/groups/:group/bots', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return reply(201, await c.store.update(s => { const full = goalFull(s, c.params.group); if (full) fail(full, 409); return wf.addBot(s, c.params.group, b); })); });
   // Lasting bot profile edits go to the store so they survive a reload and are
   // shared by every device, instead of living only in browser localStorage.
   router.add('PATCH', '/api/groups/:group/bots/:bot', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return c.store.update(s => wf.updateBot(s, c.params.group, c.params.bot, b)); });
   router.add('DELETE', '/api/groups/:group/bots/:bot', 'member', c => failDeniedAgentTasks(c.store, s => wf.removeBot(s, c.params.group, c.params.bot)));
   router.add('PATCH', '/api/groups/:group', 'member', async c => { const b = await c.body(); return c.store.update(s => wf.updateGroup(s, c.params.group, b)); });
-  router.add('DELETE', '/api/groups/:group', 'admin', c => failDeniedAgentTasks(c.store, s => wf.removeGroup(s, c.params.group)));
+  // A goal goes with its group, and so do its rows in the workspace's own tables (records, outbox, versions).
+  router.add('DELETE', '/api/groups/:group', 'admin', async c => {
+    const out = await failDeniedAgentTasks(c.store, s => wf.removeGroup(s, c.params.group));
+    if (out?.goalIds?.length) dropGoalRows(c.store, out.goalIds);
+    return out;
+  });
 
   // A thread is a new chat run by the primary bot. The owner's first line goes
   // into it here, so one call is the whole start; a refused run (no AI key, say)
@@ -313,6 +319,14 @@ export function groupRoutes(router) {
     return c.store.update(s => restorePermissions(s, b));
   });
 
+  // "Also after a bot has read outside content": {on: true|false}. With Hands-off on, sends, posts and connector
+  // writes then go without asking in runs that read pages, connector data, outside events or marked chat or memory.
+  // The owner's alone, like the presets: it decides whether a page a bot reads could make it publish.
+  router.add('POST', '/api/permissions/hands-off-outside', 'owner', async c => {
+    const b = await c.body();
+    return c.store.update(s => setHandsOffOutside(s, b?.on));
+  });
+
   // Whether every bot asks before opening a page or reading a connected app: {ask: true|false}.
   router.add('POST', '/api/permissions/basics', 'admin', async c => {
     const b = await c.body();
@@ -378,16 +392,18 @@ export function groupRoutes(router) {
 
   // Conversation history. The snapshot carries a window of each chat (see `snapshotOf`), and this route reads further
   // back: a page that scrolls up asks for the messages before the ones it has, `limit` at a time, so a 300-message chat
-  // does not have to be in every poll. A key the caller may not read is refused by the same check the snapshot uses.
-  router.add('GET', '/api/chats/:key/messages', 'member', c => {
+  // does not have to be in every poll. It has the snapshot's access: a viewer reads every chat in `GET /api/state`, so a
+  // viewer may read further back in any of them too. There is no per-chat check in either route.
+  router.add('GET', '/api/chats/:key/messages', 'viewer', c => {
     const query = new URL(c.req.url, 'http://local').searchParams;
     const limit = Math.min(Math.max(Number(query.get('limit')) || 100, 1), chats.MAX_CHAT_MESSAGES);
     const before = query.get('before') || null;
     const list = (c.store.readonly().chats || {})[c.params.key] || [];
-    // `before` is a message id: everything older than it. A message that has since left the window is no anchor, so the
-    // newest `limit` are returned, which is what a caller that lost its place wants.
+    // `before` is a message id: everything older than it, so the very first message has nothing before it. A message that
+    // has since left the window is no anchor, so the newest `limit` are returned, which is what a caller that lost its place
+    // wants.
     const at = before ? list.findIndex(m => m.id === before) : -1;
-    const end = at > 0 ? at : list.length;
+    const end = at >= 0 ? at : list.length;
     return {messages: list.slice(Math.max(0, end - limit), end), total: list.length};
   });
   router.add('POST', '/api/chats/:key/messages', 'member', async c => {

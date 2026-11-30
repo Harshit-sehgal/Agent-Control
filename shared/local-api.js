@@ -5,18 +5,19 @@
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
 import {briefingMessage} from './briefing.js';
-import {laneSettings, batchCard, answerItem} from './outbox.js';
+import {laneSettings, batchCard, answerItem, editItem} from './outbox.js';
 import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove, goalFull} from './goals.js';
 import {intake} from './intake.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js';
-import {publicProfile} from './services.js';
+import {publicProfile, cleanSkill} from './services.js';
 import {addTemplate, removeTemplate} from './templates.js';
 import {initialState, cleanText} from './core.js';
 import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js';
 import {RETENTION_DEFAULTS} from './retention.js';
 import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js';
 import {addChatMessages, clearChat, markLearned} from './chats.js';
+import {searchMessages, MAX_SEARCH_QUERY, SEARCH_RESULTS} from './message-search.js';
 import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js';
 import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js';
 import {createThread, titleFrom} from './threads.js';
@@ -25,13 +26,14 @@ import {simulateGroup} from './group-simulator.js';
 import {BUSY_STATUSES} from './run-state.js';
 import {botSettings} from './bot-settings.js';
 import {denyBrowserRequest} from './bot-browser.js';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, setHandsOffOutside, restorePermissions} from './asks.js';
 import {applyPreset} from './presets.js';
 import {setLimits} from './limits.js';
 import {activityPage} from './activity-log.js';
 import {withLocalLock} from './locks.js';
 import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js';
 import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js';
+import {undoFreeChange, FREE_REFUSALS} from './free-changes.js';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -283,7 +285,12 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
   }
   // The log is paged through /api/activity, not carried in the snapshot (same as the server).
-  if (path === '/api/state' && method === 'GET') { const {activity: _log, ...snapshot} = state; return {...snapshot, aiEnabled: false, serverTime: now()}; }
+  // Each goal goes out as `GET /api/goals` gives it (its newest notebook lines and its counts), as the server's snapshot does.
+  if (path === '/api/state' && method === 'GET') {
+    const {activity: _log, ...snapshot} = state;
+    if (Array.isArray(state.goals)) snapshot.goals = state.goals.map(g => publicGoalHere(state, g));
+    return {...snapshot, aiEnabled: false, serverTime: now()};
+  }
   if (path.split('?')[0] === '/api/activity' && method === 'GET') {
     const q = new URLSearchParams(path.split('?')[1] || '');
     const limit = q.has('limit') ? Number(q.get('limit')) : undefined;
@@ -334,7 +341,7 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state); return {guard: state.guard, resumed: body.stop === true ? 0 : parked.length, cancelled: body.stop === true ? parked.length : 0};
   }
   if (path === '/api/groups' && method === 'POST') { const g = addGroup(state, body); save(state); return g; }
-  if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots$/)) && method === 'POST') { const b = addBot(state, m[1], body); save(state); return b; }
+  if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots$/)) && method === 'POST') { const full = goalFull(state, m[1]); if (full) throw Object.assign(new Error(full), {status: 409}); const b = addBot(state, m[1], body); save(state); return b; }
   // Keep lasting bot profile edits in the store so they survive a reload, exactly
   // like the Node backend, instead of living only in browser-local UI state.
   if ((m = path.match(/^\/api\/groups\/([a-z0-9-]+)\/bots\/([a-z0-9-]+)$/)) && method === 'PATCH') { const b = updateBot(state, m[1], m[2], body); save(state); return b; }
@@ -380,6 +387,7 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   // The owner answers an ask, and sets what a bot may do without asking.
   if ((m = path.match(/^\/api\/asks\/([a-z0-9-]+)$/)) && method === 'POST') { const r = answerAskLocal(state, m[1], body?.answer, body?.until ?? null); save(state); return r; }
   if (path === '/api/permissions/basics' && method === 'POST') { const r = setAskBasics(state, body?.ask); save(state); return r; }
+  if (path === '/api/permissions/hands-off-outside' && method === 'POST') { const r = setHandsOffOutside(state, body?.on); save(state); return r; }
   if (path === '/api/permissions/preset' && method === 'POST') { const r = applyPreset(state, body?.preset); save(state); return r; }
   if (path === '/api/permissions/restore' && method === 'POST') { const r = restorePermissions(state, body); save(state); return r; }
   if (path === '/api/limits' && method === 'POST') { const r = setLimits(state, body); save(state); return r; }
@@ -414,14 +422,20 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   // Conversation history, stored with the rest of the browser-local state.
   if (path === '/api/attachments' && method === 'POST') { const r = attachLocal(state, body); save(state); return r; }
   // Reading a chat's history before the snapshot's window: the same window the server keeps.
-  if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'GET') {
-    const q = new URL('http://local' + (path.includes('?') ? path.slice(path.indexOf('?')) : ''), 'http://local').searchParams;
+  // The page sends `?limit=…&before=…`, so the route is matched on the path without its query.
+  if ((m = path.split('?')[0].match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'GET') {
+    const q = new URLSearchParams(path.split('?')[1] || '');
     const list = (state.chats || {})[m[1]] || [];
     const limit = Math.min(Math.max(Number(q.get('limit')) || 100, 1), 300);
     const before = q.get('before');
     const at = before ? list.findIndex(x => x.id === before) : -1;
-    const end = at > 0 ? at : list.length;
+    const end = at >= 0 ? at : list.length;
     return {messages: list.slice(Math.max(0, end - limit), end), total: list.length};
+  }
+  // Message search, as the server answers it. The demo keeps every message in this state, so it searches all of them.
+  if (path.split('?')[0] === '/api/search/messages' && method === 'GET') {
+    const q = String(new URLSearchParams(path.split('?')[1] || '').get('q') || '').slice(0, MAX_SEARCH_QUERY);
+    return {q, hits: searchMessages(state, q, {limit: SEARCH_RESULTS})};
   }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'POST') { const r = addChatMessages(state, m[1], Array.isArray(body.messages) ? body.messages : [body]); save(state); return r; }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)$/)) && method === 'DELETE') { const r = clearChat(state, m[1]); cancelRunsForChat(state, m[1], 'Chat cleared.'); save(state); return r; }
@@ -490,6 +504,34 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     const items = (state.outboxItems || []).filter(i => i.goalId === goal.id);
     return {items, lanes: Object.keys(goal.lanes || {}).map(k => ({key: k, ...laneSettings(goal, k)})), card: batchCard(goal, items)};
   }
+  // Approve all, in one call like the server's: every named draft is approved (the demo has no timers to arm).
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox\/approve-all$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    const wanted = Array.isArray(body.ids) ? new Set(body.ids.map(String)) : null;
+    const approved = [], refused = [];
+    for (const item of (state.outboxItems || []).filter(i => i.goalId === goal.id && i.status === 'draft' && (!wanted || wanted.has(i.id)))) {
+      const out = answerItem(item, 'approve');
+      if (out.refusal) { refused.push({id: item.id, reason: out.refusal}); continue; }
+      Object.assign(item, out, {updatedAt: new Date().toISOString()});
+      approved.push(item.id);
+    }
+    save(state);
+    return {approved: approved.length, scheduled: 0, refused, card: batchCard(goal, (state.outboxItems || []).filter(i => i.goalId === goal.id))};
+  }
+  // A timer's Edit, on the demo's own tasks: the same bounds as the server (a minute to 30 days ahead).
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/timers\/([A-Za-z0-9_-]+)\/at$/)) && method === 'POST') {
+    const task = (state.tasks || []).find(t => t.id === m[2] && t.kind === 'timer' && t.payload?.goalId === m[1] && ['queued', 'paused'].includes(t.status));
+    if (!task) throw Object.assign(new Error('That timer is not waiting any more.'), {status: 404});
+    const at = Date.parse(String(body.at ?? ''));
+    if (!Number.isFinite(at) || at < Date.now() + 60000 || at > Date.now() + 30 * 86400000) throw Object.assign(new Error('Choose a time between a minute from now and 30 days ahead.'), {status: 400});
+    task.runAt = new Date(at).toISOString();
+    task.payload = {...task.payload, nextAt: task.runAt, timer: {...task.payload.timer, at}};
+    const item = (state.outboxItems || []).find(i => i.id === task.payload.timer?.then?.outbox);
+    if (item) item.fireAt = task.runAt;
+    save(state);
+    return {ok: true, at: task.runAt};
+  }
   // One answer on an item, on the demo's own state.
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/outbox\/([A-Za-z0-9_-]+)$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
@@ -497,7 +539,10 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     if (!item) throw Object.assign(new Error('That draft was not found.'), {status: 404});
     const out = answerItem(item, String(body.answer || ''));
     if (out.refusal) throw Object.assign(new Error(out.refusal), {status: 409});
-    Object.assign(item, out, {updatedAt: new Date().toISOString()});
+    // An edit with changes saves the item's own fields back, by the server's rule (shared/outbox.js `editItem`).
+    const edited = body.answer === 'edit' && body.changes && typeof body.changes === 'object' ? editItem(item, body.changes) : null;
+    if (edited?.refusal) throw Object.assign(new Error(edited.refusal), {status: 400});
+    Object.assign(item, edited || {}, out, {updatedAt: new Date().toISOString()}, body.answer === 'edit' ? {approval: null, fireAt: null, scheduledAt: null} : {});
     save(state);
     return {item, card: goal ? batchCard(goal, (state.outboxItems || []).filter(i => i.goalId === goal.id)) : null};
   }
@@ -612,6 +657,15 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     if (changed.length) { goal.ceilings = {...ceilingsOf(goal), ...body}; goal.updatedAt = new Date().toISOString(); save(state); }
     return {ceilings: ceilingsOf(goal), changed};
   }
+  // Moving the stand-up or turning it off: the demo has no daily timer, so it keeps the choice on the goal and says so.
+  if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/standup\/schedule$/)) && method === 'POST') {
+    const goal = (state.goals || []).find(g => g.id === m[1]);
+    if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
+    if (body.at !== undefined && !/^\d{2}:\d{2}$/.test(String(body.at))) throw Object.assign(new Error('Say the time as HH:MM, such as 09:00.'), {status: 400});
+    goal.standupAt = body.off === true ? null : String(body.at || '09:00');
+    save(state);
+    return {standup: goal.standupAt ? {at: goal.standupAt, on: true} : {on: false}, demo: true};
+  }
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/standup$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
     if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
@@ -621,12 +675,16 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   if ((m = path.match(/^\/api\/goals\/([A-Za-z0-9_-]+)\/free-changes\/([A-Za-z0-9_-]+)\/undo$/)) && method === 'POST') {
     const goal = (state.goals || []).find(g => g.id === m[1]);
     if (!goal) throw Object.assign(new Error('Goal not found.'), {status: 404});
-    const change = Object.values(goal.freeChanges || {}).find(c => c.id === m[2]);
-    if (!change) throw Object.assign(new Error('That free change is no longer kept.'), {status: 404});
-    if (change.undoneAt) throw Object.assign(new Error('That change has already been put back.'), {status: 409});
-    change.undoneAt = new Date().toISOString();
+    // The same rule the server reads: the part must still be what the free change left, and it goes back once.
+    const out = undoFreeChange(goal, m[2]);
+    if (!out.ok) throw Object.assign(new Error(out.reason === 'applied' ? 'That change has already been put back.' : FREE_REFUSALS[out.reason] || 'That free change is no longer kept.'), {status: out.reason === 'gone' ? 404 : 409});
+    if (out.blueprint) {
+      goal.versions = [...(goal.versions || []), {version: (goal.blueprintVersion || 0) + 1, at: new Date().toISOString(), blueprint: goal.blueprint || emptyBlueprint()}].slice(-50);
+      goal.blueprint = out.blueprint;
+      goal.blueprintVersion = (goal.blueprintVersion || 0) + 1;
+    }
     save(state);
-    return {ok: true, change};
+    return {ok: true, change: out.change};
   }
   // A service's acting paths: a navigation to one of them always asks, whatever the profile's `update` says.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/action-paths$/)) && method === 'POST') {
@@ -636,6 +694,18 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     found.actionPaths = body.paths.map(p => String(p || '').trim()).filter(p => p.startsWith('/') && p.length <= 200).slice(0, 50);
     save(state);
     return {service: publicProfile(found)};
+  }
+  // Drafting a skill: the same check the server runs, and it is saved a draft, a new version for an action it replaces.
+  if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills$/)) && method === 'POST') {
+    const found = (state.services || []).find(x => x.service === m[1]);
+    if (!found) throw Object.assign(new Error('That service is not defined.'), {status: 404});
+    const checked = cleanSkill(body.skill || {}, {profile: found});
+    if (!checked.ok) throw Object.assign(new Error(checked.problems[0]), {status: 400});
+    const before = (found.skills || []).find(k => k.action === checked.skill.action);
+    const skill = {...checked.skill, version: before ? (before.version || 1) + 1 : 1, status: 'draft'};
+    found.skills = [...(found.skills || []).filter(k => k.action !== skill.action), skill];
+    save(state);
+    return {skill};
   }
   // Trusting a skill: the demo keeps the same `status` the server does, so an untrusted draft stays unrunnable here too.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills\/([A-Za-z0-9_-]+)\/trust$/)) && method === 'POST') {

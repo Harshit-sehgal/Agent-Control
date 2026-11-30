@@ -293,7 +293,7 @@ export const agentTaskKinds = () => [...AGENT_ACTIONS];
 
 /** Enqueue work for a paired agent. Idempotency is per-agent so a repeated
  * request (double-clicked button, retried polling) cannot run a job twice. */
-export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotencyKey, createdBy, permission, approved = [], account = null}) {
+export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotencyKey, createdBy, permission, approved = [], account = null, signedInPagesAsImages = null}) {
   if (!AGENT_ACTIONS.includes(kind)) fail(`Unknown agent task kind. Expected one of: ${agentTaskKinds().join(', ')}.`);
   // Every enqueue goes through here — the pairing route, the queue scheduler and
   // the bot's own request — so the browser rules are enforced once, at the choke
@@ -313,6 +313,10 @@ export function enqueueAgentTask(store, agentId, {kind, payload = {}, idempotenc
     const cleared = (Array.isArray(approved) ? approved : []).filter(a => typeof a === 'string').slice(0, 8);
     payload = {url: request.url, steps: request.steps, ...(botId ? {botId} : {}), ...(cleared.length ? {approved: cleared} : {}),
       ...(request.skill === true ? {skill: true} : {}), ...(request.check ? {check: request.check} : {}),
+      // Seeing the page (spec §7.4): what the request asked to see, and, for a goal's run, the goal's ceiling on pictures of
+      // signed-in pages. The ceiling is an argument like `account`: only the bot-browser dispatch passes it.
+      ...(request.look === true ? {look: true} : {}), ...(request.images === true ? {images: true} : {}),
+      ...(typeof signedInPagesAsImages === 'boolean' ? {signedInPagesAsImages} : {}),
       // Like `approved`, the account is an argument: only the bot-browser dispatch passes it, from the bot's record. The
       // computer is the one the task is queued for, so a task can never name a computer it is not on.
       ...(typeof account === 'string' && ACCOUNT_ID.test(account) ? {account, deviceId: agentId} : {})};
@@ -467,17 +471,22 @@ export function renewAgentTaskLeases(store, agentId, {leaseMs = DEFAULT_LEASE_MS
 /** What the device reports about its CLIs. Only these four words are kept; any
  * other value, and anything that is not an object, is ignored or `unknown`. The
  * report lives in kv (never in a backup): it describes a machine, not the data. */
-export const CLI_STATES = ['signed-in', 'signed-out', 'missing', 'unknown'];
+export const CLI_STATES = ['signed-in', 'signed-out', 'missing', 'broken', 'unknown'];
+/** `broken` (a CLI that crashes while loading) carries one reason per engine, the device's own first error line with
+ * secrets hidden (agent/cli-model.mjs `startupFailure`); a reason for an engine that is not broken is dropped. */
 export function recordAgentCli(store, agentId, report) {
   if (!report || typeof report !== 'object' || Array.isArray(report) || typeof store.kvSet !== 'function') return;
   const word = value => (CLI_STATES.includes(value) ? value : 'unknown');
-  store.kvSet(`agent_cli:${agentId}`, JSON.stringify({claude: word(report.claude), codex: word(report.codex), checkedAt: now()}));
+  const value = {claude: word(report.claude), codex: word(report.codex)};
+  const given = report.reasons && typeof report.reasons === 'object' ? report.reasons : {};
+  const reasons = Object.fromEntries(['claude', 'codex'].filter(id => value[id] === 'broken' && typeof given[id] === 'string' && given[id].trim()).map(id => [id, cleanText(given[id], 300)]));
+  store.kvSet(`agent_cli:${agentId}`, JSON.stringify({...value, ...(Object.keys(reasons).length ? {reasons} : {}), checkedAt: now()}));
 }
 export function readAgentCli(store, agentId) {
   try {
     const raw = typeof store.kvGet === 'function' ? store.kvGet(`agent_cli:${agentId}`) : null;
     const value = raw ? JSON.parse(raw) : null;
-    return value ? {claude: value.claude, codex: value.codex, checkedAt: value.checkedAt} : null;
+    return value ? {claude: value.claude, codex: value.codex, ...(value.reasons ? {reasons: value.reasons} : {}), checkedAt: value.checkedAt} : null;
   } catch { return null; }
 }
 

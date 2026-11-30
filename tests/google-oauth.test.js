@@ -17,7 +17,7 @@ import {envelopeConnectors} from '../shared/connectors.js';
 import {CLIENT, ACCOUNT} from './google-fixture.js';
 import {rig, setup, start, finish, connect} from './google-rig.js';
 
-test('setup keeps the client in the vault only, and only the owner can save it', async t => {
+test('a saved client lives in the vault only, and no route saves a new one', async t => {
   const r = await rig(t);
   const out = await setup(r);
   assert.equal(out.status, 200);
@@ -33,10 +33,10 @@ test('setup keeps the client in the vault only, and only the owner can save it',
   assert.deepEqual([connector.id, connector.kind, connector.status, connector.account], ['google', 'google', 'setup', null]);
   assert.deepEqual((await r.call('GET', '/api/connectors')).body.google.configured, true);
   for (const bad of [{}, {clientId: 'x'}, {clientId: CLIENT.clientId}, {clientId: 'a b c', clientSecret: 'abcdefgh'}, {clientId: CLIENT.clientId, clientSecret: 'x'}, {clientId: CLIENT.clientId, clientSecret: 'x'.repeat(500)}]) {
-    assert.equal((await r.call('POST', '/api/connectors/google/setup', {body: bad})).status, 400, JSON.stringify(bad));
+    assert.equal((await setup(r, bad)).status, 400, JSON.stringify(bad));
   }
-  const admin = await rig(t, {role: 'admin'});
-  assert.equal((await setup(admin)).status, 403, 'an admin is not enough');
+  // Gmail, Drive and Calendar connect through the `.env` client now: the old paste-a-client route is gone.
+  assert.equal((await r.call('POST', '/api/connectors/google/setup', {body: CLIENT})).status, 404);
 });
 
 test('start sends the owner to Google with PKCE, a state and exactly the two scopes; the redirect comes from config', async t => {
@@ -236,7 +236,7 @@ test('Review focus 4: no secret is ever returned, logged or backed up; the clien
 test('disconnecting Google deletes both credentials; saving a different client forgets the old sign-in', async t => {
   const r = await rig(t);
   await connect(r);
-  assert.equal((await r.call('POST', '/api/connectors/google/setup', {body: {clientId: 'other-456.apps.googleusercontent.com', clientSecret: 'GOCSPX-OTHER-SECRET-123456'}})).status, 200);
+  assert.equal((await setup(r, {clientId: 'other-456.apps.googleusercontent.com', clientSecret: 'GOCSPX-OTHER-SECRET-123456'})).status, 200);
   assert.equal(r.store.get("SELECT count(*) AS n FROM credentials WHERE kind='google_token'").n, 0, 'a token made for another client is useless: it goes');
   assert.equal((await r.call('GET', '/api/connectors')).body.connectors[0].status, 'setup');
   assert.equal(r.store.get("SELECT count(*) AS n FROM credentials WHERE kind='google_client'").n, 1, 'the client was replaced in place');

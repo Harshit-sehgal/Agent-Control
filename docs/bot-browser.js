@@ -20,14 +20,15 @@
  * X and Twitter work like any other site: a bot may read, click and type there, and a click on Post asks
  * unless the owner set Always allow for posting on that site.
  */
-import {cleanText, validHttpUrl} from './core.js?v=8f4a73d71e';
-import {fail} from './errors.js?v=8f4a73d71e';
-import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=8f4a73d71e';
-import {profileFor, pageAction, mayAct, isActingPath} from './services.js?v=8f4a73d71e';
-import {botSettings} from './bot-settings.js?v=8f4a73d71e';
-import {controlFence} from './reply-blocks.js?v=8f4a73d71e';
-import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=8f4a73d71e';
-import {appForHost} from './app-catalog.js?v=8f4a73d71e';
+import {cleanText, validHttpUrl} from './core.js?v=19b9c7228d';
+import {fail} from './errors.js?v=19b9c7228d';
+import {decide, createAsk, scopeOf, declinedNeed, outsideRead, keepOutsideMarks, openSigninAsk, signinDeclined} from './asks.js?v=19b9c7228d';
+import {profileFor, pageAction, mayAct, isActingPath} from './services.js?v=19b9c7228d';
+import {goalOfBot} from './goals.js?v=19b9c7228d';
+import {botSettings} from './bot-settings.js?v=19b9c7228d';
+import {controlFence} from './reply-blocks.js?v=19b9c7228d';
+import {BACKSTOP, pagesCap, roundsCap, siteOf, siteCapLeft, countSitePage, limitsOf} from './limits.js?v=19b9c7228d';
+import {appForHost} from './app-catalog.js?v=19b9c7228d';
 
 /** The most page text one model turn carries (the pages of a round together). */
 export const MAX_PAGE_CHARS = 24000;
@@ -646,6 +647,8 @@ export function recordBrowserRequests(state, {bot, groupId, chatKey, output, dep
   const run = runId ? (state.groupRuns || []).find(r => r.id === runId) : null;
   const privateHosts = runPrivateHosts(state, runId, chatKey);
   const guarded = Boolean(privateHosts.size || (run && (run.connectorPage || run.readPrivate)));
+  // A goal bot's own 1:1 chat has no run, but its sends follow its goal's ceilings as its group runs do.
+  const goalId = run?.goalId || goalOfBot(state, bot.id)?.id || null;
   if (!limited && !closed) for (const item of found) {
     if (!item.ok) { say(`${bot.name} asked for a web page, but the request was refused: ${item.error}`); invalid.push(item.error); continue; }
     // A plain re-read of a page it has is no progress; finding words on it, or acting on it, is.
@@ -713,7 +716,7 @@ export function recordBrowserRequests(state, {bot, groupId, chatKey, output, dep
     const profile = profileFor(state, pageUrl);
     // An acting path is never a plain open, whatever the profile says about `update`: it goes through an ask (spec §11.4).
     const acting = isActingPath(profile, pageUrl);
-    const decision0 = decide(state, bot, needs, {goalId: run?.goalId || null, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
+    const decision0 = decide(state, bot, needs, {goalId, readPrivate: need => guarded && need.action === BROWSER_PERMISSION && !privateHosts.has(hostOf(need.target)), outside: run?.outsideInput === true, tainted: guarded || outsideChat || outsideRead(state, {runId, chatKey, botId: bot.id, outsideInput: run?.outsideInput === true})});
     const narrowed = profile
       ? (acting ? 'ask' : mayAct(profile.actions?.[pageAction(profile, pageUrl)], {grant: decision0.verdict === 'allow' ? 'allow' : decision0.verdict === 'deny' ? 'deny' : 'ask'}))
       : decision0.verdict;

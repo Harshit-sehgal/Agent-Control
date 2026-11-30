@@ -61,7 +61,7 @@ test('Pause all holds a waiting timer and playbook, and Resume brings back only 
   enqueueTask(s, {kind: 'notification', payload: {notificationId: 'n1', title: 'Hi', body: 'there'}});
   at(s, NOW + 60000);
   // A task the owner paused by hand keeps its own pause.
-  enqueueTask(s, timer({payload: {goalId: 'g1', botId: 'scout', timer: {at: NOW + 90000, label: 'Later', then: {wake: 'scout'}}}}));
+  enqueueTask(s, timer({payload: {goalId: 'g1', botId: 'scout', timer: {at: NOW + 90000, label: 'Later', then: {outbox: 'i2'}}}}));
   const byHand = s.tasks.at(-1);
   byHand.status = 'paused';
   byHand.payload = {...byHand.payload, pausedBy: 'owner'};

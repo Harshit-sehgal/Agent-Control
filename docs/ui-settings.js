@@ -7,24 +7,24 @@
  * team, agents, data) load the existing admin forms from ui-admin.js into the body.
  *
  * The lists behind it are pure and tested in ui-profile-model.js. */
-import {face} from './ui-face.js?v=8f4a73d71e';
-import {botStatus} from './ui-company.js?v=8f4a73d71e';
-import {esc, icon, btn, empty, note, roundBtn, switchBtn, fullDate} from './ui-kit.js?v=8f4a73d71e';
-import {store, api, sync, go, back, findBot, isAdmin, isStaticDemo, applyTheme, themeChoice, THEMES, saveLocal} from './ui-store.js?v=8f4a73d71e';
-import {isDesk, initials, setupCardHtml, PERM_SEEN, showShortcuts} from './ui-shell.js?v=8f4a73d71e';
-import {ADMIN_PAGES, adminPage} from './ui-admin.js?v=8f4a73d71e';
-import {faceOf, headBar, activityBlocks} from './ui-profile.js?v=8f4a73d71e';
-import {grantRows, allGrantRows, grantUrl, untilOptions, permissionSummary} from './ui-asks.js?v=8f4a73d71e';
-import {GRANT_LABELS, untilFor} from './asks.js?v=8f4a73d71e';
-import {PRESETS, presetOf, applyPreset} from './presets.js?v=8f4a73d71e';
-import {toast, confirmSheet} from './ui-dialogs.js?v=8f4a73d71e';
+import {face} from './ui-face.js?v=19b9c7228d';
+import {botStatus} from './ui-company.js?v=19b9c7228d';
+import {esc, icon, btn, empty, note, roundBtn, switchBtn, fullDate} from './ui-kit.js?v=19b9c7228d';
+import {store, api, sync, go, back, findBot, isAdmin, isStaticDemo, applyTheme, themeChoice, THEMES, saveLocal} from './ui-store.js?v=19b9c7228d';
+import {isDesk, initials, setupCardHtml, PERM_SEEN, showShortcuts} from './ui-shell.js?v=19b9c7228d';
+import {ADMIN_PAGES, adminPage} from './ui-admin.js?v=19b9c7228d';
+import {faceOf, headBar, activityBlocks} from './ui-profile.js?v=19b9c7228d';
+import {grantRows, allGrantRows, grantUrl, untilOptions, permissionSummary} from './ui-asks.js?v=19b9c7228d';
+import {GRANT_LABELS, untilFor} from './asks.js?v=19b9c7228d';
+import {PRESETS, presetOf, applyPreset} from './presets.js?v=19b9c7228d';
+import {toast, confirmSheet} from './ui-dialogs.js?v=19b9c7228d';
 import {
   ACTIVITY_FILTERS, activityUrl, companyTree, weekUsage, settingsSections, resolveSection, sectionArg,
-} from './ui-profile-model.js?v=8f4a73d71e';
-import {COLORS} from './ui-face.js?v=8f4a73d71e';
-import {limitsOf, limitWords, FAIL_STREAK} from './limits.js?v=8f4a73d71e';
-import {monthByBot, usageWords} from './usage.js?v=8f4a73d71e';
-import {companyBots} from './company.js?v=8f4a73d71e';
+} from './ui-profile-model.js?v=19b9c7228d';
+import {COLORS} from './ui-face.js?v=19b9c7228d';
+import {limitsOf, limitWords, FAIL_STREAK} from './limits.js?v=19b9c7228d';
+import {monthByBot, usageWords} from './usage.js?v=19b9c7228d';
+import {companyBots} from './company.js?v=19b9c7228d';
 
 const el = id => document.getElementById(id);
 const ICONS = {general: 'gear', look: 'half', models: 'key', conn: 'plug', perm: 'shield', usage: 'chart'};
@@ -120,7 +120,19 @@ function perm(arg) {
   }
   const ask = Boolean(store.state?.askBasics), owner = canPause();
   const basics = card(switchRow('Browse and read without asking', basicsWords(ask), !ask, 'settings-basics', 'data-basics', owner, ' data-basics-sub'));
-  return `${card(pauseRow())}<div data-presets>${presetCard()}</div><p class="st-note">Every bot can chat, hand work to its team, make bots and set schedules. Sending, posting, deleting and paying ask you first; you can Always allow a bot per site.</p>${basics}${limitsCard(owner)}<div data-grants="all">${grantsHtml(null)}</div>${grantNote('st-note')}`;
+  return `${card(pauseRow())}<div data-presets>${presetCard()}</div><p class="st-note">Every bot can chat, hand work to its team, make bots and set schedules. Sending, posting, deleting and paying ask you first; you can Always allow a bot per site.</p>${basics}${outsideCard()}${limitsCard(owner)}<div data-grants="all">${grantsHtml(null)}</div>${grantNote('st-note')}`;
+}
+
+/** "Also after a bot has read outside content" (`handsOffOutside`, the owner's route): Hands-off for runs that read a
+ * page, an app or an outside message too. Its one warning line says what it lets in. */
+const outsideOn = () => store.state?.handsOffOutside === true;
+const outsideWords = on => (on
+  ? (store.state?.handsOff === true ? 'Hands-off also covers bots that have read a web page, an app or an outside message' : 'On, and it takes effect while Hands-off is on')
+  : 'Only with Hands-off on: bots that have read a web page, an app or an outside message still ask before sending or posting');
+function outsideCard() {
+  const owner = isOwner(), on = outsideOn();
+  const row = switchRow('Also after a bot has read outside content', outsideWords(on), on, 'settings-hands-outside', 'data-hands-outside', owner, ' data-hands-outside-sub');
+  return card(row) + `<p class="st-note">${owner ? 'Warning: with this on, a page or message a bot reads could make it send or post without asking you.' : 'Only the owner changes this. With it on, a page or message a bot reads could make it send or post without asking you.'}</p>`;
 }
 
 /** Presets and Undo are the owner's alone (the routes are owner only); the demo's one person is its owner. */
@@ -197,6 +209,8 @@ function refreshPerm() {
   document.querySelectorAll('[data-presets]').forEach(x => { x.innerHTML = presetCard(); });
   document.querySelectorAll('[data-basics]').forEach(x => x.setAttribute('aria-checked', String(!ask)));
   document.querySelectorAll('[data-basics-sub]').forEach(x => { x.textContent = basicsWords(ask); });
+  document.querySelectorAll('[data-hands-outside]').forEach(x => x.setAttribute('aria-checked', String(outsideOn())));
+  document.querySelectorAll('[data-hands-outside-sub]').forEach(x => { x.textContent = outsideWords(outsideOn()); });
   document.querySelectorAll('[data-grants]').forEach(x => { x.innerHTML = grantsHtml(x.dataset.grants === 'all' ? null : x.dataset.grants); });
   document.querySelectorAll('[data-summary]').forEach(x => { x.innerHTML = summaryHtml(x.dataset.summary); });
 }
@@ -414,6 +428,14 @@ export const settingsActions = {
   'settings-basics': async () => {
     if (!canPause()) throw new Error('Only an admin or the owner can change this.');
     await api('/api/permissions/basics', 'POST', {ask: !store.state?.askBasics});
+    await sync();
+    refreshPerm();
+  },
+  'settings-hands-outside': async () => {
+    if (!isOwner()) throw new Error('Only the owner can change this.');
+    const on = !outsideOn();
+    if (on && !await confirmSheet('Hands-off after outside content?', {confirm: 'Turn on', danger: true, detail: 'With Hands-off on, bots will send, post and change connected apps without asking even after reading a web page, an app or an outside message. A page or message a bot reads could make it send or post without asking you. Payments and deletes still ask, and a site you set to Ask each time or Don\'t allow still asks or refuses.'})) return;
+    await api('/api/permissions/hands-off-outside', 'POST', {on});
     await sync();
     refreshPerm();
   },

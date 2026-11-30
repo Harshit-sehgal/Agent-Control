@@ -7,9 +7,9 @@
  * Every number here is code-computed. Nothing on this page is a model's arithmetic, and a marked record field says so
  * rather than showing its value as if the owner wrote it.
  */
-import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=8f4a73d71e';
-import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=8f4a73d71e';
-import {isMarked, markedFields, NOTES} from './records-rules.js?v=8f4a73d71e';
+import {ceilingsOf, budgetLeft, CEILING_BACKSTOP, MAX_GOAL_BOTS} from './goals.js?v=19b9c7228d';
+import {laneSettings, STATUS_WORDS, batchOf} from './outbox.js?v=19b9c7228d';
+import {isMarked, markedFields, NOTES} from './records-rules.js?v=19b9c7228d';
 
 const MIN = 60000, HOUR = 3600000, DAY = 86400000;
 
@@ -115,9 +115,9 @@ export function outboxRows(view, {now = Date.now()} = {}) {
       status: item.status,
       words: STATUS_WORDS[item.status] || item.status,
       when: item.fireAt ? inWords(Date.parse(item.fireAt), now) : '',
-      canApprove: open,
+      canApprove: item.status === 'draft',
       canSendNow: ['approved', 'scheduled'].includes(item.status),
-      canEdit: open,
+      canEdit: item.status === 'draft',
       canDrop: open,
       ...(item.status === 'unknown' ? {warning: item.unknownReason || 'It may have gone out; check before sending it again.'} : {}),
       ...(item.error && item.status === 'failed' ? {warning: item.error} : {}),
@@ -125,6 +125,16 @@ export function outboxRows(view, {now = Date.now()} = {}) {
     };
   });
 }
+
+/** The goal's daily stand-up: on while its schedule waits (when, in which zone, how soon), off otherwise. The group
+ * chat's stand-up line and the goal page both read it, so they never disagree. */
+export function standupState(state, goalId, now = Date.now()) {
+  const task = (state?.tasks || []).find(t => t.payload?.standupGoal === goalId && ['queued', 'paused'].includes(t.status)) || null;
+  return task ? {on: true, time: task.payload?.at || '', tz: task.payload?.tz || 'UTC', next: inWords(Date.parse(task.runAt || task.payload?.nextAt || ''), now)} : {on: false};
+}
+
+/** The stand-up in words: "Stand-up daily at 09:00 UTC, next in 3 h", or that it is off. */
+export const standupWords = st => (st?.on ? `Stand-up daily at ${st.time || '09:00'} ${st.tz || 'UTC'}${st.next ? `, next ${st.next}` : ''}` : 'The daily stand-up is off');
 
 /** The batch card one lane would show: "3 drafts for sales@studio.test", with each item's own answers. */
 export const outboxCard = (view, {lane = null} = {}) => {
@@ -220,4 +230,4 @@ export function goalStatusLine(view) {
 
 /* The blueprint change card lives in `shared/blueprints.js`, beside the sorting it reads, so the lead's block can build
  * one without this module and without a cycle. It is re-exported here for callers that already import the goal page. */
-export {blueprintCard} from './blueprints.js?v=8f4a73d71e';
+export {blueprintCard} from './blueprints.js?v=19b9c7228d';

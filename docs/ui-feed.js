@@ -9,14 +9,15 @@
  * Atlas") and opens the hops, the cards that wait on the owner, and a failure that
  * ended a run. What a bot read, which connector it used, and the lines a page or
  * connector call left on the way are stored but not shown (tests/clean-feed.test.js). */
-import {handoffs, hopLine, progressPill} from './ui-company.js?v=8f4a73d71e';
-import {isRunNote, runBelongsToChat} from './ui-model.js?v=8f4a73d71e';
-import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=8f4a73d71e';
-import {setupCardOf, setupDone} from './setup.js?v=8f4a73d71e';
-import {requestOfMessage} from './bot-browser.js?v=8f4a73d71e';
-import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=8f4a73d71e';
-import {esc, icon} from './ui-kit.js?v=8f4a73d71e';
-import {inWords} from './ui-goal.js?v=8f4a73d71e';
+import {handoffs, hopLine, progressPill} from './ui-company.js?v=19b9c7228d';
+import {isRunNote, runBelongsToChat} from './ui-model.js?v=19b9c7228d';
+import {connectorLine, modelLimitLine} from './ui-connect-model.js?v=19b9c7228d';
+import {setupCardOf, setupDone} from './setup.js?v=19b9c7228d';
+import {requestOfMessage} from './bot-browser.js?v=19b9c7228d';
+import {attachmentRefs, isImage, sizeLabel} from './attachments.js?v=19b9c7228d';
+import {esc, icon} from './ui-kit.js?v=19b9c7228d';
+import {inWords, standupState} from './ui-goal.js?v=19b9c7228d';
+import {laneSettings, actionWords} from './outbox.js?v=19b9c7228d';
 
 const isActive = status => status === 'queued' || status === 'running';
 const isAwaiting = status => String(status || '').startsWith('awaiting');
@@ -165,20 +166,31 @@ export function goalEntries(state, key, now = Date.now()) {
   const goal = group ? (state?.goals || []).find(g => g.groupId === group.id && g.status !== 'archived') || null : null;
   if (!goal) return [];
   const items = (state.outboxItems || []).filter(i => i.goalId === goal.id);
-  const drafts = items.filter(i => ['draft', 'approved', 'scheduled'].includes(i.status));
+  // Only drafts wait for an answer: an approved or scheduled item has had its answer, so the card clears once the last
+  // draft is answered (its timer line says when it goes out).
+  const drafts = items.filter(i => i.status === 'draft');
   const entries = [];
+  // Each item names the account and lane it goes out in, and what it does, not only the title its drafter wrote.
+  const whereOf = item => {
+    const lane = item?.lane ? laneSettings(goal, item.lane) : null;
+    return {lane: item?.lane || '', account: item?.account || lane?.account || lane?.channel || ''};
+  };
   if (drafts.length) {
-    const lanes = [...new Set(drafts.map(i => i.lane).filter(Boolean))];
+    const names = [...new Set(drafts.map(i => whereOf(i).account || i.lane).filter(Boolean))];
     entries.push({
       kind: 'outbox', at: drafts[0].createdAt || new Date(now).toISOString(), goalId: goal.id,
-      title: `${drafts.length} draft${drafts.length === 1 ? '' : 's'} for ${lanes.join(', ') || 'this goal'}`,
-      items: drafts.map(i => ({id: i.id, title: i.title || 'An action'})),
+      title: `${drafts.length} draft${drafts.length === 1 ? '' : 's'} for ${names.join(', ') || 'this goal'}`,
+      items: drafts.map(i => ({id: i.id, title: i.title || 'An action', ...whereOf(i), does: actionWords(i.action)})),
     });
   }
   for (const t of state.tasks || []) {
     if (t.kind !== 'timer' || t.payload?.goalId !== goal.id || !['queued', 'paused'].includes(t.status)) continue;
-    entries.push({kind: 'timer', at: t.createdAt || t.runAt || new Date(now).toISOString(), timer: {id: t.id, label: t.payload?.timer?.label || 'A timer', countdown: inWords(Number(t.payload?.timer?.at), now), account: ''}});
+    const item = items.find(i => i.id === t.payload?.timer?.then?.outbox) || null;
+    entries.push({kind: 'timer', at: t.createdAt || t.runAt || new Date(now).toISOString(), timer: {id: t.id, label: t.payload?.timer?.label || 'A timer', countdown: inWords(Number(t.payload?.timer?.at), now), at: Number(t.payload?.timer?.at) || null, account: item ? whereOf(item).account : ''}});
   }
+  // The stand-up's daily time, with Move or turn off: on when its schedule waits, off otherwise. It sits where the goal
+  // began, so it does not jump to the bottom of the chat every day.
+  entries.push({kind: 'standup', at: goal.createdAt || new Date(now).toISOString(), goalId: goal.id, standup: standupState(state, goal.id, now)});
   return entries;
 }
 

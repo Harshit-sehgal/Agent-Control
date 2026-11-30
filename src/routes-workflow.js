@@ -9,14 +9,27 @@ import {aiModel} from './ai.js';
 import {aiAvailable, publicAi} from './ai-providers.js';
 import {fail} from './http.js';
 import {goalRecords as rowsOf} from './records.js';
+import {publicGoal} from './routes-goals.js';
+import {BUSY_STATUSES} from '../shared/run-state.js';
 
-/** How many of the newest runs ride in the snapshot. A run's trace is read for its handoffs, and only the live ones and
- * the newest finished ones are ever on screen. `recentRuns` in `shared/ui-store.js` sorts what it gets. */
+/** How many of the newest finished runs ride in the snapshot, on top of every run that is not finished (running, queued,
+ * or waiting on a checkpoint, a plan, an ask, a page or a limit), which always does: the owner's Continue and plan cards,
+ * the needs-you count and the fast poll all read those. A finished run's trace is read for its handoffs, and only the
+ * newest few are ever on screen. `recentRuns` in `shared/ui-store.js` sorts what it gets. */
 export const SNAPSHOT_RUNS = 40;
 
+/** The runs the snapshot carries: every unfinished one, plus the newest `SNAPSHOT_RUNS` finished ones, newest first. */
+export function snapshotRuns(runs) {
+  const newest = runs.slice().sort((a, b) => String(b?.createdAt || '').localeCompare(String(a?.createdAt || '')));
+  let finished = 0;
+  return newest.filter(run => BUSY_STATUSES.includes(run?.status) || finished++ < SNAPSHOT_RUNS);
+}
+
 /** How many messages of each chat ride in the snapshot. The page shows one chat at a time and the rest are read on demand
- * (`GET /api/chats/:key/messages`), so this is what one poll costs; `MAX_CHAT_MESSAGES` is what the server keeps. */
+ * (`GET /api/chats/:key/messages`, and `GET /api/search/messages` for search), so this is what one poll costs;
+ * `MAX_CHAT_MESSAGES` is what the server keeps. */
 export const SNAPSHOT_CHAT_MESSAGES = 50;
+import {searchMessages, MAX_SEARCH_QUERY, SEARCH_RESULTS} from '../shared/message-search.js';
 import {activityPage} from '../shared/activity-log.js';
 import {addWatch, setWatchOn, removeWatch, publicWatch} from '../shared/watches.js';
 import {checkNow} from './watches.js';
@@ -51,7 +64,7 @@ const tagHash = value => crypto.createHash('sha1').update(value).digest('base64u
 /** Keys the browser snapshot may carry. An allowlist: a key added to the document later stays server-side until
  * someone decides the browser needs it. Triggers, held sends and the activity log are deliberately absent. */
 export const SNAPSHOT_KEYS = ['createdAt', 'ai', 'askBasics', 'asks', 'browserRequests', 'chats', 'connectors', 'events', 'goals', 'grants',
-  'goalRecords', 'groupMessages', 'groupRuns', 'groups', 'guard', 'handsOff', 'limits', 'memory', 'outboxItems', 'runs', 'schedulesPaused', 'settings',
+  'goalRecords', 'groupMessages', 'groupRuns', 'groups', 'guard', 'handsOff', 'handsOffOutside', 'limits', 'memory', 'outboxItems', 'runs', 'schedulesPaused', 'settings',
   'tasks', 'templates', 'usage', 'version', 'watches'];
 export function snapshotOf(doc) {
   const s = {};
@@ -78,11 +91,13 @@ export function workflowRoutes(router, {auth}) {
       for (const [key, list] of Object.entries(doc.chats)) if (Array.isArray(list) && list.length) s.chats[key] = list.slice(-SNAPSHOT_CHAT_MESSAGES);
     }
     s.browserRequests = Array.isArray(doc.browserRequests) ? doc.browserRequests.map(slimRequest) : doc.browserRequests;
-    // The newest runs only. The page draws a live line per run and reads a finished one's trace for its handoffs, which is
-    // the newest few; 200 finished runs of trace and output was 1.2 MB of every poll. Ordered newest first, as the UI sorts.
-    s.groupRuns = Array.isArray(doc.groupRuns)
-      ? doc.groupRuns.slice().sort((a, b) => String(b?.createdAt || '').localeCompare(String(a?.createdAt || ''))).slice(0, SNAPSHOT_RUNS).map(slimRun)
-      : doc.groupRuns;
+    // Each goal as `GET /api/goals` gives it: its notebook (newest 40) and its counts come from the records and outbox
+    // tables, and the goal page reads both off the goal. A store with no tables (a test double) sends the records as kept.
+    if (Array.isArray(doc.goals)) s.goals = doc.goals.map(goal => { try { return publicGoal(c, goal); } catch { return goal; } });
+    // Every run that is not finished, and the newest finished ones. The page draws a live line per run and reads a finished
+    // one's trace for its handoffs, which is the newest few; 200 finished runs of trace and output was 1.2 MB of every poll.
+    // Ordered newest first, as the UI sorts.
+    s.groupRuns = Array.isArray(doc.groupRuns) ? snapshotRuns(doc.groupRuns).map(slimRun) : doc.groupRuns;
     // A watch without what it last saw: those page lines are the server's, for comparing, and could be long.
     if (Array.isArray(doc.watches)) s.watches = doc.watches.map(publicWatch);
     // A goal's outbox is its own table, so it is read here rather than from the document: the newest few items per goal,
@@ -120,15 +135,23 @@ export function workflowRoutes(router, {auth}) {
     const extra = {aiEnabled: live, aiModel: model, me: {email: me.email, role: me.role, hasPassword: auth.hasPassword?.(me.userId) ?? true}, workspaces: auth.listWorkspaces(me.userId).map(w => ({...w, current: w.id === me.workspaceId})), canCreateWorkspace: auth.roleOf(me.userId) === 'owner', retention: retentionSettings(s),
       notifications: notifications.listNotifications(c.store, me.userId, 50), unread: notifications.unreadCount(c.store, me.userId)};
     const body = {...s, ...extra, serverTime: new Date().toISOString()};
-    // The document version names everything read from the store; the rest of
-    // the answer (who is asking, their workspaces and notifications) is small
-    // and hashed whole. `serverTime` is left out: the UI never reads it. A
-    // caller without a request (a test driving the handler) gets the body.
+    // The document version names everything read from the state document. The goals' notebooks and counts, their records
+    // and the outbox come from tables written by direct SQL (`src/records.js`, `src/outbox.js`), which never bump that
+    // version, so what the snapshot carries of them is hashed whole with the rest of the answer (who is asking, their
+    // workspaces and notifications): a few hundred rows at most, and exact where a row count or a newest time would miss
+    // an update. `serverTime` is left out: the UI never reads it. A caller without a request (a test driving the handler)
+    // gets the body.
     const version = c.req && typeof c.store.stateTag === 'function' ? c.store.stateTag() : null;
     if (!version) return body;
-    const etag = `W/"${version}-${tagHash(JSON.stringify([me.userId, me.workspaceId, extra]))}"`;
+    const etag = `W/"${version}-${tagHash(JSON.stringify([me.userId, me.workspaceId, extra, s.goals, s.goalRecords, s.outboxItems]))}"`;
     if (c.req.headers?.['if-none-match'] === etag) return reply(304, null, {ETag: etag});
     return reply(200, body, {ETag: etag});
+  });
+  // Message search over every stored message of every bot chat and thread, not the snapshot's window of each: an old line
+  // is found even though no poll carries it. Viewer, like the snapshot, which already shows every chat.
+  router.add('GET', '/api/search/messages', 'viewer', c => {
+    const q = String(new URL(c.req.url, 'http://local').searchParams.get('q') || '').slice(0, MAX_SEARCH_QUERY);
+    return {q, hits: searchMessages(peek(c.store), q, {limit: SEARCH_RESULTS})};
   });
   // The activity log, a page at a time: ?filter=outside|perm|bots|all (default all),
   // ?before=<entry id> for older entries, ?limit= and ?bot=<bot id> for one profile's own section.

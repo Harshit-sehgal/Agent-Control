@@ -19,12 +19,17 @@ import net from 'node:net';
 import zlib from 'node:zlib';
 import {Readable} from 'node:stream';
 import {fail} from '../shared/errors.js';
-import {isPrivateAddress} from '../agent/net-guard.mjs';
+import {ipv6Hextets, isPrivateAddress} from '../agent/net-guard.mjs';
 
-/** This machine only: 127.0.0.0/8 and ::1, plus their IPv4-mapped spelling. */
+/** This machine only: 127.0.0.0/8 and ::1, plus their IPv4-mapped spelling in any form (`::ffff:127.0.0.1`, and the
+ * hex `::ffff:7f00:1` that `URL` normalises it to), compared as numbers. */
 const isLoopback = address => {
-  const a = String(address).toLowerCase().replace(/^::ffff:/, '');
-  return a === '::1' || (net.isIPv4(a) && a.startsWith('127.'));
+  const a = String(address).toLowerCase();
+  if (net.isIPv4(a)) return a.startsWith('127.');
+  const h = net.isIPv6(a) ? ipv6Hextets(a) : null;
+  if (!h) return false;
+  if (h.slice(0, 7).every(x => x === 0) && h[7] === 1) return true;
+  return h.slice(0, 5).every(x => x === 0) && h[5] === 0xffff && h[6] >> 8 === 127;
 };
 const allowPrivateNow = () => process.env.AGENT_ALLOW_PRIVATE === '1';
 const hostOf = url => new URL(url).hostname.replace(/^\[|\]$/g, '');

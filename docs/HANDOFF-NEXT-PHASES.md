@@ -63,8 +63,9 @@ The server never dials the device. The device signs every request with HMAC (`do
 - A thread (`shared/threads.js`) is a group record with `settings.kind = 'thread'` and no bots of its own. The
   primary bot answers there; other bots join as guests.
 - Chat keys (`shared/chats.js`): a bot's own chat is keyed by its bot id; a group chat is `team-<groupId>`.
-- `POST /api/groups` still exists (`src/routes-groups.js`). The README says "There are no groups to create" in the
-  UI. Phase 4's "one goal is one group" needs a group the UI does not create today.
+- `POST /api/groups` still exists (`src/routes-groups.js`). There is no plain New group in the UI; since 30 Nov 2026
+  Start a goal and a template install create the goal's own group through it (`startGoal` in `shared/ui-actions.js`),
+  so "one goal is one group" never reuses Home.
 
 **Runs.**
 - A run (`state.groupRuns`, made by `createRun` in `shared/coordination.js`) is one piece of work in a chat: the
@@ -96,7 +97,9 @@ The server never dials the device. The device signs every request with HMAC (`do
   a fallback's `search_chat` hit.
 - A later run whose chat holds a reply from a marked run is marked too.
 - Pruning keeps the marks (`keepOutsideMarks`, defined in `shared/asks.js` and called by `shared/retention.js`).
-- A marked run asks before every send or post, even with Hands-off on.
+- A marked run asks before every send or post, even with Hands-off on, unless the owner turned on **Also after a bot
+  has read outside content** (`state.handsOffOutside`, `POST /api/permissions/hands-off-outside`). A Deny or Ask each
+  time still wins.
 - Spec §2.2 item 17: marks follow a run and its chat, not a bot.
 
 **The paired device and browser accounts.**
@@ -490,7 +493,7 @@ page. It may be new UI.
    - Stats are computed in code: count, sum, median, by hour or weekday.
    - Backups carry `tables.records` with a cap and a `recordsLeftOut` list. A restore checks each row.
 10. Outside marks per field: every non-`number` field a marked run wrote is `outside: true`.
-    - A run handed a marked field is `outsideRecord`.
+    - No path hands record rows to a model yet, so there is no reader mark; a path that does must mark its run outside.
     - Numbers and code-computed aggregates are inside data.
     - Group labels are inside only for a number, a time bucket or a declared `enum`. Other values count as `other`.
     - Write it as an allow-list.
@@ -529,7 +532,8 @@ page. It may be new UI.
     Edit or Drop, plus Approve all). The account and lane are named on the card. Build them on `askCard` in
     `shared/ui-asks.js`.
 20. Hands-off does not reach a goal's lanes. A goal sends without asking only if its ceilings say so (default off).
-    For a run with a `goalId`, the goal's "no" overrides an Always allow the bot holds from chat.
+    For a run with a `goalId`, the goal's "no" overrides an Always allow the bot holds from chat. A goal's "yes" never
+    overrides the owner's Deny or Ask each time for that bot and site or account.
 
 **G. The stand-up (§9.2).**
 21. The daily briefing narrowed to the goal, run under chat key `goal:<id>:standup`, never the group chat.
@@ -634,7 +638,7 @@ applies inside each PR and across them.
 
 | Decision | What it blocks | Default if the owner does not answer |
 |---|---|---|
-| §16.1 The publishing boundary: `shared/contracts.js` says "no contract can ever grant automated publishing", yet a click on Post with an Always allow already goes out. The spec suggests rewording it to "every outward action goes through an ask or the outbox, with an approval or a grant you gave". | Whether a lane may offer Always allow. It does not block §15's Phase 4 scope, which is approve-each and batch only. | Lanes offer no Always allow. Leave `shared/contracts.js` and SECURITY.md wording as they are. |
+| §16.1 The publishing boundary. **Decided (30 Nov 2026):** publishing without asking is the owner's choice, not the app's. Sends and posts go through the ask check; Hands-off, Always allow and a goal's Send without asking are the owner's switches, and a further switch (`handsOffOutside`) lets Hands-off cover runs that read outside content. Payments and deletes still ask; an explicit Deny or Ask each time always wins. `shared/contracts.js`, SECURITY.md, README.md and AGENTS.md say so. | Nothing now. | Decided. |
 | §16.2 Sending without asking inside a goal | The ceiling default | Off, whatever Hands-off says (§8.2). One ceiling default flips it. |
 | Calls the spec made that the owner can change: a bot belongs to at most one goal; records are capped at 20,000 rows per goal and kept until the goal is deleted; a failing playbook is paused, not reverted | Nothing, unless changed | As the spec says |
 
@@ -1010,7 +1014,7 @@ undo of free changes".
 
 - After Phase 7: blueprints, the diff and the apply route.
 - After Phase 4: the stand-up under `goal:<id>:standup`, handed inside data only.
-- The outside marks: `tainted`, `outsideRead`, `outsideInput`, `outsideMemory`, and `outsideRecord` from Phase 4.
+- The outside marks: `tainted`, `outsideRead`, `outsideInput`, `outsideMemory` and `readOldChat` (the planned `outsideRecord` was dropped: no path hands rows to a model).
 - The sorting is **not built yet; spec §10.2**.
 
 #### What must be built

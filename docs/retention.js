@@ -8,9 +8,9 @@
  * workflow document — they are bounded by the in-app feed cap in
  * src/notifications.js — so there is no retention knob for them here.)
  */
-import {activity} from './core.js?v=8f4a73d71e';
-import {BUSY_STATUSES} from './coordination.js?v=8f4a73d71e';
-import {keepOutsideMarks} from './asks.js?v=8f4a73d71e';
+import {activity} from './core.js?v=19b9c7228d';
+import {BUSY_STATUSES} from './coordination.js?v=19b9c7228d';
+import {keepOutsideMarks} from './asks.js?v=19b9c7228d';
 
 export const RETENTION_DEFAULTS = {events: 90, doneTasks: 30, runs: 30};
 

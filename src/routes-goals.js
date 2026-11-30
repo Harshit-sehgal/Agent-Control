@@ -7,14 +7,17 @@
 import crypto from 'node:crypto';
 import {fail} from './http.js';
 import {logActivity} from '../shared/activity-log.js';
-import {makeGoal, MAX_GOALS, MAX_VERSIONS, ceilingsOf, ceilingChanges, refuseCeiling, refuseMove, goalOfGroup, standupKey} from '../shared/goals.js';
+import {makeGoal, MAX_GOALS, ceilingsOf, ceilingChanges, refuseCeiling, refuseMove, goalOfGroup, standupKey} from '../shared/goals.js';
 import {upsertRecord, queryRecords, goalRecords, notesOf, addNote, deleteGoalData, recordCount, recordsStats} from './records.js';
-import {keepVersion, versionOf, versionIndex} from './goal-versions.js';
+import {versionOf, versionIndex} from './goal-versions.js';
 import {collectionShape} from '../shared/records-rules.js';
-import {addItem, itemsOf, itemOf, answerItem, rescheduleBatch, sendOne, laneRefusal} from './outbox.js';
-import {runStandup, undoFreeChangeFlow} from './standup.js';
+import {addItem, itemsOf, itemOf, answerItem, armLane, armGoal, sendOne, laneRefusal, cancelTimersOf, moveItemSlot} from './outbox.js';
+import {runStandup, standupSchedule, setStandup} from './standup.js';
+import {applyBlueprintIn, undoFreeChangeIn} from './goal-apply.js';
 import {freeChangeLines, FREE_REFUSALS} from '../shared/free-changes.js';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, roleToBot, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash, botOps, BLUEPRINT_REFUSALS} from '../shared/blueprints.js';
+import {enqueueTask} from '../shared/tasks.js';
+import {MIN_TIMER_MS, MAX_TIMER_MS} from '../shared/goals.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate, installPlan, goalTemplate, MAX_GOAL_TEMPLATES} from '../shared/goal-templates.js';
 import {intake} from '../shared/intake.js';
 import {batchCard, laneSettings, laneKeys} from '../shared/outbox.js';
@@ -31,9 +34,10 @@ const groupOf = (c, id) => {
   return group;
 };
 
-/** A goal as the UI reads it: its own record, its bots' ids, and the newest counts — never its records or notes, which
- * the goal page asks for by collection (spec §9.4: the snapshot carries only counts and the newest few). */
-const publicGoal = (c, goal) => {
+/** A goal as the UI reads it: its own record, its bots' ids, the counts and the newest 40 notebook lines — never its
+ * records, which the goal page asks for by collection (spec §9.4: the snapshot carries only counts and the newest few).
+ * `GET /api/state` sends each goal through this too, so the page reads the same shape from either. */
+export const publicGoal = (c, goal) => {
   const group = (c.store.readonly().groups || []).find(g => g.id === goal.groupId);
   // The outbox table arrives in its own migration (v17); until then a goal has none, and the count reads zero.
   let items = [];
@@ -71,6 +75,8 @@ export function goalRoutes(router) {
     const goal = makeGoal({id: crypto.randomUUID(), groupId, title: cleanText(body.title, 200), brief: cleanText(body.brief, 4000), leadBotId: body.leadBotId ?? null, metrics: body.metrics, deadline: body.deadline, ceilings: body.ceilings});
     await c.store.update(s => {
       (s.goals ??= []).push(goal);
+      // Its daily stand-up starts with it (spec §13.1), as an ordinary schedule the owner can move or turn off.
+      enqueueTask(s, standupSchedule(goal, {state: s}));
       logActivity(s, {kind: 'goal', text: `Goal created: ${goal.title}`, meta: {goalId: goal.id, groupId}});
       return goal.id;
     });
@@ -95,6 +101,8 @@ export function goalRoutes(router) {
       if (next.status) logActivity(s, {kind: 'goal', text: `Goal ${next.status}: ${live.title}`});
       return live.id;
     });
+    // Running again: what was approved while it was paused, or held back at a slot by the pause, gets its slot now.
+    if (next.status === 'active' && goal.status !== 'active') await armGoal(c.store, goal.id);
     return {goal: publicGoal(c, c.store.readonly().goals.find(g => g.id === goal.id))};
   });
 
@@ -115,6 +123,8 @@ export function goalRoutes(router) {
       logActivity(s, {kind: 'goal', text: `Ceilings changed: ${changed.map(x => x.name).join(', ')}`});
       return live.id;
     });
+    // A timer held while the goal could use no bots left its item approved with no timer: raising it arms them again.
+    if (changed.some(x => x.name === 'bots' && x.to !== 0)) await armGoal(c.store, goal.id);
     return {goal: publicGoal(c, c.store.readonly().goals.find(g => g.id === goal.id)), changed};
   });
 
@@ -186,7 +196,7 @@ export function goalRoutes(router) {
   router.add('POST', '/api/goals/:goal/outbox', 'member', async c => {
     const goal = goalOf(c, c.params.goal);
     const body = (await c.body()) || {};
-    const item = await addItem(c.store, {goalId: goal.id, lane: body.lane, account: body.account, action: body.action, title: body.title, preview: body.preview});
+    const item = await addItem(c.store, {goalId: goal.id, lane: body.lane, account: body.account, action: body.action, title: body.title, preview: body.preview, botId: typeof body.botId === 'string' ? body.botId : null}, {fromOutside: c.actor?.outside === true});
     return {item};
   });
 
@@ -253,7 +263,7 @@ export function goalRoutes(router) {
     const connectors = c.store.readonly().connectors || [];
     const checked = validateBlueprint(next, {goal, ceilings, accounts, connectors});
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
-    const ops = checked.ok ? botOps(next, {group: groupOf(c, goal.groupId), limits: ceilings}) : {ok: false, problems: []};
+    const ops = checked.ok ? botOps(next, {group: groupOf(c, goal.groupId), limits: ceilings, workspace: c.store.readonly()}) : {ok: false, problems: []};
     return {
       ok: checked.ok && ops.ok,
       problems: [...checked.problems, ...(ops.problems || [])],
@@ -277,46 +287,13 @@ export function goalRoutes(router) {
     const changes = sortDiff(blueprintDiff(goal.blueprint || emptyBlueprint(), next));
     // The card is bound to what it showed: a diff that moved since is a fresh card, never a silent apply.
     if (typeof body.hash === 'string' && body.hash !== blueprintHash(goal.blueprint || emptyBlueprint(), changes)) fail(BLUEPRINT_REFUSALS.changed, 409);
-    const group = groupOf(c, goal.groupId);
-    const ops = botOps(next, {group, limits: ceilings});
+    const ops = botOps(next, {group: groupOf(c, goal.groupId), limits: ceilings, workspace: c.store.readonly()});
     if (!ops.ok) fail(ops.problems[0], 409);
-    // One update: the bots, the goal's blueprint and its versions all land together or not at all.
-    const store = c.store;
-    const out = await store.update(s => {
-      const live = s.goals.find(g => g.id === goal.id);
-      const liveGroup = s.groups.find(g => g.id === goal.groupId);
-      const idByKey = new Map();
-      const applied = [];
-      for (const op of ops.ops) {
-        if (op.op === 'update') {
-          const bot = liveGroup.bots.find(b => b.id === op.botId);
-          if (bot) { bot.instructions = String(op.role.job).slice(0, 4000); idByKey.set(op.role.key, bot.id); applied.push({op: 'update', botId: bot.id}); }
-        } else if (op.op === 'create') {
-          const made = roleToBot(op.role, {idByKey, groupId: liveGroup.id});
-          // Only a role's own words and manager: no permission, account or connection comes from a blueprint.
-          liveGroup.bots.push({id: made.id, name: made.name, instructions: made.instructions, type: 'custom', settings: made.settings});
-          idByKey.set(op.role.key, made.id);
-          applied.push({op: 'create', botId: made.id});
-        } else if (op.op === 'retire') {
-          const at = liveGroup.bots.findIndex(b => b.id === op.botId);
-          if (at >= 0) { liveGroup.bots.splice(at, 1); applied.push({op: 'retire', botId: op.botId}); }
-        }
-      }
-      // A create whose manager had not been made yet is fixed in a second pass, so a chain reports correctly.
-      for (const bot of liveGroup.bots) {
-        const role = (next.roles || []).find(r => r.key === bot.id) || null;
-        if (role?.reportsTo) bot.settings = {...(bot.settings || {}), reportsTo: idByKey.get(role.reportsTo) || null};
-      }
-      // The versions: the previous document is kept in its own table (a blueprint each, so keeping them in this document
-      // meant re-serialising half a megabyte on every store update), and this record keeps only the number and when.
-      const nextVersion = (live.blueprintVersion || 0) + 1;
-      keepVersion(store, live.id, {version: nextVersion, blueprint: live.blueprint || emptyBlueprint()});
-      live.versions = [...(live.versions || []), {version: nextVersion, at: new Date().toISOString()}].slice(-MAX_VERSIONS);
-      live.blueprint = next;
-      live.blueprintVersion = (live.blueprintVersion || 0) + 1;
-      live.updatedAt = new Date().toISOString();
-      logActivity(s, {kind: 'goal', text: `Blueprint applied: ${changes.length} change${changes.length === 1 ? '' : 's'} to ${live.title}`});
-      return {applied, version: live.blueprintVersion};
+    // One update: the bots, the goal's blueprint and its versions all land together or not at all (src/goal-apply.js).
+    const out = await c.store.update(s => {
+      const applied = applyBlueprintIn(s, c.store, goal.id, next);
+      logActivity(s, {kind: 'goal', text: `Blueprint applied: ${changes.length} change${changes.length === 1 ? '' : 's'} to ${goal.title}`});
+      return applied;
     });
     return {...out, changes};
   });
@@ -335,7 +312,7 @@ export function goalRoutes(router) {
   // field since, because a change the owner applied is never undone by itself (spec §10.2 step 6).
   router.add('POST', '/api/goals/:goal/free-changes/:id/undo', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);
-    const out = await undoFreeChangeFlow(c.store, goal.id, c.params.id);
+    const out = await c.store.update(s => undoFreeChangeIn(s, c.store, goal.id, c.params.id));
     if (!out.ok) fail(FREE_REFUSALS[out.reason] || 'That free change is no longer kept.', out.reason === 'owner-later' ? 409 : 404);
     return {ok: true, change: out.change};
   });
@@ -353,18 +330,59 @@ export function goalRoutes(router) {
     return {line: out.line, wrote: out.wrote};
   });
 
-  // Send now: skips the timer, never the approval. The item must already be approved or scheduled.
+  // The daily stand-up's time, or off (the goal page's words: "You can move it or turn it off"). `{at: "08:30"}` moves
+  // it; `{off: true}` stops it; `{off: false}` brings it back at its last time.
+  router.add('POST', '/api/goals/:goal/standup/schedule', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const body = (await c.body()) || {};
+    if (body.at !== undefined && !/^\d{2}:\d{2}$/.test(String(body.at))) fail('Say the time as HH:MM, such as 09:00.', 400);
+    const task = await c.store.update(s => setStandup(s, s.goals.find(g => g.id === goal.id), {at: body.at || null, off: body.off === true}));
+    return {standup: task ? {id: task.id, at: task.payload?.at || null, nextAt: task.runAt, on: true} : {on: false}};
+  });
+
+  // Send now: skips the timer, never the approval. The item must already be approved or scheduled, and its goal and
+  // lane must let it go now: a paused goal or lane, a lane at its cap (its own or the goal's "Actions a lane a day")
+  // and quiet hours refuse in their own words, and nothing is claimed. Its waiting timer is cancelled.
   router.add('POST', '/api/goals/:goal/outbox/:item/send', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);
     const item = itemOf(c.store, c.params.item);
     if (!item || item.goalId !== goal.id) fail('That draft was not found.', 404);
     if (!['approved', 'scheduled'].includes(item.status)) fail('That one is not approved to send.', 409);
+    const held = laneRefusal(c.store, goal.id, item.lane, {now: Date.now(), except: item.id});
+    if (held) fail(held === 'its goal is paused' ? 'Its goal is paused, so nothing went out.' : held, 409);
+    await cancelTimersOf(c.store, item.id);
     const out = await sendOne(c.store, item.id);
     return {ok: out.ok, status: out.status, item: itemOf(c.store, item.id), ...(out.reason ? {reason: out.reason} : {})};
   });
 
+  // A waiting timer's new time (the timer line's Edit, spec §13.1): the item keeps its approval and moves to the new
+  // slot, still inside the timer's bounds; a time in the lane's quiet hours or past its cap is moved on by the pacer's
+  // own rules when it fires, never sent early.
+  router.add('POST', '/api/goals/:goal/timers/:task/at', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const at = Date.parse(String((await c.body())?.at ?? ''));
+    const now = Date.now();
+    if (!Number.isFinite(at) || at < now + MIN_TIMER_MS || at > now + MAX_TIMER_MS) fail('Choose a time between a minute from now and 30 days ahead.', 400);
+    const moved = await c.store.update(s => {
+      const task = (s.tasks || []).find(t => t.id === c.params.task && t.kind === 'timer' && t.payload?.goalId === goal.id);
+      if (!task || !['queued', 'paused'].includes(task.status)) return null;
+      task.runAt = new Date(at).toISOString();
+      task.payload = {...task.payload, nextAt: task.runAt, timer: {...task.payload.timer, at}};
+      task.updatedAt = new Date(now).toISOString();
+      logActivity(s, {kind: 'goal', text: `Timer moved: ${task.payload.timer.label || 'a timer'} (${goal.title})`});
+      return {id: task.id, itemId: task.payload.timer?.then?.outbox || null, runAt: task.runAt};
+    });
+    if (!moved) fail('That timer is not waiting any more.', 404);
+    if (moved.itemId) {
+      const item = itemOf(c.store, moved.itemId);
+      if (item && item.status === 'scheduled' && item.timerId === moved.id) moveItemSlot(c.store, item, moved.runAt);
+    }
+    return {timer: moved};
+  });
+
   // Pause a lane, or let it go again (spec §8.3's controls). A paused lane is what `laneHold` reads: nothing goes out
-  // through it until the owner unpauses it, and a timer whose lane is paused says so instead of sending.
+  // through it until the owner unpauses it, and a timer whose lane is paused says so instead of sending. Letting it go
+  // again schedules what waited in it.
   router.add('POST', '/api/goals/:goal/lanes/:lane/pause', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);
     const laneKey = c.params.lane;
@@ -384,29 +402,50 @@ export function goalRoutes(router) {
     const after = c.store.readonly().goals.find(g => g.id === goal.id);
     const exists = Array.isArray(after.lanes) ? after.lanes.some(l => (l.key || l.name) === laneKey) : Boolean(after.lanes?.[laneKey]);
     if (!exists) fail('That lane is not one this goal has.', 404);
+    if (!paused) await armLane(c.store, goal.id, laneKey);
     return {lane: {key: laneKey, ...laneSettings(after, laneKey)}};
   });
 
-  // Scheduling a lane: each approved item is chained from the lane's last slot, and a timer is stored for it.
+  // Scheduling a lane: each approved item is chained from the lane's last slot, and a timer is stored for it. Approving
+  // already does this; the route stays for a caller that schedules a lane by hand. A paused goal or lane refuses.
   router.add('POST', '/api/goals/:goal/outbox/schedule', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);
     const body = (await c.body()) || {};
-    const refusal = laneRefusal(c.store, goal.id, String(body.lane || ''), {now: Date.now()});
-    if (refusal) fail(refusal, 409);
-    const items = await rescheduleBatch(c.store, goal.id, String(body.lane || ''));
-    return {items};
+    const items = await armLane(c.store, goal.id, String(body.lane || ''));
+    if (!items.length && (items.held === 'paused' || items.held === 'goal-paused')) fail(items.held === 'paused' ? 'This lane is paused, so nothing went out.' : 'Its goal is paused, so nothing went out.', 409);
+    return {items: [...items]};
   });
 
-  // One card per item, or one answer to a batch: each item takes its own Approve, Edit or Drop.
+  // Approve all: every draft of the goal (or the ones named) approved, then each lane scheduled once, in one pass, so a
+  // batch chains from one slot to the next instead of racing itself.
+  router.add('POST', '/api/goals/:goal/outbox/approve-all', 'owner', async c => {
+    const goal = goalOf(c, c.params.goal);
+    const body = (await c.body()) || {};
+    const wanted = Array.isArray(body.ids) ? new Set(body.ids.map(String)) : null;
+    const drafts = itemsOf(c.store, goal.id).filter(i => i.status === 'draft' && (!wanted || wanted.has(i.id)));
+    const approved = [], refused = [];
+    for (const item of drafts) {
+      try { approved.push(await answerItem(c.store, item.id, 'approve', {by: c.actor?.email ?? null})); }
+      catch (error) { if (error?.status === 409) refused.push({id: item.id, reason: error.message}); else throw error; }
+    }
+    const scheduled = [];
+    for (const lane of [...new Set(approved.map(i => i.lane))]) scheduled.push(...await armLane(c.store, goal.id, lane));
+    await c.store.update(s => { logActivity(s, {kind: 'goal', text: `Outbox approve all: ${approved.length} of ${drafts.length} (${goal.title})`}); return true; });
+    return {approved: approved.length, scheduled: scheduled.length, refused, card: batchCard(goal, itemsOf(c.store, goal.id))};
+  });
+
+  // One card per item, or one answer to a batch: each item takes its own Approve, Edit or Drop. An approved item is
+  // scheduled in its lane at once (spec §8.3): "it goes out in its lane's own slot" is true when the card says so.
   router.add('POST', '/api/goals/:goal/outbox/:item', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);
     const body = (await c.body()) || {};
     if (!itemOf(c.store, c.params.item) || itemOf(c.store, c.params.item).goalId !== goal.id) fail('That draft was not found.', 404);
-    const item = await answerItem(c.store, c.params.item, String(body.answer || ''), {by: c.actor?.email ?? null});
+    const answered = await answerItem(c.store, c.params.item, String(body.answer || ''), {by: c.actor?.email ?? null, changes: body.answer === 'edit' ? body.changes ?? null : null});
+    if (body.answer === 'approve' && answered.status === 'approved') await armLane(c.store, goal.id, answered.lane);
+    const item = itemOf(c.store, answered.id);
     await c.store.update(s => { logActivity(s, {kind: 'goal', text: `Outbox ${body.answer}: ${item.title || item.id}`}); return true; });
     return {item, card: batchCard(goal, itemsOf(c.store, goal.id))};
   });
-
   router.add('DELETE', '/api/goals/:goal/data', 'owner', async c => {
     const goal = goalOf(c, c.params.goal);
     const removed = deleteGoalData(c.store, goal.id);
@@ -416,3 +455,4 @@ export function goalRoutes(router) {
 }
 
 const safeJson = text => { try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
+

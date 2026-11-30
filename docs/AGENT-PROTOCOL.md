@@ -85,8 +85,10 @@ Verification (`verifyAgentRequest`):
 ## 3. Endpoints (all signed, all agent-initiated)
 - `POST /api/agent/heartbeat` → marks the agent online and returns due tasks.
   The body may carry `cli: {claude, codex}`, each `signed-in`, `signed-out`,
-  `missing` or `unknown`, taken from the CLIs' own status commands; the server
-  keeps only those four words and shows them in `GET /api/agents`. It also
+  `missing`, `broken` or `unknown`, taken from the CLIs' own status commands,
+  and `reasons: {<engine>: <one line>}` only for a broken one; the server keeps
+  only those five words (and a broken engine's reason, cleaned, 300 characters)
+  and shows them in `GET /api/agents`. It also
   carries `features: ["secret-input-v1"]`, what the app can do (`shared/device-features.js`);
   each beat replaces the last list, a beat without it means none, and the server
   queues a masked `secret` input (`secret: true`) only for a device that lists `secret-input-v1`.
@@ -241,7 +243,10 @@ that bot finishes the step it is in, runs no later step (the page is no longer
 the one the steps were planned for), waits for the hand back and answers with
 the page as the owner left it and `tookOver: true`. Other bots' tasks, and
 `model.run` tasks, keep running. A takeover has no clock unless
-`AGENT_TAKEOVER_IDLE_MS` is set.
+`AGENT_TAKEOVER_IDLE_MS` is set. The server's task has a 10-minute deadline,
+but while the owner drives the bot's tab (`isDriving`) `expireBrowserTasks`
+pushes it a full `BROWSER_WAIT_MS` ahead on each pass instead of failing it, so
+the answer after the hand back is taken; an offline computer still fails it.
 
 The device runs up to `AGENT_CONCURRENCY` claimed tasks at once (default 3,
 whole number 1 to 8). One bot's browser tasks run one at a time, at most one

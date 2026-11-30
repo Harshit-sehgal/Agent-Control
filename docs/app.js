@@ -22,21 +22,21 @@
  *   ui-dialogs      toast, sheet, confirm/ask      ui-actions action/form tables
  *   ui-fx           confetti, the send arrow and the bots' ambient life
  */
-import {companyRoute} from './ui-company.js?v=8f4a73d71e';
-import {store, api, sync, loadState, importLocalChats, onChange, changed, go, syncDepth, conversation, isStaticDemo, applyTheme, watchSystemTheme, retireSession, sessionEpoch, normalizeRoute, groups} from './ui-store.js?v=8f4a73d71e';
-import {toast, closeSheet, sheetOpen, trapTab, confirmSheet, askSheet} from './ui-dialogs.js?v=8f4a73d71e';
-import {isDesk, mountRail, mountChrome, wireShell, renderRail, renderChrome, renderPause, closeSearch, homeView, setupCardHtml} from './ui-shell.js?v=8f4a73d71e';
-import {conversationShell, renderConversation, newThreadView, trackOpen} from './ui-conversation.js?v=8f4a73d71e';
-import {profileViews, wirePages} from './ui-profile.js?v=8f4a73d71e';
-import {wireGestures, gesturesBusy} from './ui-gestures.js?v=8f4a73d71e';
-import {wireReplyMenu} from './ui-reply-menu.js?v=8f4a73d71e';
-import {settingsViews} from './ui-settings.js?v=8f4a73d71e';
-import {showLogin, hideLogin, setSignInMethods} from './ui-sheets.js?v=8f4a73d71e';
-import {actions, forms, onControlChange, onControlInput, modelSearchKey} from './ui-actions.js?v=8f4a73d71e';
-import {bringBotsToLife} from './ui-fx.js?v=8f4a73d71e';
-import {wireComputer} from './ui-computer-view.js?v=8f4a73d71e';
-import {googleReturn, withoutGoogleParams} from './ui-connect-model.js?v=8f4a73d71e';
-import {sharedDraft, withoutShareParams} from './ui-model.js?v=8f4a73d71e';
+import {companyRoute} from './ui-company.js?v=19b9c7228d';
+import {store, api, sync, loadState, importLocalChats, onChange, changed, go, syncDepth, conversation, isStaticDemo, applyTheme, watchSystemTheme, retireSession, sessionEpoch, normalizeRoute, groups} from './ui-store.js?v=19b9c7228d';
+import {toast, closeSheet, sheetOpen, trapTab, confirmSheet, askSheet} from './ui-dialogs.js?v=19b9c7228d';
+import {isDesk, mountRail, mountChrome, wireShell, renderRail, renderChrome, renderPause, closeSearch, homeView, setupCardHtml} from './ui-shell.js?v=19b9c7228d';
+import {conversationShell, renderConversation, newThreadView, trackOpen} from './ui-conversation.js?v=19b9c7228d';
+import {profileViews, wirePages} from './ui-profile.js?v=19b9c7228d';
+import {wireGestures, gesturesBusy} from './ui-gestures.js?v=19b9c7228d';
+import {wireReplyMenu} from './ui-reply-menu.js?v=19b9c7228d';
+import {settingsViews} from './ui-settings.js?v=19b9c7228d';
+import {showLogin, hideLogin, setSignInMethods} from './ui-sheets.js?v=19b9c7228d';
+import {actions, forms, onControlChange, onControlInput, modelSearchKey} from './ui-actions.js?v=19b9c7228d';
+import {bringBotsToLife} from './ui-fx.js?v=19b9c7228d';
+import {wireComputer} from './ui-computer-view.js?v=19b9c7228d';
+import {googleReturn, withoutGoogleParams} from './ui-connect-model.js?v=19b9c7228d';
+import {sharedDraft, withoutShareParams} from './ui-model.js?v=19b9c7228d';
 
 const el = id => document.getElementById(id);
 const hashRoute = () => normalizeRoute(companyRoute(location.hash, store.state));
@@ -67,7 +67,7 @@ export const PAGE_VIEWS = {...profileViews, ...settingsViews};
 const PAGE_KEYS = ['profile', 'settings', 'newBot', 'company', 'activity', 'goal'];
 const pageView = route => PAGE_VIEWS[PAGE_KEYS.find(k => (k === 'settings' ? typeof route.settings === 'string' : route[k]))](route);
 
-let lastDesk = null, lastHome = '';
+let lastDesk = null, lastHome = '', lastPage = '';
 /** Repaint everything for the current route. One view key drives the
  * transition and focus move, so reopening the same screen never jumps. */
 function renderRoute() {
@@ -84,7 +84,7 @@ function renderRoute() {
     if (route.bot || route.thread) conversationShell(conversation());
     else if (route.newThread) main.innerHTML = newThreadView();
     else if (route.home) main.innerHTML = desk ? `<div class="rail-none">${setupCardHtml()}<p>Select a chat</p><button type="button" class="link rail-none-go" data-action="new-thread">or start a new thread</button></div>` : homeView();
-    else main.innerHTML = pageView(route);
+    else { lastPage = pageView(route); main.innerHTML = lastPage; }
     lastHome = main.innerHTML;
     main.classList.remove('view-enter'); void main.offsetWidth; main.classList.add('view-enter');
     // Only pull focus where it will not pop a phone keyboard open.
@@ -104,6 +104,20 @@ function refreshHome() {
   main.innerHTML = html; lastHome = html;
   const view = main.querySelector('.hv'); if (view) view.scrollTop = scroll;
   const row = main.querySelector('.shelf'); if (row) row.scrollLeft = shelf;
+}
+
+/** A goal's page follows the snapshot: an Approve, a pause, a ceiling or a timer that fired shows at once. It is left
+ * alone while a field on it has focus (the notebook line, the bot picker), and its scroll stays where it was. */
+function refreshGoal() {
+  const main = el('main'); if (!store.route.goal || !main) return;
+  const focused = document.activeElement;
+  if (focused && main.contains(focused) && focused.matches('input, textarea, select')) return;
+  const html = pageView(store.route);
+  if (html === lastPage) return;
+  const body = main.querySelector('.pg-body'), scroll = body?.scrollTop || 0, outer = main.scrollTop;
+  main.innerHTML = html; lastPage = html;
+  const again = main.querySelector('.pg-body'); if (again) again.scrollTop = scroll;
+  main.scrollTop = outer;
 }
 
 /** A page request or a live group run finishes outside this tab, and a
@@ -176,7 +190,7 @@ onChange(scope => {
   keepFocus(() => {
     renderRail(); renderChrome(); renderPause();
     if (scope === 'list') return refreshHome();
-    renderConversation(); refreshHome();
+    renderConversation(); refreshHome(); refreshGoal();
   });
 });
 

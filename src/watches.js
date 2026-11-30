@@ -6,6 +6,8 @@
  * stops it and the owner is told how to let it through. The per-site daily limit counts each check, and the kill
  * switch holds watches with the schedules (`dueWatches`).
  *
+ * A change also starts each playbook `on: {watch}` that names the watch, in the goal its bot works in, marked outside.
+ *
  * Results are read on the next pass rather than through a hook, so `finishBrowserRequest` only has to keep a watch's
  * page out of every chat and every bot. A finished watch request is removed once read, so watches do not push the
  * bots' own page history out of `browserRequests`. Pure rules: shared/watches.js. */
@@ -18,6 +20,7 @@ import {addChatMessages} from '../shared/chats.js';
 import {cleanText} from '../shared/core.js';
 import {dispatchBrowserRequest} from './bot-browser.js';
 import {startSweep} from './interval.js';
+import {startPlaybooks} from './timers.js';
 
 export const WATCH_SWEEP_MS = 60000;
 /** A check that has not come back by now is a failed check, so a lost page never holds its watch. */
@@ -42,6 +45,9 @@ export async function watchPass(ws, {notify = async () => {}, runtime, now = () 
         : {ok: false, error: request?.error || (request?.status === 'denied' ? 'The check was stopped.' : 'The check did not finish.')};
       const {notice, line} = recordCheck(s, watch.id, outcome, {now: at});
       if (request) s.browserRequests = s.browserRequests.filter(r => r.id !== request.id);
+      // A change (a read that came back with a line to say) starts each playbook `on: {watch}` that names this watch, in
+      // the goal its bot works in (spec §10.4). The page is outside text, so the playbook runs marked outside.
+      if (outcome.ok && line) startPlaybooks(s, {match: book => book.on?.watch === watch.id, goalOk: goal => (s.groups || []).find(g => g.id === goal.groupId)?.bots?.some(b => b.id === watch.botId), outside: true});
       if (line) try { addChatMessages(s, watch.botId, [{role: 'system', kind: 'watch', text: line}], {trusted: true, now: at, makeId}); } catch { /* The bot's chat is gone. */ }
       if (notice) out.push({...notice, watch});
     }

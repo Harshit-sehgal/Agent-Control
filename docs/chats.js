@@ -7,15 +7,17 @@
  *
  * Messages are display records only. Nothing here runs a bot or publishes.
  */
-import {cleanText} from './core.js?v=8f4a73d71e';
-import {fail} from './errors.js?v=8f4a73d71e';
-import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=8f4a73d71e';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=8f4a73d71e';
-import {orphanAsks} from './asks.js?v=8f4a73d71e';
-import {attachmentRefs} from './attachments.js?v=8f4a73d71e';
+import {cleanText} from './core.js?v=19b9c7228d';
+import {fail} from './errors.js?v=19b9c7228d';
+import {summonableGuests, BUSY_STATUSES} from './coordination.js?v=19b9c7228d';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=19b9c7228d';
+import {orphanAsks} from './asks.js?v=19b9c7228d';
+import {attachmentRefs} from './attachments.js?v=19b9c7228d';
 
 export const MAX_CHAT_MESSAGES = 300;
 const MAX_TEXT = 8000;
+/** The largest change card a chat line keeps: the card carries the document its Apply sends. */
+const MAX_CARD_CHARS = 200000;
 const ROLES = ['user', 'bot', 'system'];
 /** Optional short fields a message may carry; anything else is dropped. */
 const LABELS = ['senderId', 'senderName', 'toBotId', 'runId', 'mode', 'kind', 'botId', 'askId', 'switchTo', 'connectorId', 'activityId', 'undoUntil', 'ruleId'];
@@ -128,7 +130,13 @@ export function addChatMessages(state, key, messages, {makeId = () => crypto.ran
   if (!Array.isArray(messages) || !messages.length) fail('Send at least one message.');
   if (messages.length > MAX_CHAT_MESSAGES) fail(`Send at most ${MAX_CHAT_MESSAGES} messages at once.`);
   const clean = messages.map(m => {
-    if (trusted) return entry(m, makeId, now);
+    if (trusted) {
+      const e = entry(m, makeId, now);
+      // A lead's change card (shared/blueprints.js `blueprintLine`): only the server writes one, so only a trusted line
+      // keeps it. Without it the feed has nothing to render and the Apply never reaches the owner.
+      if (e.kind === 'blueprint' && e.role === 'system' && m.card && typeof m.card === 'object' && JSON.stringify(m.card).length <= MAX_CARD_CHARS) e.card = m.card;
+      return e;
+    }
     const e = claimedSender(state, key, m, untrusted(state, key, entry(m, makeId, now)));
     // Only a resolved bot may speak as a bot: a nameless `bot` line would
     // otherwise plant text that reads as a teammate's, and the reader has no way
@@ -261,11 +269,22 @@ export function createOutbox(post) {
     async settle() { for (const item of unsent.values()) if (item.failed) { item.failed = false; queue(item); } await chain; },
     /** Number a state fetch as it starts; pass the number to `adopt` with its result. */
     beginFetch() { return ++fetches; },
-    adopt(chats, local, fetch) {
+    /** The chats to show after a snapshot. The snapshot carries each chat's newest messages only; `open` names the chat on
+     * screen, which also keeps the older messages the reader loaded by scrolling up (those before the snapshot's first
+     * message, when this tab has that message too), so a poll does not take them away. Leaving the chat drops them. */
+    adopt(chats, local, fetch, open = null) {
       for (const [id, item] of unsent) if (item.confirmedFrom && fetch >= item.confirmedFrom) unsent.delete(id);
       const waiting = [...unsent.values()], next = {};
       for (const key of new Set([...Object.keys(chats), ...waiting.map(item => item.key)])) {
-        const merged = mergeChat(chats[key] || [], local[key] || [], new Set(waiting.filter(item => item.key === key).map(item => item.message.id)));
+        const server = chats[key] || [];
+        let merged = mergeChat(server, local[key] || [], new Set(waiting.filter(item => item.key === key).map(item => item.message.id)));
+        if (key === open && server.length) {
+          const at = (local[key] || []).findIndex(m => m?.id === server[0].id);
+          if (at > 0) {
+            const shown = new Set(merged.map(m => m.id));
+            merged = [...local[key].slice(0, at).filter(m => !shown.has(m.id)), ...merged];
+          }
+        }
         if (merged.length) next[key] = merged;
       }
       return next;

@@ -165,3 +165,13 @@ test('the Pause lane route is the owner\'s, and a paused lane is what `laneHold`
   // A lane the goal does not have is a 404.
   assert.equal((await send('POST', '/api/goals/g1/lanes/nope/pause', {body: {paused: true}})).status, 404);
 });
+
+test('raising the Bots ceiling from 0 arms the items a held timer left approved', async t => {
+  const {store, send} = await rig(t);
+  const {addItem, itemOf} = await import('../src/outbox.js');
+  assert.equal((await send('POST', '/api/goals/g1/ceilings', {body: {bots: 0}})).status, 200);
+  const item = await addItem(store, {goalId: 'g1', lane: 'mail', status: 'approved', title: 'Hello', action: {connector: {id: 'google', tool: 'send_email', args: {to: ['a@b.test']}}}});
+  assert.equal(itemOf(store, item.id).status, 'approved');
+  assert.equal((await send('POST', '/api/goals/g1/ceilings', {body: {bots: 2}})).status, 200);
+  assert.equal(itemOf(store, item.id).status, 'scheduled', 'the lane is armed again');
+});

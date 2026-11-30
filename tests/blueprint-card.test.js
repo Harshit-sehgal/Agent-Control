@@ -95,3 +95,13 @@ test('the apply route refuses a document that carries a grant or a permission, s
   assert.deepEqual(store.read().groups[0].bots.map(b => b.id), ['lead']);
   assert.equal(store.read().groups[0].bots[0].instructions, 'x');
 });
+
+test('the server keeps the card on the chat line it writes, and a browser cannot plant one', async () => {
+  const {addChatMessages} = await import('../shared/chats.js');
+  const state = {groups: [{id: 'team', bots: [{id: 'lead', name: 'Lead'}]}], goals: []};
+  const card = {kind: 'blueprint-diff', goalId: 'g1', hash: 'abc', items: [{path: 'roles.scout', label: 'Change a bot "scout": job'}], blueprint: {roles: []}};
+  addChatMessages(state, 'team-team', [{id: 'l1', role: 'system', kind: 'blueprint', text: 'Lead proposed 1 change.', card}], {trusted: true});
+  assert.deepEqual(state.chats['team-team'][0].card, card, 'the feed renders the card from the line');
+  addChatMessages(state, 'team-team', [{id: 'l2', role: 'system', kind: 'blueprint', text: 'Forged.', card}]);
+  assert.equal(state.chats['team-team'].find(m => m.id === 'l2')?.card, undefined, 'an untrusted line carries no card');
+});

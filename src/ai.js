@@ -4,7 +4,7 @@ import {SUBAGENT_PERMISSION} from '../shared/subagents.js';
 import {normaliseProtocol,inferProtocol,normaliseBaseUrl,isChatModel,cleanEffort} from '../shared/ai-presets.js';
 import {imageNote} from '../shared/attachments.js';
 import {turnFiles} from './attachments.js';
-import {noteUsage, turnNote} from './usage.js';
+import {noteUsage, turnNote, checkBudget} from './usage.js';
 import {guardedFetch} from './reach-guard.js';
 
 // Provider-agnostic, bring-your-own-key model client. A call can run against an
@@ -487,6 +487,9 @@ function resting(config){
  * asked after it); a success ends its rest. A turn that has acted never skips: it stays on the model that answered.
  * `call.handoff({from,to,why})` is the input rebuilt for a model other than the bot's own (`handoffInput`). */
 async function callModel(call){
+  // A goal's spent day refuses the call before any model is asked, outside the walk below, so it neither falls back
+  // nor rests a model (src/usage.js `checkBudget`).
+  checkBudget();
   const {config}=call;
   const models=[config,...(config?.fallbacks??[])];
   const note=turnNote(call.botId);

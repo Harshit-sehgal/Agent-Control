@@ -4,6 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {installWebLocks} from './web-locks.js';
+
+installWebLocks();
 
 // The demo is a browser script: it reads `localStorage` and hangs itself on `window`. A small fake stands in for both, so the
 // same file the Pages build ships is driven here, not a copy of it.

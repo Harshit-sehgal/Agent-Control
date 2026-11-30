@@ -35,8 +35,15 @@ const DEFAULT_TYPE = 'text';
  * silently accepting any field. */
 export function collectionShape(blueprint, collection) {
   const meta = blueprint?.collections?.[collection] || blueprint?.collections?.find?.(c => c.name === collection) || {};
-  const fields = meta.fields && typeof meta.fields === 'object' ? meta.fields : {};
-  return {fields, key: typeof meta.key === 'string' ? meta.key : null, enums: meta.enums && typeof meta.enums === 'object' ? meta.enums : {}};
+  const declared = meta.fields && typeof meta.fields === 'object' ? meta.fields : {};
+  // A blueprint declares an enum where the field is, `{status: {enum: ['new', 'won']}}`: read here as the field's type
+  // and its labels, so a declared label counts as inside data like any other enum.
+  const fields = {}, enums = {...(meta.enums && typeof meta.enums === 'object' ? meta.enums : {})};
+  for (const [name, type] of Object.entries(declared)) {
+    if (type && typeof type === 'object' && Array.isArray(type.enum)) { fields[name] = 'enum'; enums[name] ??= type.enum.map(String); }
+    else fields[name] = type;
+  }
+  return {fields, key: typeof meta.key === 'string' ? meta.key : null, enums};
 }
 
 /** One field's declared type. A field the shape does not name is `text`, which is outside data. */
@@ -55,8 +62,10 @@ export function wellTyped(type, value) {
 }
 
 /** The outside marks for one row: every non-`number` field set, plus the row-level `outside` flag when any is.
- * `fromOutside` is whether the writing run was marked (tainted, outsideRead, outsideInput, outsideMemory,
- * outsideRecord or readOldChat). A note line is a row with a `text` field, so it marks the same way. */
+ * `fromOutside` is whether the writing run was marked (tainted, outsideRead, outsideInput, outsideMemory or readOldChat).
+ * These per-field marks are the whole record mark: no run is handed record rows today (the stand-up gets inside data
+ * only), so there is no reader mark; a path that hands a marked field to a model must mark that run itself. A note line
+ * is a row with a `text` field, so it marks the same way. */
 export function marksFor(shape, data, fromOutside) {
   const fields = {};
   let any = false;

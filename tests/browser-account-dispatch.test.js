@@ -258,3 +258,26 @@ test('a sign-in release re-sends a skill row still needing the skill computer', 
   assert.match(row.error, /skill-run-v1/, 'and it says which feature was missing');
   assert.equal(tasks(store).length, 0, 'no task went to the computer that cannot read the check');
 });
+
+test('a goal run\'s page carries the goal\'s "signed-in pages as images" ceiling, and an account page\'s picture is dropped before dispatch when it is off', async t => {
+  const {store, pair, setup} = await rig(t);
+  const pc1 = pair('Desk', ['browser.capture']);
+  await setup({account: ACCOUNT, deviceId: pc1});
+  const goal = allow => store.update(s => {
+    s.goals = [{id: 'g1', groupId: 'lab', title: 'Leads', status: 'active', ceilings: {signedInPagesAsImages: allow}, metrics: []}];
+    s.browserRequests = [{...pending('br1'), look: true, images: true}];
+    store.run('DELETE FROM agent_tasks');
+  });
+  await goal(false);
+  await browser.dispatchBrowserRequest(store, 'br1', {runtime: noRun});
+  let payload = JSON.parse(tasks(store)[0].payload);
+  assert.equal(payload.signedInPagesAsImages, false);
+  assert.equal(payload.look, undefined, 'no picture of a signed-in page is asked for');
+  assert.equal(payload.images, undefined);
+  await goal(true);
+  await browser.dispatchBrowserRequest(store, 'br1', {runtime: noRun});
+  payload = JSON.parse(tasks(store)[0].payload);
+  assert.equal(payload.signedInPagesAsImages, true);
+  assert.equal(payload.look, true);
+  assert.equal(payload.images, true);
+});

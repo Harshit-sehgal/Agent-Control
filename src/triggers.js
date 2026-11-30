@@ -6,13 +6,15 @@
  *
  * `receiveEvent` is the one path an outside sender reaches. Its checks run in this order, and each stops the
  * rest: the trigger exists and is on, the signature matches, the body is JSON, the kill switch is off, the
- * condition matches, the body is new, the cooldown has passed. Only then does a bot-task get queued.
+ * condition matches, the body is new, the cooldown has passed. Only then is work queued: each playbook of the trigger's
+ * goal that names it (`on: {event}`, marked outside, with the body quoted), or else the trigger's own bot-task.
  */
 import crypto from 'node:crypto';
 import * as tasks from '../shared/tasks.js';
 import {MAX_SEEN, DEDUP_MS, eventMatches, eventMessage, normalizeTrigger} from '../shared/triggers.js';
 import {addCredential, deleteCredential, replaceValue, revealValue} from './credentials.js';
 import {fail} from './http.js';
+import {startPlaybooks} from './timers.js';
 
 const ensureTriggers = state => { if (!Array.isArray(state.triggers)) state.triggers = []; return state.triggers; };
 const findTrigger = (state, id) => ensureTriggers(state).find(t => t.id === id) || null;
@@ -115,12 +117,15 @@ export async function receiveEvent(store, {triggerId, raw, signature, event = nu
     trigger.seen = freshSeen(trigger.seen, now);
     if (trigger.seen[key] !== undefined) return {status: 202, body: {status: 'duplicate'}};
     if (trigger.lastFiredAt && now - Date.parse(trigger.lastFiredAt) < (trigger.cooldownMinutes || 0) * 60000) return {status: 202, body: {status: 'cooldown'}};
-    const {task} = tasks.enqueueTask(s, {
+    // A playbook `on: {event}` that names this trigger, in the goal of the trigger's own group, takes the event instead of
+    // the trigger's own turn (spec §10.4); it runs marked outside, like any event run.
+    const books = startPlaybooks(s, {match: book => book.on?.event === trigger.id, goalOk: goal => goal.groupId === trigger.groupId, outside: true, input: raw.slice(0, 3000)});
+    const task = books[0] || tasks.enqueueTask(s, {
       kind: 'bot-task', title: `Event: ${trigger.name}`,
       // A one-off run starts a moment from now: the task queue refuses a time less than a second ahead.
       // `source: 'event'` makes Hands-off stop covering this run's sends (shared/asks.js): its text came from outside.
       payload: {groupId: trigger.groupId, botId: trigger.botId, message: eventMessage(trigger, raw), kind: 'once', nextAt: new Date(Date.now() + 2000).toISOString(), source: 'event'},
-    });
+    }).task;
     trigger.seen = {...trigger.seen, [key]: now};
     trigger.lastFiredAt = new Date(now).toISOString();
     trigger.fired = (trigger.fired || 0) + 1;

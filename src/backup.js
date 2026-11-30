@@ -28,6 +28,7 @@ import * as wf from '../shared/workflow.js';
 import {initialState} from '../shared/core.js';
 import {DEFAULT_WORKSPACE, ROLES} from './auth.js';
 import {readDocuments, readMemory, readAsks} from './sqlite-store.js';
+import {moveInlineVersions} from './goal-versions.js';
 import {GRANT_CHOICES, isAskAction} from '../shared/asks.js';
 import {ITEM_STATUSES as OUTBOX_STATUSES} from '../shared/outbox.js';
 import {ACTIVITY_KINDS} from '../shared/activity-log.js';
@@ -69,7 +70,7 @@ export const ATTACHMENT_BACKUP_BYTES = 16 * 1024 * 1024;
 // The owner's settings kept in kv, as `tables.owner_settings` rows {key, value}.
 // A backup without that table (written before they travelled) leaves the live
 // values alone; one with it sets every key it names and resets the rest.
-const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'goal_templates', 'hands_off', 'limits', 'services', 'templates', 'usage', 'watches'];
+const OWNER_SETTINGS = ['ask_basics', 'browser_accounts', 'goals', 'goal_templates', 'hands_off', 'hands_off_outside', 'limits', 'services', 'templates', 'usage', 'watches'];
 // Not a device credential. agents.secret_hash cannot be SQL NULL (the column
 // is NOT NULL), and a backup must still restore the agent row.
 const REDACTED_AGENT_HASH = 'redacted';
@@ -243,7 +244,7 @@ function checkOwnerSettings(rows) {
     if (!row || !OWNER_SETTINGS.includes(row.key) || typeof row.value !== 'string') fail(`Backup holds a setting that is not an owner setting: "${String(row?.key).slice(0, 40)}".`);
     if (out.has(row.key)) fail(`Backup holds the setting "${row.key}" twice.`);
     const {key, value} = row;
-    if (key === 'ask_basics' || key === 'hands_off') {
+    if (key === 'ask_basics' || key === 'hands_off' || key === 'hands_off_outside') {
       if (value !== '0' && value !== '1') fail(`Backup setting "${key}" must be 0 or 1.`);
       out.set(key, value);
     } else if (key === 'limits') {
@@ -515,7 +516,10 @@ export function importBackup(store, document, {force = false, primaryWorkspace =
       // A goal's kept blueprint versions: a version is a recorded fact with its own number, so a hand-edited row is dropped
       // rather than trusted. Its goal must be one the backup restores, and the document must be a blueprint's shape.
       if (name === 'goal_versions') {
-        const goalIds = new Set((tables.goals || []).map(g => g?.id).filter(Boolean));
+        // Goals travel as an owner setting, not a table: the ids are the ones `checkOwnerSettings` kept.
+        let restoredGoals = [];
+        try { restoredGoals = JSON.parse(ownerSettings?.get('goals') || '[]'); } catch { restoredGoals = []; }
+        const goalIds = new Set((Array.isArray(restoredGoals) ? restoredGoals : []).map(g => g?.id).filter(Boolean));
         rows = rows.filter(row => row && goalIds.has(row.goal_id) && Number.isInteger(row.version) && row.version > 0 && typeof row.at === 'string' && typeof row.blueprint === 'string')
           .map(row => { try { const doc = JSON.parse(row.blueprint); return doc && typeof doc === 'object' ? row : null; } catch { return null; } })
           .filter(Boolean);
@@ -547,6 +551,9 @@ export function importBackup(store, document, {force = false, primaryWorkspace =
         if (ownerSettings.has(key)) store.run('INSERT INTO kv (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, ownerSettings.get(key));
         else store.run('DELETE FROM kv WHERE key=?', key);
       }
+      // A backup from before schema v18 carries each version's blueprint inline in its goal. Those go to `goal_versions`
+      // after the table's own rows, so a row the backup carries wins, and the restored goals keep the index only.
+      moveInlineVersions(store);
     }
   });
   // The store's in-memory document must agree with what was just written, so it

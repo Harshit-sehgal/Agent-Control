@@ -89,16 +89,17 @@ export function grantRows(state, botId) {
 /** One bot's permissions in plain words, for the top of its Permissions page: what it may do without asking,
  * what asks, what it may not do, and the limits on every run. Each entry of `free`, `asks` and `denied` is
  * {text, until?}; `limits` is sentences. Derived from the same rules `verdict` reads (BASIC_KIT, basic access,
- * `askBasics`, Hands-off, this bot's grants) and from shared/limits.js. Null for a bot that is not there. */
+ * `askBasics`, Hands-off and `handsOffOutside`, this bot's grants) and from shared/limits.js. Null for a bot that is not there. */
 export function permissionSummary(state, botId) {
   const rows = grantRows(state, botId);
   if (!roster(state).some(b => b.id === botId)) return null;
-  const ask = Boolean(state?.askBasics), hands = state?.handsOff === true;
+  const ask = Boolean(state?.askBasics), hands = state?.handsOff === true, outside = hands && state?.handsOffOutside === true;
   const of = choice => rows.filter(r => r.choice === choice).map(r => ({text: r.label, ...(r.until ? {until: r.until} : {})}));
   const basics = {text: 'Open web pages and read connected apps'};
   const free = [{text: 'Chat, hand work to its team, make bots and set schedules'}, ...(ask ? [] : [basics]),
-    ...(hands ? [{text: 'Send, post and change connected apps on any site'}] : []), ...of('always')];
+    ...(hands ? [{text: outside ? 'Send, post and change connected apps on any site, even after reading a web page, an app or an outside message' : 'Send, post and change connected apps on any site'}] : []), ...of('always')];
   const asks = [...(ask ? [basics] : []), ...(hands ? [] : [{text: 'Send, post or change a connected app'}]),
+    ...(hands && !outside ? [{text: 'Send, post or change a connected app after reading a web page, an app or an outside message'}] : []),
     {text: 'Delete anything'}, {text: 'Pay for anything, every time'}, ...of('ask')];
   const l = limitsOf(state), limits = [];
   if (l.pages) limits.push(`At most ${l.pages} pages at once.`);

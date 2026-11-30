@@ -159,13 +159,24 @@ export const MOVE_REFUSALS = {
   full: `A goal may have at most ${MAX_GOAL_BOTS} bots.`,
   gone: 'That bot is no longer in its group.',
 };
+/** Is this group a goal's, with no room for one more bot? The goal's own "Bots" ceiling, which only the owner raises,
+ * and never past `MAX_GOAL_BOTS`. Returns the refusal, or null when there is room (or the group is a plain team). */
+export function goalFull(state, groupId) {
+  const group = (state.groups || []).find(g => g.id === groupId);
+  const goal = (state.goals || []).find(g => g.groupId === groupId) || null;
+  const count = (group?.bots || []).length;
+  if (goal && count >= MAX_GOAL_BOTS) return MOVE_REFUSALS.full;
+  const cap = goal ? ceilingsOf(goal).bots : null;
+  if (Number.isFinite(cap) && count >= cap) return `This goal's ceilings allow ${cap} bot${cap === 1 ? '' : 's'}. Raise "Bots" on the goal's page first.`;
+  return null;
+}
 export function refuseMove(state, botId, toGroupId) {
   const group = (state.groups || []).find(g => g.id === toGroupId);
   if (!group) return MOVE_REFUSALS.gone;
   // The bot must exist somewhere: it is being moved into this goal's group, so it need not be there yet.
   const exists = (state.groups || []).some(g => (g.bots || []).some(b => b.id === botId));
   if (!exists) return MOVE_REFUSALS.gone;
-  if ((group.bots || []).length >= MAX_GOAL_BOTS && !(group.bots || []).some(b => b.id === botId)) return MOVE_REFUSALS.full;
+  if (!(group.bots || []).some(b => b.id === botId)) { const full = goalFull(state, toGroupId); if (full) return full; }
   // A bot that already works in another goal's group stays there until the owner moves it out: one goal at a time, and the
   // move is that owner's tap. A bot already in this goal's group is no move at all.
   const current = goalOfBot(state, botId);
@@ -276,6 +287,21 @@ export function goalHead(goal, {used = {}, counts = {}, signedOut = []} = {}) {
     ...(parts.length ? {headline: `Right now: ${parts.join('; ')}.`} : {}),
     ...(ceilings.sendWithoutAsking ? {} : {sending: 'Sending waits for the owner: this goal does not send without asking.'}),
   };
+}
+
+/** The next moment it is `hhmm` ("09:00") on the clock of `zone` (an IANA name; UTC when unusable), after `now`. A
+ * daily schedule's first run, so a stand-up made at noon first runs tomorrow at nine, not at once. */
+export function nextDailyAt(hhmm, now = Date.now(), zone = 'UTC') {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? ''));
+  const want = m ? Math.min(23, Number(m[1])) * 60 + Math.min(59, Number(m[2])) : 540;
+  let minute;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {timeZone: zone || 'UTC', hour: 'numeric', minute: 'numeric', hourCycle: 'h23'}).formatToParts(new Date(now));
+    minute = Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value);
+  } catch { const d = new Date(now); minute = d.getUTCHours() * 60 + d.getUTCMinutes(); }
+  let at = Math.floor(now / 60000) * 60000 + (want - minute) * 60000;
+  while (at <= now) at += 24 * 3600000;
+  return at;
 }
 
 /** Whether a goal counts as running: active, not archived, and holding no pause of its own. */

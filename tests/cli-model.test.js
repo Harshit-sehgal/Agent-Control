@@ -10,6 +10,8 @@ import {runCliModel, runModelTask, buildCommand, cliEnv, CliModelError} from '..
  * records what it was given and misbehaves on request (FAKE_MODE). */
 const FAKE = `#!${process.execPath}
 const fs = require('fs'), path = require('path');
+// The CLI's environment is an allowlist (agent/child-env.mjs), so a test's FAKE_* settings come from a file beside it.
+try { Object.assign(process.env, JSON.parse(fs.readFileSync(path.join(__dirname, 'fake-env.json'), 'utf8'))); } catch {}
 const engine = path.basename(process.argv[1]);
 const mode = process.env.FAKE_MODE || 'ok';
 let stdin = '';
@@ -59,7 +61,14 @@ function rig(t) {
   for (const name of ['claude', 'codex']) fs.writeFileSync(path.join(dir, name), FAKE, {mode: 0o755});
   const log = path.join(dir, 'log.jsonl');
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
-  const env = (extra = {}) => ({PATH: `${dir}${path.delimiter}${path.dirname(process.execPath)}`, HOME: os.tmpdir(), FAKE_LOG: log, ...extra});
+  // Each call gets its own folder of fakes with its own FAKE_* settings, so two runs at once keep their own mode.
+  const env = (extra = {}) => {
+    const own = fs.mkdtempSync(path.join(dir, 'call-'));
+    for (const name of ['claude', 'codex']) fs.writeFileSync(path.join(own, name), FAKE, {mode: 0o755});
+    const fake = Object.fromEntries(Object.entries({FAKE_LOG: log, ...extra}).filter(([key]) => key.startsWith('FAKE_')));
+    fs.writeFileSync(path.join(own, 'fake-env.json'), JSON.stringify(fake));
+    return {PATH: `${own}${path.delimiter}${path.dirname(process.execPath)}`, HOME: os.tmpdir(), FAKE_LOG: log, ...extra};
+  };
   return {dir, calls, env};
 }
 const fails = async (promise, code) => {

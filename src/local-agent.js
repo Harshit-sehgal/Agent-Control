@@ -23,6 +23,7 @@ import {spawn as nodeSpawn} from 'node:child_process';
 import {AGENT_ACTIONS, createPairing, redeemPairing} from './agent.js';
 import {DEFAULT_WORKSPACE} from './auth.js';
 import {DEVICE_FEATURES} from '../shared/device-features.js';
+import {deviceEnv} from '../agent/child-env.mjs';
 
 const AGENT_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'agent', 'agent.mjs');
 const NAME = 'This computer';
@@ -88,7 +89,8 @@ export function startLocalAgent(store, {dataFile, server, env = process.env, spa
   try { paired = ensureLocalAgent(store, {dataFile, server}); }
   catch (error) { log.warn?.(`local agent: could not pair this computer: ${error.message}`); return null; }
   if (!paired) { log.log?.('Local agent: revoked in Settings, so not started. Pair a device under Settings → Local agents to use a browser.'); return null; }
-  const childEnv = {...env, AGENT_CONFIG: paired.configPath, AGENT_PARENT_PID: String(process.pid), AGENT_BROWSER: env.AGENT_BROWSER ?? '1', AGENT_BROWSER_ALLOWLIST: env.AGENT_BROWSER_ALLOWLIST || '*', AGENT_POLL_MS: env.AGENT_POLL_MS || '2000'};
+  // The device gets an allowlist, never the server's whole environment: no app keys, client secrets or mail settings.
+  const childEnv = {...deviceEnv(env), AGENT_CONFIG: paired.configPath, AGENT_PARENT_PID: String(process.pid), AGENT_BROWSER: env.AGENT_BROWSER ?? '1', AGENT_BROWSER_ALLOWLIST: env.AGENT_BROWSER_ALLOWLIST || '*', AGENT_POLL_MS: env.AGENT_POLL_MS || '2000'};
   let child = null, stopped = false, timer = null, wait = restartMs, asked = false;
   const relay = (stream, write) => stream?.on?.('data', chunk => { for (const line of String(chunk).split('\n')) if (line.trim()) write(`[agent] ${line}`); });
   const launch = () => {

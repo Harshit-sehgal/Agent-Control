@@ -7,7 +7,8 @@
 import {briefingMessage} from '../shared/briefing.js';
 import {scheduleRunEnded} from '../shared/schedules.js';
 import {randomUUID} from 'node:crypto';
-import {blueprintLine} from '../shared/blueprints.js';
+import {blueprintLine,parseBlueprintBlock,stripBlueprintBlock} from '../shared/blueprints.js';
+import {applyFreeChanges} from './goal-apply.js';
 import {createRun,createEnvelope,declinedOf,runNote,planHandoffs,handoffTargets,instructLead,wakeBots,assessTask,summonableGuests,mayHandoff,chatKeyFor,chatIsBusy,rosterFor,previousFor,enlist,promisesAction,PROMISE_NOTE,MAX_HANDOFFS,INTERRUPT_STATUSES as INTERRUPT} from '../shared/coordination.js';
 import {isThread,noteMember} from '../shared/threads.js';
 import {isLead,companyBots} from '../shared/company.js';
@@ -40,11 +41,11 @@ import {parseOffJob,offJobMessage} from '../shared/off-job.js';
 import {STOPPABLE_STATUSES} from '../shared/run-state.js';
 import {botSettings,groupSettings,threadContext} from '../shared/bot-settings.js';
 import {stepsCap,limitsOf,FAIL_STREAK,runBudget} from '../shared/limits.js';
-import {addChatMessages} from '../shared/chats.js';
+import {addChatMessages,goalOfStandup} from '../shared/chats.js';
 import {notesToKeep, stripNoteBlocks} from '../shared/notebook.js';
 import {assertContractOutput} from '../shared/contracts.js';
 import {recordBrowserRequests,stripBrowserBlocks,isSearchPage,parseBrowserRequests,MAX_BROWSER_DEPTH,OPEN_REQUEST_STATUSES} from '../shared/bot-browser.js';
-import {orphanAsks,openSigninAsk,signinDeclined} from '../shared/asks.js';
+import {orphanAsks,openSigninAsk,signinDeclined,outsideRead} from '../shared/asks.js';
 import {browserAccountOf,onSite} from '../shared/browser-accounts.js';
 import {addAskCards,notifyAsks} from './ask-cards.js';
 import {signinSites,signinNotice} from './health-watch.js';
@@ -61,6 +62,7 @@ import {meterTurn,fallbacksOf} from './usage.js';
 import {holdFollowUp} from './follow-ups.js';
 import {resolveConfig,aiAvailable} from './ai-providers.js';
 import {modelLimitLine} from './cli-model.js';
+import {playbookTurnEnded} from './timers.js';
 import {activity} from '../shared/core.js';
 import {failAgentTasks,agentsBrief} from './agent.js';
 import {workspaceBrief} from '../shared/setup.js';
@@ -157,7 +159,7 @@ function lastCallOrStop(live,state){
 }
 /** Pages one message may open before the bot is told to answer with what it has. */
 export const PAGE_NUDGE=15;
-export async function queueGroupRun(store,{groupId,message,directBotId=null,checkpoints=false,chatKey=null,browserDepth=0,confirmPlan,taskId=null,anyway=false,unattended=false,scheduleId=null,wait=false,outsideInput=false}={}){
+export async function queueGroupRun(store,{groupId,message,directBotId=null,checkpoints=false,chatKey=null,browserDepth=0,confirmPlan,taskId=null,anyway=false,unattended=false,scheduleId=null,wait=false,outsideInput=false,playbookThen=null}={}){
   // Validate the request against the store first so a missing group reports 404
   // and a busy group reports 409, instead of the AI-key check shadowing them
   // with a misleading 422 on an instance that simply has no key yet.
@@ -168,6 +170,7 @@ export async function queueGroupRun(store,{groupId,message,directBotId=null,chec
   // completion re-arms the task, and the retry used to queue the same message a
   // second time - a duplicate line in the chat and a second paid run.
   if(taskId){const prior=snapshot.groupRuns?.find(r=>r.taskId===taskId);if(prior)return {runId:prior.id,status:prior.status,deduped:true};}
+  // No goalId here: the chat key only decides busyness in the company group, and a stand-up key falls back to the team's.
   if(chatIsBusy(snapshot.groupRuns,probe,chatKeyFor(probe,{chatKey,directBotId}))){
     // A person's message waits for the bot to be free and then runs (src/follow-ups.js); a timer retries on its own.
     if(wait){let held=null;await store.update(s=>{held=holdFollowUp(s,{groupId,chatKey,directBotId,message:clean(message),checkpoints});});if(held)return {runId:held.runId,status:'waiting'};}
@@ -190,8 +193,9 @@ export async function queueGroupRun(store,{groupId,message,directBotId=null,chec
     const confirm=confirmPlan===undefined?groupSettings(group).confirmPlan:Boolean(confirmPlan);
     const task=instructed.task?{...instructed.task,confirm}:null;
     // A run in a goal's group carries the goal, so its model calls count against that goal's budget (§9.3), and it
-    // records who started it, so a bot may cancel only its own work (§4.2).
-    const goalHere=(s.goals||[]).find(g=>g.groupId===group.id&&g.status!=='archived')||null;
+    // records who started it, so a bot may cancel only its own work (§4.2). An archived goal still holds its bots (a bot
+    // belongs to at most one goal, §9.2), so its runs carry it too: its budget and its ceilings keep binding.
+    const goalHere=(s.goals||[]).find(g=>g.groupId===group.id&&g.status!=='archived')||(s.goals||[]).find(g=>g.groupId===group.id)||null;
     const run=createRun({group,message:messageText,directBotId:instructed.directBotId,makeId:randomUUID,checkpoints:Boolean(checkpoints),chatKey,guests,task,anyway:anyway===true,...(goalHere?{goalId:goalHere.id}:{}),startedBy:{kind:taskId||scheduleId?'schedule':'owner',botId:instructed.directBotId||null}});
     // What the owner typed and asked every bot to remember goes to the company notes before the run reads them.
     if(!taskId&&!scheduleId&&!unattended){const saved=rememberFromOwner(s,messageText);if(saved?.length)run.remembered=saved.map(r=>String(r?.text??r).slice(0,200));}
@@ -202,6 +206,8 @@ export async function queueGroupRun(store,{groupId,message,directBotId=null,chec
     if(unattended)run.unattended=true;
     // A run an outside event started: its text came from outside, so Hands-off does not cover its sends (shared/asks.js).
     if(outsideInput)run.outsideInput=true;
+    // A playbook's role turn: its end queues the playbook's next step (src/timers.js `playbookTurnEnded`).
+    if(playbookThen)run.playbookThen=playbookThen;
     if(run.status!=='awaiting_plan')wakeBots(group,run.task?.woke);
     if(run.task)say(s,run,{id:randomUUID(),role:'system',text:`${run.task.summary} ${run.task.doneWhen}${run.status==='awaiting_plan'?' Start it when you are ready.':''}`,runId:run.id,at:stamp()});
     // The owner's workspace limit on steps (Settings → Limits), when there is one, bounds every team.
@@ -266,7 +272,7 @@ export async function runBotTask(store,task,{queue=queueGroupRun,available=aiAva
   // line for a run that never started; the queue retries those.
   // The daily briefing is given the workspace's facts as they are now (shared/briefing.js), so it reports real work.
   const said=task.payload?.brief==='daily'?briefingMessage(message,store.read()):message;
-  const result=await queue(store,{groupId,message:said,directBotId:botId,chatKey,confirmPlan:false,unattended:true,scheduleId:task.id,...(task.payload?.source==='event'?{outsideInput:true}:{})});
+  const result=await queue(store,{groupId,message:said,directBotId:botId,chatKey,confirmPlan:false,unattended:true,scheduleId:task.id,...(task.payload?.source==='event'?{outsideInput:true}:{}),...(task.payload?.playbookThen?{playbookThen:task.payload.playbookThen}:{})});
   // The run is queued and durable; the line in the conversation is not. A failed
   // note used to reject the handler, which the queue retried - and the retry
   // queued the same message again, so one reminder cost two model runs. Only a
@@ -438,7 +444,7 @@ async function runGroupInner(store,id,executor){
       // neither keeps the fences the model happened to wrap around them.
       const gated=typeof validated==='string'?validated:JSON.stringify(validated);
       previous={botId:bot.id,output:gated.slice(0,3600)};
-      let toBotId=null,auto=[],holdBrowser=false,newAsks=[],stuckStop=null,signins=[];const notebook=[];
+      let carded=false,toBotId=null,auto=[],holdBrowser=false,newAsks=[],stuckStop=null,signins=[];const notebook=[];
       await store.update(s=>{coordinationState(s);const live=s.groupRuns.find(x=>x.id===id);if(!live||live.status!=='running')throw new Error('Run no longer active');
         const host=s.groups.find(x=>x.id===live.groupId);
         // A bot on a fallback model searched this chat's older lines and a hit came from outside text: the run counts as
@@ -452,15 +458,22 @@ async function runGroupInner(store,id,executor){
         const conn=off?{text:'',calls:[],lines:[],asks:[]}:recordConnectorCalls(s,{bot,run:live,chatKey:live.chatKey||`team-${live.groupId}`,output:body,unattended:Boolean(live.unattended),declined:live.declinedAsks||[],blockedByPage:browsed.records.length>0,makeId:randomUUID,now:stamp()});
         newAsks=[...browsed.asks,...conn.asks];
         // The reply's `note` blocks, for the goal's notebook (spec §9.1). Kept after this update writes, because
-        // `addNote` writes a row of its own; whether the line is outside text is decided here, from what the run has read.
+        // `addNote` writes a row of its own; whether the line is outside text is decided here, from what the run has read:
+        // the same marks the send guard reads (an outside event, pages and connector data of any turn, marked chat or memory).
         if(!off&&!declinedTurn&&live.goalId){
           const lines=notesToKeep(body);
-          if(lines.length)notebook.push({goalId:live.goalId,lines,fromOutside:Boolean(live.outsideRead||live.outsideMemory||live.readOldChat||browsed.records.length||conn.calls.length)});
+          if(lines.length)notebook.push({goalId:live.goalId,lines,fromOutside:outsideRead(s,{runId:id,chatKey:live.chatKey||`team-${live.groupId}`,botId:bot.id,outsideInput:live.outsideInput===true})||browsed.records.length>0||conn.calls.length>0});
         }
         // A lead's `blueprint` block becomes the change card in the goal's group chat, and the document never reaches the
         // chat text (spec §10.2 step 2). Only a goal's group carries one.
         const goalHere=(s.goals||[]).find(g=>g.groupId===live.groupId&&g.status!=='archived')||null;
-        if(goalHere&&body.includes('```blueprint')){const line=blueprintLine(stripConnectorBlocks(body),goalHere,{botName:bot.name,makeId:randomUUID,now:stamp()});if(line){addChatMessages(s,live.chatKey||`team-${live.groupId}`,[line],{trusted:true});}}
+        // In the stand-up's own chat, the free changes apply by themselves first (spec §10.2's second step), unless the run
+        // read anything from outside; the card then shows only what is still the owner's.
+        if(goalHere&&body.includes('```blueprint')){const reply=stripConnectorBlocks(body);
+          if(goalOfStandup(live.chatKey)===goalHere.id){const marked=outsideRead(s,{runId:id,chatKey:live.chatKey,botId:bot.id,outsideInput:live.outsideInput===true})||browsed.records.length>0||conn.calls.length>0||live.outsideMemory===true||live.readOldChat===true||live.tainted===true;
+            try{applyFreeChanges(s,store,goalHere.id,parseBlueprintBlock(reply),{marked,by:bot.name});}catch(error){console.error('Free change:',error.message);}}
+          // The card goes to the group chat when the run was the stand-up's: that chat is the goal's home, and the owner reads it.
+          const line=blueprintLine(reply,goalHere,{botName:bot.name,makeId:randomUUID,now:stamp()});if(line){carded=true;addChatMessages(s,goalOfStandup(live.chatKey)?`team-${live.groupId}`:live.chatKey||`team-${live.groupId}`,[line],{trusted:true});}}
         // A schedule runs with nobody watching: a site that signed it out is said to the owner now, once per site
         // per run, instead of waiting in a chat nobody opens (src/health-watch.js).
         // An account bot whose account already has an open sign-in card says nothing more: that card is the notice. Nor
@@ -473,7 +486,8 @@ async function runGroupInner(store,id,executor){
         // A `note` block is a control fence like the rest: it is parsed into the notebook above, and it never reaches the
         // chat text or the next bot's prompt (spec §9.1).
         const noteStripped=stripNoteBlocks((browsedAny?browsed.text:gated).trim()?(browsedAny?browsed.text:gated):stripBrowserBlocks(conn.text));
-        previous.output=noteStripped.slice(0,3600);
+        // A blueprint that became a change card above is shown as the card: the line keeps the lead's words around it.
+        previous.output=(carded?stripBlueprintBlock(noteStripped)||'I proposed a change to the plan: it is in the card above.':noteStripped).slice(0,3600);
         // A page the owner is already fine with goes out at once. When any page in the reply needs an
         // answer the whole reply waits for it, so the pages come back together.
         if(!browsed.asks.length)auto=browsed.records;
@@ -611,13 +625,13 @@ async function runGroupInner(store,id,executor){
       }
       i++;
     }
-    await store.update(s=>{const r=s.groupRuns.find(x=>x.id===id);if(r.task)r.task.closing=assessTask(r).note;endRun(r,'completed');r.lastOutput=previous?.output??null;say(s,r,runNote(r));if(r.scheduleId)scheduleRunEnded(s,r.scheduleId,{ok:true});activity(s,'group-run','Completed bot coordination run',{runId:id});});
+    await store.update(s=>{const r=s.groupRuns.find(x=>x.id===id);if(r.task)r.task.closing=assessTask(r).note;endRun(r,'completed');r.lastOutput=previous?.output??null;say(s,r,runNote(r));if(r.scheduleId)scheduleRunEnded(s,r.scheduleId,{ok:true});if(r.playbookThen)playbookTurnEnded(s,r.playbookThen,{ok:true});activity(s,'group-run','Completed bot coordination run',{runId:id});});
   // Only a run that was actually executing may be marked failed. A restart marks
   // live runs `interrupted`; overwriting that with `failed` would report a crash
   // the operator never saw as a model error and hide the explicit retry advice.
   }catch(e){
     let scheduled=null,failedNote=null;
-    const markFailed=s=>{scheduled=null;failedNote=null;const r=s.groupRuns?.find(x=>x.id===id);if(r&&r.status==='running'){endRun(r,'failed',{error:clean(e.message)});const note=runNote(r);failedNote=note.text;say(s,r,note);say(s,r,modelLimitLine(s,e,{runId:id}));
+    const markFailed=s=>{scheduled=null;failedNote=null;const r=s.groupRuns?.find(x=>x.id===id);if(r&&r.status==='running'){endRun(r,'failed',{error:clean(e.message)});const note=runNote(r);failedNote=note.text;say(s,r,note);say(s,r,modelLimitLine(s,e,{runId:id}));if(r.playbookThen)playbookTurnEnded(s,r.playbookThen,{ok:false,code:e.code});
       // A timer run fails with nobody watching: count it on its schedule (which stops itself when it keeps
       // failing) and tell the owner, instead of re-arming the same failure every period in silence.
       if(r.scheduleId){scheduled=scheduleRunEnded(s,r.scheduleId,{ok:false,error:{message:clean(e.message),code:e.code}});if(scheduled)say(s,r,{id:`${id}-schedule`.slice(0,64),role:'system',text:scheduled.text,runId:id});}

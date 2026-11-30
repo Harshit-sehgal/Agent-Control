@@ -67,7 +67,7 @@ export const PAGE_VIEWS = {...profileViews, ...settingsViews};
 const PAGE_KEYS = ['profile', 'settings', 'newBot', 'company', 'activity', 'goal'];
 const pageView = route => PAGE_VIEWS[PAGE_KEYS.find(k => (k === 'settings' ? typeof route.settings === 'string' : route[k]))](route);
 
-let lastDesk = null, lastHome = '';
+let lastDesk = null, lastHome = '', lastPage = '';
 /** Repaint everything for the current route. One view key drives the
  * transition and focus move, so reopening the same screen never jumps. */
 function renderRoute() {
@@ -84,7 +84,7 @@ function renderRoute() {
     if (route.bot || route.thread) conversationShell(conversation());
     else if (route.newThread) main.innerHTML = newThreadView();
     else if (route.home) main.innerHTML = desk ? `<div class="rail-none">${setupCardHtml()}<p>Select a chat</p><button type="button" class="link rail-none-go" data-action="new-thread">or start a new thread</button></div>` : homeView();
-    else main.innerHTML = pageView(route);
+    else { lastPage = pageView(route); main.innerHTML = lastPage; }
     lastHome = main.innerHTML;
     main.classList.remove('view-enter'); void main.offsetWidth; main.classList.add('view-enter');
     // Only pull focus where it will not pop a phone keyboard open.
@@ -104,6 +104,20 @@ function refreshHome() {
   main.innerHTML = html; lastHome = html;
   const view = main.querySelector('.hv'); if (view) view.scrollTop = scroll;
   const row = main.querySelector('.shelf'); if (row) row.scrollLeft = shelf;
+}
+
+/** A goal's page follows the snapshot: an Approve, a pause, a ceiling or a timer that fired shows at once. It is left
+ * alone while a field on it has focus (the notebook line, the bot picker), and its scroll stays where it was. */
+function refreshGoal() {
+  const main = el('main'); if (!store.route.goal || !main) return;
+  const focused = document.activeElement;
+  if (focused && main.contains(focused) && focused.matches('input, textarea, select')) return;
+  const html = pageView(store.route);
+  if (html === lastPage) return;
+  const body = main.querySelector('.pg-body'), scroll = body?.scrollTop || 0, outer = main.scrollTop;
+  main.innerHTML = html; lastPage = html;
+  const again = main.querySelector('.pg-body'); if (again) again.scrollTop = scroll;
+  main.scrollTop = outer;
 }
 
 /** A page request or a live group run finishes outside this tab, and a
@@ -176,7 +190,7 @@ onChange(scope => {
   keepFocus(() => {
     renderRail(); renderChrome(); renderPause();
     if (scope === 'list') return refreshHome();
-    renderConversation(); refreshHome();
+    renderConversation(); refreshHome(); refreshGoal();
   });
 });
 

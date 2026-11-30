@@ -94,6 +94,11 @@ test('the primary bot is told the models, each bot\'s model, this computer and h
   assert.equal(workspaceBrief({}, {}).computer, 'no computer connected');
 });
 
+test('a CLI the computer reports as broken is named broken in the brief, not unknown', () => {
+  const brief = workspaceBrief(state, {agents: [{name: 'This computer', online: true, permissions: [], cli: {claude: 'broken', codex: 'signed-out'}}]});
+  assert.equal(brief.computer, 'This computer: online, claude installed but failing to start, codex signed out');
+});
+
 test('the brief also carries the saved rules, what waits on the owner and the open threads', () => {
   const withMore = {
     ...state,
@@ -315,4 +320,13 @@ test('open reaches every Settings page, and the hint and the error list them', (
     assert.match(SETUP_TOOL_HINT, new RegExp(word));
   }
   for (const action of ['reconnect', 'connect', 'memory']) assert.match(SETUP_TOOL_HINT, new RegExp(`"action":"${action}"`));
+});
+
+test('the primary bot hears, in plain words, whether Hands-off also covers a run that read outside content', () => {
+  const off = workspaceBrief({handsOff: true, handsOffOutside: false}, {}).basicAccess;
+  assert.match(off, /Hands-off is on/);
+  assert.match(off, /read a page, a connected app or an outside message, its sends still ask/);
+  const on = workspaceBrief({handsOff: true, handsOffOutside: true}, {}).basicAccess;
+  assert.match(on, /even after a bot has read outside content/);
+  assert.doesNotMatch(workspaceBrief({handsOff: false}, {}).basicAccess, /outside/);
 });

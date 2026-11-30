@@ -16,8 +16,11 @@ description of what is and is not defended.
   install starts on: with it, those go without asking in a run that has read
   nothing from outside (no page, connector result, private read or event body)
   and whose chat carries no recent reply from a run that did, nor memory (a
-  chat recap or a rule) written from one.
-  The Balanced and Careful presets switch it off. Once a run has read private data (mail, files, a connector) a page
+  chat recap or a rule) written from one. The owner-only switch **Also after a
+  bot has read outside content** (`state.handsOffOutside`, off by default,
+  `POST /api/permissions/hands-off-outside`) lets Hands-off cover those runs
+  too; an explicit Deny or Ask each time still wins, and payments and deletes
+  still ask. The Balanced and Careful presets switch both off. Once a run has read private data (mail, files, a connector) a page
   on a site with no Always allow asks again. Pages run on a paired local agent
   (or this server's own browser), under the device-side allowlist and
   private-address proxy, in one shared browser profile the owner signs in to.
@@ -86,7 +89,8 @@ Routes and their least role are in `src/routes-*.js` (registered through
   takes over and drives the browser, and manages providers, connectors, paired
   devices, users, retention and stored credentials (a reveal is logged).
 - **Owner** alone applies the Careful / Balanced / Hands-off presets and their
-  undo (`POST /api/permissions/preset`, `/restore`), takes a backup and
+  undo (`POST /api/permissions/preset`, `/restore`), switches **Also after a
+  bot has read outside content** (`POST /api/permissions/hands-off-outside`), takes a backup and
   restores one (`GET /api/admin/backup`, `POST /api/admin/restore`), manages the agent's own MCP servers, and renames or deletes
   the workspace.
 
@@ -130,9 +134,14 @@ access only to people you would let read the owner's connected accounts.
   is imported once (and a corrupt one is moved aside, not crash-looped) and then
   left beside the database.
 
-## The hard boundary: publishing only through the ask check
-- `shared/contracts.js` `ACTIONS` deliberately contains no publish/post action,
-  so **no** bot contract can ever grant automated posting.
+## Publishing: the owner's choice, through the ask check
+- Publishing without asking is the owner's choice, never the app's or a
+  model's. `shared/contracts.js` `ACTIONS` contains no publish/post action, so
+  no bot contract grants posting by itself: every send, post or connector write
+  goes through the ask check, and it asks unless one of the owner's own
+  switches covers it: Hands-off, an Always allow for that bot and site, or a
+  goal's Send without asking. An explicit Deny or Ask each time rule always
+  beats those broader switches.
 - Every model output is validated against the bot's declared output contract
   before a handoff (`assertContractOutput`), so a bot cannot smuggle an
   unexpected payload forward.
@@ -141,8 +150,13 @@ access only to people you would let read the owner's connected accounts.
   post click asks the same way, except under Hands-off (on for a new install)
   in a run that has read nothing from outside. An event-started run, any run
   that has opened a page or read a connector, and any run handed a recent reply
-  from such a run in its chat or memory written from one, always asks.
-  `tests/prompt-injection.test.js` and `tests/owner-choices.test.js` lock this in.
+  from such a run in its chat or memory written from one, asks, unless the owner
+  turned on **Also after a bot has read outside content** (`handsOffOutside`).
+  A goal's Send without asking also covers such runs, and a goal bot's own
+  chat follows its goal; Careful turns it off for every goal.
+  `tests/prompt-injection.test.js`, `tests/owner-choices.test.js`,
+  `tests/permission-hands-off-outside.test.js` and
+  `tests/permission-goal-rules.test.js` lock this in.
 
 ## Local agent protocol
 See [`docs/AGENT-PROTOCOL.md`](docs/AGENT-PROTOCOL.md). Requests are HMAC-signed
@@ -157,8 +171,17 @@ replay cache reject replays; agents run only permission-gated task kinds.
   one). When retention removes a run, or its page requests age out, the mark
   moves to the run or to its replies, which are kept. Text the owner types or
   attaches is the owner's own and is not marked; the tracking is a rule for
-  Hands-off, not a content filter, so turn Hands-off off for a bot whose sends
+  Hands-off, not a content filter, and the owner can lift it with **Also after
+  a bot has read outside content**. Turn Hands-off off for a bot whose sends
   must always be seen first.
+- The `claude` and `codex` CLIs, Chrome and stdio MCP servers that the device
+  starts get only an allowlisted environment (`agent/child-env.mjs`), so the
+  server's keys and OAuth client secrets do not reach them. The device process
+  the server starts itself (`src/local-agent.js`) gets the same list plus its
+  own `AGENT_*` and `BROWSER_*` settings and the CLI sign-in names
+  (`deviceEnv`). Chrome is driven over
+  `--remote-debugging-pipe`, so no DevTools port is open to other local
+  processes.
 - Workspaces are separated by database file, and a session can only reach the
   workspace it is in. An owner of the first workspace administers the
   installation; this is not a boundary between mutually hostile tenants, who
