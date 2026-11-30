@@ -31,9 +31,10 @@ const groupOf = (c, id) => {
   return group;
 };
 
-/** A goal as the UI reads it: its own record, its bots' ids, and the newest counts — never its records or notes, which
- * the goal page asks for by collection (spec §9.4: the snapshot carries only counts and the newest few). */
-const publicGoal = (c, goal) => {
+/** A goal as the UI reads it: its own record, its bots' ids, the counts and the newest 40 notebook lines — never its
+ * records, which the goal page asks for by collection (spec §9.4: the snapshot carries only counts and the newest few).
+ * `GET /api/state` sends each goal through this too, so the page reads the same shape from either. */
+export const publicGoal = (c, goal) => {
   const group = (c.store.readonly().groups || []).find(g => g.id === goal.groupId);
   // The outbox table arrives in its own migration (v17); until then a goal has none, and the count reads zero.
   let items = [];

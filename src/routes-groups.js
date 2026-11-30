@@ -378,16 +378,18 @@ export function groupRoutes(router) {
 
   // Conversation history. The snapshot carries a window of each chat (see `snapshotOf`), and this route reads further
   // back: a page that scrolls up asks for the messages before the ones it has, `limit` at a time, so a 300-message chat
-  // does not have to be in every poll. A key the caller may not read is refused by the same check the snapshot uses.
-  router.add('GET', '/api/chats/:key/messages', 'member', c => {
+  // does not have to be in every poll. It has the snapshot's access: a viewer reads every chat in `GET /api/state`, so a
+  // viewer may read further back in any of them too. There is no per-chat check in either route.
+  router.add('GET', '/api/chats/:key/messages', 'viewer', c => {
     const query = new URL(c.req.url, 'http://local').searchParams;
     const limit = Math.min(Math.max(Number(query.get('limit')) || 100, 1), chats.MAX_CHAT_MESSAGES);
     const before = query.get('before') || null;
     const list = (c.store.readonly().chats || {})[c.params.key] || [];
-    // `before` is a message id: everything older than it. A message that has since left the window is no anchor, so the
-    // newest `limit` are returned, which is what a caller that lost its place wants.
+    // `before` is a message id: everything older than it, so the very first message has nothing before it. A message that
+    // has since left the window is no anchor, so the newest `limit` are returned, which is what a caller that lost its place
+    // wants.
     const at = before ? list.findIndex(m => m.id === before) : -1;
-    const end = at > 0 ? at : list.length;
+    const end = at >= 0 ? at : list.length;
     return {messages: list.slice(Math.max(0, end - limit), end), total: list.length};
   });
   router.add('POST', '/api/chats/:key/messages', 'member', async c => {

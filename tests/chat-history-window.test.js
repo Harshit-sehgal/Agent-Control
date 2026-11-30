@@ -11,7 +11,7 @@ import {createApp} from '../src/app.js';
 import {SNAPSHOT_CHAT_MESSAGES} from '../src/routes-workflow.js';
 import {MAX_CHAT_MESSAGES} from '../shared/chats.js';
 
-async function rig(t) {
+async function rig(t, role = 'owner') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'window-'));
   t.after(() => fs.rm(dir, {recursive: true, force: true}));
   const store = await new SqliteStore(path.join(dir, 'state.db'), path.join(dir, 'state.json')).init();
@@ -19,7 +19,7 @@ async function rig(t) {
     s.groups = [{id: 'home', name: 'Home', description: '', bots: [{id: 'scout', name: 'Scout', instructions: 'x', settings: {}}]}];
     s.chats = {scout: Array.from({length: MAX_CHAT_MESSAGES}, (_, i) => ({id: `m${i}`, role: i % 2 ? 'bot' : 'user', text: `line ${i}`, at: new Date(Date.UTC(2026, 10, 29, 0, i)).toISOString()}))};
   });
-  const app = createApp({store, auth: {session: () => ({email: 'o@x.test', role: 'owner', workspaceId: 'default', userId: 'o'}), hasPassword: () => false, listWorkspaces: () => [], roleOf: () => 'owner'}, workspaces: {get: () => store, holding: () => store}, push: {}, version: 't'});
+  const app = createApp({store, auth: {session: () => ({email: 'o@x.test', role, workspaceId: 'default', userId: 'o'}), hasPassword: () => false, listWorkspaces: () => [], roleOf: () => role}, workspaces: {get: () => store, holding: () => store}, push: {}, version: 't'});
   const get = async url => {
     const req = Object.assign(Readable.from([]), {method: 'GET', url, headers: {host: '127.0.0.1:4173', origin: 'http://127.0.0.1:4173', cookie: 'agent_session=o'}, socket: {remoteAddress: '127.0.0.1'}});
     const res = {status: null, body: null, writeHead(s) { this.status = s; return this; }, end(b) { this.body = b; }, setHeader() {}, getHeader() {}};
@@ -83,4 +83,53 @@ test('the snapshot carries the newest runs only, newest first', async t => {
   const dates = runs.map(r => r.createdAt);
   assert.deepEqual(dates, [...dates].sort().reverse(), 'newest first');
   assert.equal(runs[0].id, 'r199', 'the newest run is there');
+});
+
+// Audit of 30 Nov 2026, store findings 4, 7 and 9.
+const BUSY = ['running', 'queued', 'awaiting_browser', 'awaiting_ask', 'awaiting_plan', 'awaiting_checkpoint', 'awaiting_limit'];
+
+test('a run that is not finished rides in the snapshot however many newer runs finished', async t => {
+  const {store, get} = await rig(t);
+  const {SNAPSHOT_RUNS} = await import('../src/routes-workflow.js');
+  await store.update(s => {
+    const waiting = BUSY.map((status, i) => ({id: `w-${status}`, groupId: 'home', input: 'x', recipients: ['scout'], mode: 'all', status, currentStep: 1, createdAt: new Date(Date.UTC(2026, 10, 1, 0, i)).toISOString(), trace: []}));
+    const finished = Array.from({length: 60}, (_, i) => ({id: `r${i}`, groupId: 'home', input: 'x', recipients: ['scout'], mode: 'all', status: i % 3 ? 'completed' : 'failed', currentStep: 1, createdAt: new Date(Date.UTC(2026, 10, 29, 0, i)).toISOString(), trace: []}));
+    s.groupRuns = [...waiting, ...finished];
+  });
+  const runs = (await get('/api/state')).body.groupRuns;
+  for (const status of BUSY) assert.ok(runs.some(r => r.id === `w-${status}`), `a ${status} run is kept`);
+  assert.equal(runs.filter(r => !BUSY.includes(r.status)).length, SNAPSHOT_RUNS, 'plus the newest finished ones');
+  assert.ok(runs.some(r => r.id === 'r59') && !runs.some(r => r.id === 'r0'), 'the newest finished, not the oldest');
+  const dates = runs.map(r => r.createdAt);
+  assert.deepEqual(dates, [...dates].sort().reverse(), 'still newest first');
+});
+
+test('a viewer may scroll back, as the snapshot already lets them read every chat', async t => {
+  const {get} = await rig(t, 'viewer');
+  assert.equal((await get('/api/state')).status, 200);
+  const older = await get('/api/chats/scout/messages?limit=100&before=m250');
+  assert.equal(older.status, 200, older.body?.error);
+  assert.equal(older.body.messages.at(-1).id, 'm249');
+});
+
+test('scrolling back from the very first message returns nothing older, not the newest page again', async t => {
+  const {get} = await rig(t);
+  const out = await get('/api/chats/scout/messages?limit=100&before=m0');
+  assert.deepEqual(out.body.messages, []);
+  assert.equal(out.body.total, MAX_CHAT_MESSAGES);
+});
+
+// Audit of 30 Nov 2026, store finding 5: search reads every stored message, not the snapshot's window.
+test('message search finds a line older than the snapshot window, for a viewer too', async t => {
+  const {store, get} = await rig(t, 'viewer');
+  await store.update(s => { s.chats.scout[10].text = 'invoice from Acme'; });
+  assert.ok(!(await get('/api/state')).body.chats.scout.some(m => m.id === 'm10'), 'the line is not in the snapshot');
+  const out = await get('/api/search/messages?q=acme');
+  assert.equal(out.status, 200, out.body?.error);
+  assert.deepEqual(out.body.hits.map(h => [h.kind, h.id, h.chatKey, h.messageId]), [['bot', 'scout', 'scout', 'm10']]);
+  assert.deepEqual((await get('/api/search/messages?q=')).body.hits, [], 'an empty query finds nothing');
+  const many = await get(`/api/search/messages?q=line`);
+  assert.equal(many.body.hits.length, 30, 'capped');
+  assert.equal(many.body.hits[0].messageId, `m${MAX_CHAT_MESSAGES - 1}`, 'newest first');
+  assert.equal((await get(`/api/search/messages?q=${'a'.repeat(5000)}`)).body.q.length, 200, 'a long query is cut');
 });

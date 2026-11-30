@@ -9,7 +9,7 @@ import {botRows, threadRows} from './ui-company.js';
 import {face} from './ui-face.js';
 import {esc, icon, stamp} from './ui-kit.js';
 import {pauseBanner} from './ui-asks.js';
-import {searchMessages, snippetHtml} from './message-search.js';
+import {fold, snippetHtml} from './message-search.js';
 import {store, go, back, groups, findBot, canWrite, isAdmin, loadLocal, saveLocal, isStaticDemo, seenChats, api} from './ui-store.js';
 import {setupChecklist} from './ui-profile-model.js';
 import {shortcutRows} from './ui-model.js';
@@ -103,12 +103,31 @@ function threadGroups(query = '', {headings = true} = {}) {
 }
 const waitingThreads = () => threadRows(store.state).waiting.length;
 
+/** Message search runs where every message is kept: `GET /api/search/messages` (the server's stored chats, or the demo's
+ * whole state), since the snapshot carries only each chat's newest messages. A paint asks once per query and snapshot,
+ * a little after the typing stops; until the answer comes, the last answer's hits that still hold every word are shown.
+ * A late answer to an older query is dropped. */
+const SEARCH_WAIT_MS = 150;
+let searched = {q: '', state: null, hits: []}, asking = null, searchTimer = null;
+function messageHits(q) {
+  if (searched.q === q && searched.state === store.state) return searched.hits;
+  if (asking?.q !== q || asking?.state !== store.state) {
+    const ask = asking = {q, state: store.state};
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => api(`/api/search/messages?q=${encodeURIComponent(q)}`)
+      .then(out => { if (asking === ask) { searched = {q, state: ask.state, hits: Array.isArray(out?.hits) ? out.hits : []}; asking = null; renderRail(); if (searchOpen()) openSearch(); } })
+      .catch(() => { if (asking === ask) asking = null; }), SEARCH_WAIT_MS);
+  }
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  return searched.hits.filter(hit => words.every(w => fold(hit.text).includes(w)));
+}
+
 /** What was said that matches: one row per message, with the chat's name, the line with the words marked and when.
  * A tap opens the chat at that message. */
 function messageRows(query = '') {
   const q = query.trim(); if (!q) return '';
   const primary = bots().find(b => b.settings?.lead === true);
-  return searchMessages(store.state, q, {limit: 30}).map(hit => {
+  return messageHits(q).map(hit => {
     const who = hit.kind === 'bot' ? findBot(hit.id) : primary;
     const faceHtml = who ? face(who, {size: 36, state: 'awake', primary: who === primary, index: Math.max(0, bots().indexOf(who))}) : '';
     return `<button type="button" class="trow mrow" data-action="open-message" data-kind="${hit.kind}" data-id="${esc(hit.id)}" data-m="${esc(hit.messageId)}"><i class="rface">${faceHtml}</i><span class="trow-w"><b>${esc(hit.name)}</b><small>${hit.role === 'user' ? 'You: ' : ''}${snippetHtml(hit.text, q)}</small></span><span class="trow-end"><time>${esc(stamp(hit.at))}</time></span></button>`;

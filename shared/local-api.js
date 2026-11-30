@@ -17,6 +17,7 @@ import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGrou
 import {RETENTION_DEFAULTS} from './retention.js';
 import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js';
 import {addChatMessages, clearChat, markLearned} from './chats.js';
+import {searchMessages, MAX_SEARCH_QUERY, SEARCH_RESULTS} from './message-search.js';
 import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js';
 import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js';
 import {createThread, titleFrom} from './threads.js';
@@ -283,7 +284,12 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     save(state);
   }
   // The log is paged through /api/activity, not carried in the snapshot (same as the server).
-  if (path === '/api/state' && method === 'GET') { const {activity: _log, ...snapshot} = state; return {...snapshot, aiEnabled: false, serverTime: now()}; }
+  // Each goal goes out as `GET /api/goals` gives it (its newest notebook lines and its counts), as the server's snapshot does.
+  if (path === '/api/state' && method === 'GET') {
+    const {activity: _log, ...snapshot} = state;
+    if (Array.isArray(state.goals)) snapshot.goals = state.goals.map(g => publicGoalHere(state, g));
+    return {...snapshot, aiEnabled: false, serverTime: now()};
+  }
   if (path.split('?')[0] === '/api/activity' && method === 'GET') {
     const q = new URLSearchParams(path.split('?')[1] || '');
     const limit = q.has('limit') ? Number(q.get('limit')) : undefined;
@@ -414,14 +420,20 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   // Conversation history, stored with the rest of the browser-local state.
   if (path === '/api/attachments' && method === 'POST') { const r = attachLocal(state, body); save(state); return r; }
   // Reading a chat's history before the snapshot's window: the same window the server keeps.
-  if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'GET') {
-    const q = new URL('http://local' + (path.includes('?') ? path.slice(path.indexOf('?')) : ''), 'http://local').searchParams;
+  // The page sends `?limit=…&before=…`, so the route is matched on the path without its query.
+  if ((m = path.split('?')[0].match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'GET') {
+    const q = new URLSearchParams(path.split('?')[1] || '');
     const list = (state.chats || {})[m[1]] || [];
     const limit = Math.min(Math.max(Number(q.get('limit')) || 100, 1), 300);
     const before = q.get('before');
     const at = before ? list.findIndex(x => x.id === before) : -1;
-    const end = at > 0 ? at : list.length;
+    const end = at >= 0 ? at : list.length;
     return {messages: list.slice(Math.max(0, end - limit), end), total: list.length};
+  }
+  // Message search, as the server answers it. The demo keeps every message in this state, so it searches all of them.
+  if (path.split('?')[0] === '/api/search/messages' && method === 'GET') {
+    const q = String(new URLSearchParams(path.split('?')[1] || '').get('q') || '').slice(0, MAX_SEARCH_QUERY);
+    return {q, hits: searchMessages(state, q, {limit: SEARCH_RESULTS})};
   }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)\/messages$/)) && method === 'POST') { const r = addChatMessages(state, m[1], Array.isArray(body.messages) ? body.messages : [body]); save(state); return r; }
   if ((m = path.match(/^\/api\/chats\/([a-z0-9-]+)$/)) && method === 'DELETE') { const r = clearChat(state, m[1]); cancelRunsForChat(state, m[1], 'Chat cleared.'); save(state); return r; }
