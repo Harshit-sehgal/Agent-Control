@@ -5,8 +5,8 @@
  *
  * Nothing here ever sees a key: a subscription has none, an MCP address is typed once and sent, and the
  * server never answers with it. */
-import {cleanCliModel, cliEngineById, LOCAL_CLI_KIND, LOCAL_CLI_ENGINES, EFFORT_LEVELS, cleanEffort, CLI_MODELS} from './ai-presets.js?v=8f4a73d71e';
-import {appById} from './app-catalog.js?v=8f4a73d71e';
+import {cleanCliModel, cliEngineById, LOCAL_CLI_KIND, LOCAL_CLI_ENGINES, EFFORT_LEVELS, cleanEffort, CLI_MODELS} from './ai-presets.js?v=29d209179b';
+import {appById} from './app-catalog.js?v=29d209179b';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -204,16 +204,20 @@ export function effortChoices(current = '') {
 /* ---------- the CLI sign-in of each paired agent ---------- */
 
 export const SIGN_IN_HINT = 'Run `claude` (or `codex`) in a terminal on that machine to sign in.';
-const WORDS = {'signed-in': ['Signed in', 'good'], 'signed-out': ['Signed out', 'warn'], missing: ['Not installed', 'bad'], unknown: ['Not reported yet', '']};
+const WORDS = {'signed-in': ['Signed in', 'good'], 'signed-out': ['Signed out', 'warn'], missing: ['Not installed', 'bad'], broken: ['Broken', 'bad'], unknown: ['Not reported yet', '']};
 const ENGINE_NAME = {claude: 'Claude', codex: 'ChatGPT'};
 const wordOf = status => (WORDS[status] ? status : 'unknown');
 
-/** One row per agent that is not revoked: its `claude` and `codex` sign-in as the device last said. */
+/** Why a CLI the device reported `broken` is broken (its own first error line, secrets hidden), or ''. */
+const brokenWhy = (agent, id) => String(agent?.cli?.reasons?.[id] || '').trim();
+/** One row per agent that is not revoked: its `claude` and `codex` sign-in as the device last said. A broken CLI's
+ * `note` is "broken: <reason>". */
 export function agentCliRows(agents) {
   return (Array.isArray(agents) ? agents : []).filter(a => a && a.status !== 'revoked').map(a => {
     const engines = ['claude', 'codex'].map(id => {
       const status = wordOf(a.cli?.[id]), [word, tone] = WORDS[status];
-      return {id, name: ENGINE_NAME[id], status, word, tone};
+      const why = status === 'broken' ? brokenWhy(a, id) : '';
+      return {id, name: ENGINE_NAME[id], status, word, tone, note: status === 'broken' ? `broken: ${why || 'it fails as soon as it starts. Reinstall it.'}` : ''};
     });
     return {id: a.id, name: a.name, online: a.status === 'online', engines, hint: engines.some(e => e.status === 'signed-out') ? SIGN_IN_HINT : ''};
   });
@@ -251,10 +255,10 @@ export function subscriptionLine(provider, agents) {
   const head = `${name} subscription · ${provider.model || 'default model'}`;
   const live = (Array.isArray(agents) ? agents : []).filter(a => a && a.status !== 'revoked');
   // A run goes to a machine that is running, so those decide; a sleeping one only speaks when none is awake.
-  const seen = (live.some(a => a.status === 'online') ? live.filter(a => a.status === 'online') : live).map(a => ({name: a.name, status: wordOf(a.cli?.[id])}));
+  const seen = (live.some(a => a.status === 'online') ? live.filter(a => a.status === 'online') : live).map(a => ({name: a.name, status: wordOf(a.cli?.[id]), why: brokenWhy(a, id)}));
   if (!seen.length) return `${head} · no paired agent yet`;
-  const best = seen.find(s => s.status === 'signed-in') || seen.find(s => s.status === 'signed-out') || seen.find(s => s.status === 'missing') || seen[0];
-  const tail = {'signed-in': `signed in on ${best.name}`, 'signed-out': `signed out on ${best.name}`, missing: `not installed on ${best.name}`, unknown: `not reported yet by ${best.name}`}[best.status];
+  const best = seen.find(s => s.status === 'signed-in') || seen.find(s => s.status === 'signed-out') || seen.find(s => s.status === 'broken') || seen.find(s => s.status === 'missing') || seen[0];
+  const tail = {'signed-in': `signed in on ${best.name}`, 'signed-out': `signed out on ${best.name}`, missing: `not installed on ${best.name}`, broken: `broken on ${best.name}${best.why ? `: ${best.why}` : ''}`, unknown: `not reported yet by ${best.name}`}[best.status];
   return `${head} · ${tail}`;
 }
 
