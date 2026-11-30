@@ -163,7 +163,7 @@ const STATUS_WORD = {online: 'Online', stale: 'Not running now', paired: 'Not st
 function agentCard(agent, actions) {
   if (agent.status === 'revoked') return group(agent.name, line('Revoked', 'It can no longer take work.'), {aside: tag('revoked', 'bad')});
   const cli = agentCliRows([agent])[0];
-  const signIn = cli.engines.map(e => line(esc(e.name), e.status === 'signed-out' ? withCode(SIGN_IN_HINT) : '', tag(e.word, e.tone))).join('');
+  const signIn = cli.engines.map(e => line(esc(e.name), e.status === 'signed-out' ? withCode(SIGN_IN_HINT) : e.note ? esc(e.note) : '', tag(e.word, e.tone))).join('');
   const perms = agentPermissionRows(actions, agent.permissions || []).map(p => switchRow(p.label, `${esc(p.note)}${p.note ? ' · ' : ''}<code>${esc(p.id)}</code>`, p.on, p.label, ` data-action="toggle-agent-permission" data-id="${esc(agent.id)}" data-permission="${esc(p.id)}"`)).join('');
   const seen = agent.lastSeenAt ? `Last seen ${esc(fullDate(agent.lastSeenAt))}` : 'Not seen yet';
   // A device whose app lacks something the server relies on says so, in the words of what it cannot do.

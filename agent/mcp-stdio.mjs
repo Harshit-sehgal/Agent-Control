@@ -16,13 +16,14 @@
  */
 import {spawn} from 'node:child_process';
 import os from 'node:os';
+import {childEnv} from './child-env.mjs';
 import {initializeRequest, initializedNotification, toolsListRequest, toolsCallRequest, rpcResult, cleanTools, resultText, MAX_TOOLS} from '../shared/mcp-protocol.js';
 
 export const DEFAULT_TIMEOUT_MS = 30000;
 const MIN_TIMEOUT_MS = 2000;
 const MAX_TIMEOUT_MS = 120000;
 export const MAX_STDOUT_BYTES = 2 * 1024 * 1024;
-const KEEP_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SYSTEMROOT', 'USERPROFILE'];
+
 
 const failure = (code, message) => ({ok: false, code, message});
 class Stop extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -50,7 +51,8 @@ export async function runMcpTask(payload, servers, {timeoutMs, maxBytes = MAX_ST
   if (p.op === 'call' && (typeof p.tool !== 'string' || !p.tool)) return failure('bad-request', 'A call needs a tool name.');
   const limit = timeoutMs ?? Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, Number(p.timeoutMs) || DEFAULT_TIMEOUT_MS));
 
-  const env = Object.fromEntries(KEEP_ENV.filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]));
+  // The device's allowlist (agent/child-env.mjs), then what the server's own config entry sets for it.
+  const env = childEnv(process.env);
   Object.assign(env, config.env);
   let child;
   // Why it would not start, in words an owner can act on: a missing program is usually npx (Node.js) or uvx (uv).

@@ -86,6 +86,21 @@ test('read hides secrets and riskGuard still sees Pay now as a payment', () => {
   assert.doesNotMatch(r.reason, /hunter22|482913/);
 });
 
+test('a read step shows no part of a tagged secret contenteditable, whatever its layout', () => {
+  // The secret check hides a contenteditable by its innerText ("12\n34"); its textContent ("1234") would not match.
+  const box = el({tagName: 'DIV', innerText: '12\n34', textContent: '1234', secretTag: true, attrs: {'data-agent-secret': ''}});
+  box.isContentEditable = true;
+  const body = el({tagName: 'BODY', innerText: 'Your code is\n12\n34\nthanks', textContent: 'Your code is 1234 thanks'});
+  const page = {all: [box], body};
+  const whole = run(actionExpression({op: 'read', selector: 'body'}), page);
+  assert.doesNotMatch(JSON.stringify(whole), /12\\n34|1234/, 'the page read hides it');
+  assert.match(whole.text, /\[hidden\]/);
+  // Read directly, the secret element itself gives nothing.
+  const direct = run(actionExpression({op: 'read', index: 1}), page);
+  assert.equal(direct.ok, true);
+  assert.equal(direct.text, '');
+});
+
 test('a bot cannot type into a secret field, whatever was approved', () => {
   for (const approved of [[], ['send@https://shop.example', 'post@https://shop.example', 'spend@https://shop.example']]) {
     for (const index of [1, 2]) {

@@ -11,6 +11,7 @@
 import {startSweep} from './interval.js';
 import * as agent from './agent.js';
 import {browserRuntime} from './browser-runtime.js';
+import {ACTED_NOTE} from '../agent/browser.mjs';
 import {browserLive} from './browser-live.js';
 import {fail} from '../shared/errors.js';
 import {addChatMessages} from '../shared/chats.js';
@@ -250,11 +251,13 @@ export async function finishBrowserRequest(store, request, {ok, result = null, e
   if (done?.watchId) return done;
   // The page behind an outbox item: the item settles on the skill's own proof, not on this page's words. `outboxRan`
   // carries a step that landed on an earlier attempt whose result was lost (a sign-in hold that failed on re-send),
-  // so a landed click is `unknown`, never a resendable `failed` (spec §8.2).
+  // and a device failure that names `ACTED_NOTE` (its deadline came after a click or a type ran), so a landed click is
+  // `unknown`, never a resendable `failed` (spec §8.2).
   if (done?.outboxId) {
     try {
       const {settleFromBrowser} = await import('./outbox.js');
-      await settleFromBrowser(store, done, {ok, result, error, ran: done.outboxRan === true});
+      const actedFirst = !ok && String(error || '').includes(ACTED_NOTE);
+      await settleFromBrowser(store, done, {ok, result, error, ran: done.outboxRan === true || actedFirst});
     } catch (error) { console.error('Outbox settle:', error.message); }
     return done;
   }
@@ -350,8 +353,10 @@ export async function handBackTakeover(store, sessionId, {workspaceId, runtime =
  * task already ended but whose request was never told — the server crashed between a replacement's revoke
  * and its page finish, or between a task's last write and the request's — is settled from the task's own
  * row here, so a result that already exists is never left waiting for a report that already happened.
+ * A page whose bot's tab the owner holds (a takeover) is parked on the device until the hand back, so its deadline is
+ * not reached while they drive: it is pushed on to a full wait from now on each pass, so the hand back still has one.
  * Returns how many pages were settled. */
-export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now()) {
+export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now(), {hub = browserLive} = {}) {
   if (typeof store.get !== 'function') return 0;
   let expired = 0;
   for (const request of (store.readonly().browserRequests || []).filter(r => r.status === 'dispatched' && r.via === 'agent')) {
@@ -367,9 +372,15 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
     for (const taskId of ids) {
       const task = store.get('SELECT agent_id,status FROM agent_tasks WHERE id=?', taskId);
       if (!task || !['queued', 'running'].includes(task.status)) continue;
-      const device = store.get('SELECT last_seen_at,paired_at,revoked_at FROM agents WHERE id=?', task.agent_id);
-      const reason = !agent.agentOnline(device, nowMs) ? 'Your computer went offline before it opened the page. Start the app on it again, then ask again.'
-        : Number.isFinite(request.notAfter) && nowMs > request.notAfter ? 'Your computer did not open the page in time.' : null;
+      const device = store.get('SELECT last_seen_at,paired_at,revoked_at,workspace_id FROM agents WHERE id=?', task.agent_id);
+      const offline = !agent.agentOnline(device, nowMs);
+      const late = Number.isFinite(request.notAfter) && nowMs > request.notAfter;
+      if (!offline && late && device?.workspace_id && hub.isDriving(device.workspace_id, request.botId)) {
+        await store.update(s => { const live = (s.browserRequests || []).find(r => r.id === request.id && r.status === 'dispatched'); if (live) live.notAfter = nowMs + BROWSER_WAIT_MS; });
+        continue;
+      }
+      const reason = offline ? 'Your computer went offline before it opened the page. Start the app on it again, then ask again.'
+        : late ? 'Your computer did not open the page in time.' : null;
       if (!reason) continue;
       agent.failAgentTasks(store, [taskId], reason);
       // A request an outbox item is waiting on may have reached the page before the app again lost it, so the item becomes

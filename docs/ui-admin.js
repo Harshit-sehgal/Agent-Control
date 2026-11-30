@@ -5,19 +5,19 @@
  *
  * The look is Settings and Connectors: a titled card (`.st-g`, `.cd`), rows with a switch or a small
  * button on the right, a segmented pill for a choice of few, and one primary action per card. */
-import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=f95e51a2a7';
-import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=f95e51a2a7';
-import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=f95e51a2a7';
-import {templateRows} from './ui-goal.js?v=f95e51a2a7';
-import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=f95e51a2a7';
-import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=f95e51a2a7';
-import {pushStatus, enablePush, disablePush} from './ui-push.js?v=f95e51a2a7';
-import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=f95e51a2a7';
-import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=f95e51a2a7';
-import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=f95e51a2a7';
-import {updateNeeded} from './device-features.js?v=f95e51a2a7';
-import {accountRows, accountComputers} from './ui-profile-model.js?v=f95e51a2a7';
-import {parsePrices, pricesText} from './usage.js?v=f95e51a2a7';
+import {esc, icon, btn, field, note, empty, tag, fullDate, textInput, switchBtn, modelSelect, effortPicker, runFullApp, demoList, MODEL_SEARCH_FROM} from './ui-kit.js?v=21f1aa7eff';
+import {store, api, sync, isAdmin, isStaticDemo} from './ui-store.js?v=21f1aa7eff';
+import {toast, openSheet, closeSheet, confirmSheet, askSheet} from './ui-dialogs.js?v=21f1aa7eff';
+import {templateRows} from './ui-goal.js?v=21f1aa7eff';
+import {TEMPLATE_NAMES as BUILT_IN_NAMES} from './goal-templates.js?v=21f1aa7eff';
+import {PROTOCOLS, PROVIDER_PRESETS, presetById, protocolById, normaliseProtocol, normaliseBaseUrl, isChatModel, DEFAULT_PROTOCOL} from './ai-presets.js?v=21f1aa7eff';
+import {pushStatus, enablePush, disablePush} from './ui-push.js?v=21f1aa7eff';
+import {connectorsPanel, loadConnectors, connectActions, connectForms} from './ui-connect.js?v=21f1aa7eff';
+import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js?v=21f1aa7eff';
+import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js?v=21f1aa7eff';
+import {updateNeeded} from './device-features.js?v=21f1aa7eff';
+import {accountRows, accountComputers} from './ui-profile-model.js?v=21f1aa7eff';
+import {parsePrices, pricesText} from './usage.js?v=21f1aa7eff';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
 export const ADMIN_PAGES = {notifications: true, workspaces: true, team: true, agents: true, data: true, connectors: true, ai: true};
@@ -163,7 +163,7 @@ const STATUS_WORD = {online: 'Online', stale: 'Not running now', paired: 'Not st
 function agentCard(agent, actions) {
   if (agent.status === 'revoked') return group(agent.name, line('Revoked', 'It can no longer take work.'), {aside: tag('revoked', 'bad')});
   const cli = agentCliRows([agent])[0];
-  const signIn = cli.engines.map(e => line(esc(e.name), e.status === 'signed-out' ? withCode(SIGN_IN_HINT) : '', tag(e.word, e.tone))).join('');
+  const signIn = cli.engines.map(e => line(esc(e.name), e.status === 'signed-out' ? withCode(SIGN_IN_HINT) : e.note ? esc(e.note) : '', tag(e.word, e.tone))).join('');
   const perms = agentPermissionRows(actions, agent.permissions || []).map(p => switchRow(p.label, `${esc(p.note)}${p.note ? ' · ' : ''}<code>${esc(p.id)}</code>`, p.on, p.label, ` data-action="toggle-agent-permission" data-id="${esc(agent.id)}" data-permission="${esc(p.id)}"`)).join('');
   const seen = agent.lastSeenAt ? `Last seen ${esc(fullDate(agent.lastSeenAt))}` : 'Not seen yet';
   // A device whose app lacks something the server relies on says so, in the words of what it cannot do.

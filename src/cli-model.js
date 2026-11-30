@@ -44,7 +44,7 @@ function pickAgent(store, spec, {deviceId = null, needs = [], nowMs = Date.now()
 
 /** Is this engine signed in on the paired machine? Read from what the agent's
  * heartbeat last reported of the CLI's own status command; no model is called, so
- * checking costs nothing on the plan. `status` is signed-in, signed-out, missing
+ * checking costs nothing on the plan. `status` is signed-in, signed-out, missing, broken (with its reason)
  * or unknown, or no-agent / no-permission / agent-offline when no usable agent. */
 export function cliSignIn(store, engine, nowMs = Date.now()) {
   const spec = cliEngineById(engine);
@@ -53,11 +53,13 @@ export function cliSignIn(store, engine, nowMs = Date.now()) {
   try { device = pickAgent(store, spec, {nowMs}); }
   catch (error) { return {ok: false, status: error.code, agent: null, message: error.message, checkedAt: null}; }
   const reported = readAgentCli(store, device.id);
-  const status = ['signed-in', 'signed-out', 'missing'].includes(reported?.[spec.id]) ? reported[spec.id] : 'unknown';
+  const status = ['signed-in', 'signed-out', 'missing', 'broken'].includes(reported?.[spec.id]) ? reported[spec.id] : 'unknown';
+  const reason = reported?.reasons?.[spec.id];
   const message = {
     'signed-in': `${spec.label.replace(/ \(.*/, '')} is signed in on ${device.name}.`,
     'signed-out': `${spec.label.replace(/ \(.*/, '')} is not signed in on ${device.name}. ${spec.signIn}`,
     missing: `The ${spec.binary} command was not found on ${device.name}. Install it, then run \`${spec.binary}\` to sign in.`,
+    broken: `The ${spec.binary} command on ${device.name} is broken: ${reason || 'it fails as soon as it starts. Reinstall it.'}`,
     unknown: `${device.name} has not reported whether ${spec.binary} is signed in yet. Give it a minute, or ${spec.signIn.charAt(0).toLowerCase()}${spec.signIn.slice(1)}`,
   }[status];
   return {ok: status === 'signed-in', status, agent: device.name, message, checkedAt: reported?.checkedAt || null};
