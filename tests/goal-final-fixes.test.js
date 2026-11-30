@@ -88,3 +88,76 @@ test('an outbox timer is counted against the bot that drafted its item, and "Tim
   // A bot outside the goal's team is never stamped as the drafter.
   await assert.rejects(addItem(store, {...body(5), botId: 'stranger'}), /not on this goal's team/);
 });
+
+/* ---------- a removed group takes its goal's rows and tasks with it ---------- */
+
+async function appRig(t) {
+  const {Readable} = await import('node:stream');
+  const {createApp} = await import('../src/app.js');
+  const store = await rig(t, {
+    groups: [{id: 'home', name: 'Home', description: '', bots: [{id: 'atlas', name: 'Atlas', instructions: 'x', settings: {lead: true}}]}, {id: 'team1', name: 'Team', description: '', bots: [{id: 'scout', name: 'Scout', instructions: 'x'}]}],
+    goals: [
+      {id: 'g1', groupId: 'team1', title: 'Leads', status: 'active', leadBotId: 'scout', ceilings: {}, metrics: [], lanes: {mail: {account: 'a@x.test', gap: {minMs: 60000, maxMs: 60000}, cap: 10}}},
+      {id: 'g2', groupId: 'home', title: 'Other', status: 'active', ceilings: {}, metrics: []},
+    ],
+  });
+  await store.update(s => { s.connectors = [{id: 'google', kind: 'google', name: 'Gmail', status: 'ready'}]; });
+  const app = createApp({store, auth: {session: cookie => (cookie === 'owner' ? {email: 'owner@x.test', role: 'owner', workspaceId: 'default'} : null)}, workspaces: {get: () => store, holding: () => store}, push: {}, version: 't'});
+  const send = async (method, url, body) => {
+    const text = body === undefined ? '' : JSON.stringify(body);
+    const req = Object.assign(Readable.from(text ? [Buffer.from(text)] : []), {method, url, headers: {host: 'localhost:3999', origin: 'http://localhost:3999', cookie: 'agent_session=owner'}, socket: {remoteAddress: '127.0.0.1'}});
+    const res = {status: null, body: null, writeHead(status) { this.status = status; return this; }, end(b) { this.body = b; }};
+    await app.handler(req, res);
+    return {status: res.status, body: res.body ? JSON.parse(res.body) : null};
+  };
+  return {store, send};
+}
+
+test('removing a goal\'s group removes its records, outbox items and versions, and cancels its timers and playbooks', async t => {
+  const {store, send} = await appRig(t);
+  const {addRecord, addNote} = await import('../src/records.js');
+  const {addItem, armLane} = await import('../src/outbox.js');
+  const {keepVersion} = await import('../src/goal-versions.js');
+  const {enqueueTask} = await import('../shared/tasks.js');
+  for (const goalId of ['g1', 'g2']) {
+    addRecord(store, goalId, 'leads', {name: 'Acme'});
+    addNote(store, goalId, 'a line');
+    keepVersion(store, goalId, {version: 1, blueprint: {roles: []}});
+    await addItem(store, {goalId, lane: 'mail', account: 'a@x.test', status: 'approved', title: 'Hi', action: {connector: {id: 'google', tool: 'gmail.send', args: {to: ['b@x.test']}}}});
+  }
+  await armLane(store, 'g1', 'mail', {random: () => 0});
+  await store.update(s => {
+    enqueueTask(s, {kind: 'playbook', title: 'Daily', payload: {goalId: 'g1', playbook: 'scout'}});
+    enqueueTask(s, {kind: 'playbook', title: 'Daily', payload: {goalId: 'g2', playbook: 'scout'}});
+  });
+  const count = (table, goalId) => store.get(`SELECT COUNT(*) AS n FROM ${table} WHERE goal_id=?`, goalId).n;
+  assert.ok(count('records', 'g1') > 0 && count('outbox_items', 'g1') > 0 && count('goal_versions', 'g1') > 0);
+  const removed = await send('DELETE', '/api/groups/team1');
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  for (const table of ['records', 'outbox_items', 'goal_versions']) {
+    assert.equal(count(table, 'g1'), 0, `${table} of the removed goal is gone`);
+    assert.ok(count(table, 'g2') > 0, `${table} of the other goal stays`);
+  }
+  const open = store.read().tasks.filter(x => ['timer', 'playbook'].includes(x.kind) && ['queued', 'paused'].includes(x.status));
+  assert.deepEqual(open.map(x => x.payload.goalId), ['g2'], 'only the other goal\'s playbook still waits');
+  assert.deepEqual(store.read().goals.map(g => g.id), ['g2']);
+});
+
+test('the demo removes a goal\'s outbox items and cancels its timers and playbooks with its group', async () => {
+  const {removeGroup} = await import('../shared/workflow.js');
+  const state = {
+    groups: [{id: 'home', name: 'Home', bots: []}, {id: 'team1', name: 'Team', bots: []}],
+    activity: [], events: [],
+    goals: [{id: 'g1', groupId: 'team1'}, {id: 'g2', groupId: 'home'}],
+    outboxItems: [{id: 'o1', goalId: 'g1'}, {id: 'o2', goalId: 'g2'}],
+    tasks: [
+      {id: 't1', kind: 'timer', status: 'queued', payload: {goalId: 'g1'}},
+      {id: 't2', kind: 'playbook', status: 'paused', payload: {goalId: 'g1'}},
+      {id: 't3', kind: 'timer', status: 'queued', payload: {goalId: 'g2'}},
+    ],
+  };
+  const out = removeGroup(state, 'team1');
+  assert.deepEqual(out.goalIds, ['g1'], 'the caller is told which goals went, so the server can drop their rows');
+  assert.deepEqual(state.outboxItems.map(i => i.id), ['o2']);
+  assert.deepEqual(state.tasks.map(x => [x.id, x.status]), [['t1', 'cancelled'], ['t2', 'cancelled'], ['t3', 'queued']]);
+});

@@ -31,6 +31,7 @@ import {failAgentTasks} from './agent.js';
 import {fail, requireSecureSecret} from './http.js';
 import {reply, allows} from './router.js';
 import {peek} from './sqlite-store.js';
+import {dropGoalRows} from './records.js';
 import {goalOfBot} from '../shared/goals.js';
 
 /** Deny waiting pages (clear chat, remove bot) then drop the agent jobs those
@@ -210,7 +211,12 @@ export function groupRoutes(router) {
   router.add('PATCH', '/api/groups/:group/bots/:bot', 'member', async c => { const b = await c.body(); assertDevicePin(c, b?.settings); assertAccountPin(c, b?.settings); assertConnectionPin(c, b?.settings); return c.store.update(s => wf.updateBot(s, c.params.group, c.params.bot, b)); });
   router.add('DELETE', '/api/groups/:group/bots/:bot', 'member', c => failDeniedAgentTasks(c.store, s => wf.removeBot(s, c.params.group, c.params.bot)));
   router.add('PATCH', '/api/groups/:group', 'member', async c => { const b = await c.body(); return c.store.update(s => wf.updateGroup(s, c.params.group, b)); });
-  router.add('DELETE', '/api/groups/:group', 'admin', c => failDeniedAgentTasks(c.store, s => wf.removeGroup(s, c.params.group)));
+  // A goal goes with its group, and so do its rows in the workspace's own tables (records, outbox, versions).
+  router.add('DELETE', '/api/groups/:group', 'admin', async c => {
+    const out = await failDeniedAgentTasks(c.store, s => wf.removeGroup(s, c.params.group));
+    if (out?.goalIds?.length) dropGoalRows(c.store, out.goalIds);
+    return out;
+  });
 
   // A thread is a new chat run by the primary bot. The owner's first line goes
   // into it here, so one call is the whole start; a refused run (no AI key, say)

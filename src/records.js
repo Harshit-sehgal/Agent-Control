@@ -185,4 +185,22 @@ export function deleteGoalData(store, goalId) {
   return count;
 }
 
+/** Every row a goal kept in the workspace's tables, gone with the goal: its records and notebook, its outbox items and
+ * its blueprint versions. Called when a goal disappears with its group (`DELETE /api/groups/:group`, which the intake
+ * rollback uses too); the owner's "Delete the goal's data" (`deleteGoalData`) keeps its own meaning. A goal that still
+ * exists is left alone, so a stale id can never empty a live goal. Returns how many rows went. */
+export function dropGoalRows(store, goalIds) {
+  if (typeof store?.run !== 'function') return 0;
+  const live = new Set((store.readonly().goals || []).map(g => g.id));
+  let removed = 0;
+  for (const id of goalIds || []) {
+    if (!id || live.has(id)) continue;
+    for (const table of ['records', 'outbox_items', 'goal_versions']) {
+      removed += Number(store.get(`SELECT COUNT(*) AS n FROM ${table} WHERE goal_id=?`, id)?.n || 0);
+      store.run(`DELETE FROM ${table} WHERE goal_id=?`, id);
+    }
+  }
+  return removed;
+}
+
 export {MAX_RECORDS_PER_GOAL, MAX_NOTES, NOTES, RECORDS_FULL};

@@ -273,7 +273,9 @@ export function removeGroup(state, groupId) {
   if (state.groupMessages) delete state.groupMessages[groupId];
   // One goal is one group: a goal whose group is gone has nowhere to work, so it goes with it (a start that failed to
   // apply is taken back this way, and leaves nothing half-made).
+  const goalIds = (state.goals || []).filter(goal => goal.groupId === groupId).map(goal => goal.id);
   if (Array.isArray(state.goals)) state.goals = state.goals.filter(goal => goal.groupId !== groupId);
+  dropGoalWork(state, goalIds);
   releaseChatWork(state, `team-${groupId}`);
   const now = new Date().toISOString();
   for (const run of state.groupRuns || []) {
@@ -285,5 +287,21 @@ export function removeGroup(state, groupId) {
   cancelBotTasks(state, p => p.groupId === groupId);
   for (const b of g.bots) logActivity(state, {botId: b.id, kind: 'bots', text: `${b.name} was deleted.`});
   activity(state, 'group', `Removed group ${g.name}.`);
-  return {ok: true};
+  // The goals that went with it: the server drops their rows in its own tables (`dropGoalRows` in src/records.js).
+  return {ok: true, ...(goalIds.length ? {goalIds} : {})};
+}
+
+/** What a removed goal leaves in the state document: its timers and playbooks are cancelled (a self-acting task of a
+ * goal that is gone must never fire), and its outbox mirror (the Pages demo keeps its items here) is dropped. The
+ * server's tables are emptied by `dropGoalRows`. Mutates `state`. */
+export function dropGoalWork(state, goalIds) {
+  const gone = new Set(goalIds || []);
+  if (!gone.size) return;
+  const now = new Date().toISOString();
+  for (const t of state.tasks || []) {
+    if (!['timer', 'playbook'].includes(t.kind) || !gone.has(t.payload?.goalId) || !['queued', 'paused', 'running'].includes(t.status)) continue;
+    t.status = 'cancelled';
+    t.updatedAt = now;
+  }
+  if (Array.isArray(state.outboxItems)) state.outboxItems = state.outboxItems.filter(i => !gone.has(i.goalId));
 }
