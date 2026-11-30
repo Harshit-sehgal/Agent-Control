@@ -321,3 +321,12 @@ test('open reaches every Settings page, and the hint and the error list them', (
   }
   for (const action of ['reconnect', 'connect', 'memory']) assert.match(SETUP_TOOL_HINT, new RegExp(`"action":"${action}"`));
 });
+
+test('the primary bot hears, in plain words, whether Hands-off also covers a run that read outside content', () => {
+  const off = workspaceBrief({handsOff: true, handsOffOutside: false}, {}).basicAccess;
+  assert.match(off, /Hands-off is on/);
+  assert.match(off, /read a page, a connected app or an outside message, its sends still ask/);
+  const on = workspaceBrief({handsOff: true, handsOffOutside: true}, {}).basicAccess;
+  assert.match(on, /even after a bot has read outside content/);
+  assert.doesNotMatch(workspaceBrief({handsOff: false}, {}).basicAccess, /outside/);
+});
