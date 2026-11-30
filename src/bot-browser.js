@@ -353,8 +353,10 @@ export async function handBackTakeover(store, sessionId, {workspaceId, runtime =
  * task already ended but whose request was never told — the server crashed between a replacement's revoke
  * and its page finish, or between a task's last write and the request's — is settled from the task's own
  * row here, so a result that already exists is never left waiting for a report that already happened.
+ * A page whose bot's tab the owner holds (a takeover) is parked on the device until the hand back, so its deadline is
+ * not reached while they drive: it is pushed on to a full wait from now on each pass, so the hand back still has one.
  * Returns how many pages were settled. */
-export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now()) {
+export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Date.now(), {hub = browserLive} = {}) {
   if (typeof store.get !== 'function') return 0;
   let expired = 0;
   for (const request of (store.readonly().browserRequests || []).filter(r => r.status === 'dispatched' && r.via === 'agent')) {
@@ -370,9 +372,15 @@ export async function expireBrowserTasks(store, hooks = resultHooks, nowMs = Dat
     for (const taskId of ids) {
       const task = store.get('SELECT agent_id,status FROM agent_tasks WHERE id=?', taskId);
       if (!task || !['queued', 'running'].includes(task.status)) continue;
-      const device = store.get('SELECT last_seen_at,paired_at,revoked_at FROM agents WHERE id=?', task.agent_id);
-      const reason = !agent.agentOnline(device, nowMs) ? 'Your computer went offline before it opened the page. Start the app on it again, then ask again.'
-        : Number.isFinite(request.notAfter) && nowMs > request.notAfter ? 'Your computer did not open the page in time.' : null;
+      const device = store.get('SELECT last_seen_at,paired_at,revoked_at,workspace_id FROM agents WHERE id=?', task.agent_id);
+      const offline = !agent.agentOnline(device, nowMs);
+      const late = Number.isFinite(request.notAfter) && nowMs > request.notAfter;
+      if (!offline && late && device?.workspace_id && hub.isDriving(device.workspace_id, request.botId)) {
+        await store.update(s => { const live = (s.browserRequests || []).find(r => r.id === request.id && r.status === 'dispatched'); if (live) live.notAfter = nowMs + BROWSER_WAIT_MS; });
+        continue;
+      }
+      const reason = offline ? 'Your computer went offline before it opened the page. Start the app on it again, then ask again.'
+        : late ? 'Your computer did not open the page in time.' : null;
       if (!reason) continue;
       agent.failAgentTasks(store, [taskId], reason);
       // A request an outbox item is waiting on may have reached the page before the app again lost it, so the item becomes
