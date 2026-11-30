@@ -6,7 +6,8 @@
  *
  * `receiveEvent` is the one path an outside sender reaches. Its checks run in this order, and each stops the
  * rest: the trigger exists and is on, the signature matches, the body is JSON, the kill switch is off, the
- * condition matches, the body is new, the cooldown has passed. Only then does a bot-task get queued.
+ * condition matches, the body is new, the cooldown has passed. Only then is work queued: each playbook of the trigger's
+ * goal that names it (`on: {event}`, marked outside, with the body quoted), or else the trigger's own bot-task.
  */
 import crypto from 'node:crypto';
 import * as tasks from '../shared/tasks.js';
@@ -118,7 +119,7 @@ export async function receiveEvent(store, {triggerId, raw, signature, event = nu
     if (trigger.lastFiredAt && now - Date.parse(trigger.lastFiredAt) < (trigger.cooldownMinutes || 0) * 60000) return {status: 202, body: {status: 'cooldown'}};
     // A playbook `on: {event}` that names this trigger, in the goal of the trigger's own group, takes the event instead of
     // the trigger's own turn (spec §10.4); it runs marked outside, like any event run.
-    const books = startPlaybooks(s, {match: book => book.on?.event === trigger.id, goalOk: goal => goal.groupId === trigger.groupId, outside: true});
+    const books = startPlaybooks(s, {match: book => book.on?.event === trigger.id, goalOk: goal => goal.groupId === trigger.groupId, outside: true, input: raw.slice(0, 3000)});
     const task = books[0] || tasks.enqueueTask(s, {
       kind: 'bot-task', title: `Event: ${trigger.name}`,
       // A one-off run starts a moment from now: the task queue refuses a time less than a second ahead.

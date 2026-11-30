@@ -100,7 +100,9 @@ const PAYLOAD_KINDS = {
     // A playbook with a daily trigger runs as a daily schedule from its first step; a later step is a one-off.
     const daily = body.kind === 'interval' ? {...timing({...body, intervalMinutes: 1440}), ...(/^\d{2}:\d{2}$/.test(String(body.at || '')) ? {at: body.at} : {}), ...(cleanZone(body.tz) ? {tz: cleanZone(body.tz)} : {})} : {};
     // `outside`: a watch or an event started it, so every turn and draft it leads to is an outside run (spec §10.4).
-    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0, ...daily, ...(body.outside === true ? {outside: true} : {})};
+    // `input`: the outside text that started it (an event's body), quoted into a role step's message, never obeyed.
+    const input = typeof body.input === 'string' ? cleanText(body.input, MAX_PLAYBOOK_INPUT) : '';
+    return {goalId, playbook, version: Number.isInteger(body.version) ? body.version : 1, step: Number.isInteger(body.step) && body.step >= 0 ? body.step : 0, ...daily, ...(body.outside === true ? {outside: true} : {}), ...(input ? {input} : {})};
   },
   notification: body => ({
     notificationId: cleanText(body.notificationId, 64) || null,
@@ -123,8 +125,10 @@ function playbookThen(value) {
   if (!value || typeof value !== 'object') return null;
   const goalId = cleanText(value.goalId, 64), playbook = cleanText(value.playbook, 64);
   if (!goalId || !playbook || !Number.isInteger(value.step) || value.step < 0) return null;
-  return {goalId, playbook, version: Number.isInteger(value.version) ? value.version : 1, step: value.step, ...(value.outside === true ? {outside: true} : {})};
+  const input = typeof value.input === 'string' ? cleanText(value.input, MAX_PLAYBOOK_INPUT) : '';
+  return {goalId, playbook, version: Number.isInteger(value.version) ? value.version : 1, step: value.step, ...(value.outside === true ? {outside: true} : {}), ...(input ? {input} : {})};
 }
+const MAX_PLAYBOOK_INPUT = 3000;
 
 export function fail(message, status = 400) {
   throw Object.assign(new Error(message), {status});

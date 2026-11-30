@@ -82,8 +82,9 @@ export function usageOfGoal(goal, now = new Date().toISOString()) {
  * exact (spec §9.3): the count is code-computed from the same calls the bot's own total comes from. */
 export async function meterTurn(store, {runId = null, goalId = null} = {}, fn) {
   // A goal's day is spent when its model runs or its tokens reach the ceiling (spec §9.3): the turn does not start, and
-  // the run stops with the sentence that says which ceiling and where it is raised. Not a provider failure, so no
-  // fallback model is tried for it.
+  // every model call inside it is checked again (`checkBudget` in `callModel`), so the turn stops at the call that would
+  // pass it. The run stops with the sentence that says which ceiling and where it is raised. Not a provider failure, so
+  // no fallback model is tried for it and nothing rests.
   const budget = goalId ? () => goalBudgetCheck(store, goalId) : null;
   budget?.();
   const calls = [];

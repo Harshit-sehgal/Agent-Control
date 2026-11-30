@@ -6,6 +6,8 @@
  * stops it and the owner is told how to let it through. The per-site daily limit counts each check, and the kill
  * switch holds watches with the schedules (`dueWatches`).
  *
+ * A change also starts each playbook `on: {watch}` that names the watch, in the goal its bot works in, marked outside.
+ *
  * Results are read on the next pass rather than through a hook, so `finishBrowserRequest` only has to keep a watch's
  * page out of every chat and every bot. A finished watch request is removed once read, so watches do not push the
  * bots' own page history out of `browserRequests`. Pure rules: shared/watches.js. */

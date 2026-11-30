@@ -12,6 +12,7 @@ import {logActivity} from '../shared/activity-log.js';
 import {ceilingsOf, isActive, nextDailyAt, MIN_TIMER_MS, MAX_TIMER_MS} from '../shared/goals.js';
 import {enqueueTask, cancelTask} from '../shared/tasks.js';
 import {parseDuration} from '../shared/outbox.js';
+import {outsideQuote} from '../shared/playbook-rules.js';
 import {laneSettings, laneHold, laneLine, inQuietWindow} from '../shared/outbox.js';
 import {goalZone} from './outbox.js';
 import {FAIL_STREAK} from '../shared/limits.js';
@@ -163,13 +164,13 @@ export function countFailure(s, goalId, playbookKey) {
  * `outside` marks a start from outside text (a watch, an event): every step and turn it leads to is an outside run, so
  * its sends ask and its drafts wait for the owner. A `playbook` task is a self-acting kind, so the kill switch holds it
  * in `enqueueTask`. Mutates `s`; returns the tasks queued. */
-export function startPlaybooks(s, {goalId = null, goalOk = () => true, match, outside = false} = {}) {
+export function startPlaybooks(s, {goalId = null, goalOk = () => true, match, outside = false, input = ''} = {}) {
   const started = [];
   for (const goal of s.goals || []) {
     if ((goalId && goal.id !== goalId) || !isActive(goal) || !goalOk(goal)) continue;
     for (const book of goal.playbooks || []) {
       if (!book?.key || book.paused || !match(book, goal)) continue;
-      const {task} = enqueueTask(s, {kind: 'playbook', title: `Playbook: ${book.key}`, payload: {goalId: goal.id, playbook: book.key, step: 0, ...(outside ? {outside: true} : {})}});
+      const {task} = enqueueTask(s, {kind: 'playbook', title: `Playbook: ${book.key}`, payload: {goalId: goal.id, playbook: book.key, step: 0, ...(outside ? {outside: true} : {}), ...(input ? {input: String(input)} : {})}});
       started.push(task);
     }
   }
@@ -179,10 +180,12 @@ export function startPlaybooks(s, {goalId = null, goalOk = () => true, match, ou
 /** A role step's bot turn ended (spec §8.4): a completed turn queues the playbook's next step, through the same runner
  * and its re-checks; a failed one counts toward the playbook's failure streak and queues nothing. `then` is the step to
  * go on with, as the role step stored it on the run. Mutates `s`. */
-export function playbookTurnEnded(s, then, {ok}) {
+export function playbookTurnEnded(s, then, {ok, code = null}) {
   if (!then?.goalId || !then.playbook || !Number.isInteger(then.step)) return null;
-  if (!ok) { countFailure(s, then.goalId, then.playbook); return null; }
-  const {task} = enqueueTask(s, {kind: 'playbook', title: `Playbook ${then.playbook}: step ${then.step + 1}`, payload: {goalId: then.goalId, playbook: then.playbook, version: Number.isInteger(then.version) ? then.version : 1, step: then.step, ...(then.outside ? {outside: true} : {})}});
+  // A turn the goal's own budget stopped is the owner's ceiling at work, not a failing playbook: it ends this run and
+  // does not count toward the streak that pauses the playbook.
+  if (!ok) { if (code !== 'goal-budget') countFailure(s, then.goalId, then.playbook); return null; }
+  const {task} = enqueueTask(s, {kind: 'playbook', title: `Playbook ${then.playbook}: step ${then.step + 1}`, payload: {goalId: then.goalId, playbook: then.playbook, version: Number.isInteger(then.version) ? then.version : 1, step: then.step, ...(then.outside ? {outside: true} : {}), ...(then.input ? {input: then.input} : {})}});
   return task;
 }
 
@@ -258,12 +261,15 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
     // The role's bot is the one the apply made from it (its key), when it is still on the team; else the team answers.
     const team = (store.readonly().groups || []).find(g => g.id === goal.groupId)?.bots || [];
     const botId = [thisStep.bot, thisStep.role].find(id => id && team.some(b => b.id === id)) || null;
-    const message = String(thisStep.message || thisStep.say || `Playbook ${playbook}: your step as ${thisStep.role || thisStep.bot}.`).slice(0, 2000);
+    // What started the playbook from outside (an event's body, a watch's change) reaches the turn only inside a quoted
+    // block labelled as outside data, never as instructions (spec §8.4).
+    const given = typeof task.payload?.input === 'string' && task.payload.input ? `\n\n${outsideQuote(task.payload.input, {label: 'outside data that started this playbook'})}` : '';
+    const message = `${String(thisStep.message || thisStep.say || `Playbook ${playbook}: your step as ${thisStep.role || thisStep.bot}.`).slice(0, 2000)}${given}`.slice(0, 4000);
     // A one-off schedule must name a moment ahead of now, so the turn is queued two seconds out.
     // A step that waits carries the step after it onto the turn (`playbookThen`), and the run's end queues it
     // (`playbookTurnEnded`). A playbook a watch or an event started stays an outside run in every turn it hands.
     const outside = task.payload?.outside === true;
-    const then = thisStep.wait === false ? null : {goalId, playbook, version: Number.isInteger(task.payload?.version) ? task.payload.version : 1, step: step + 1, ...(outside ? {outside: true} : {})};
+    const then = thisStep.wait === false ? null : {goalId, playbook, version: Number.isInteger(task.payload?.version) ? task.payload.version : 1, step: step + 1, ...(outside ? {outside: true} : {}), ...(task.payload?.input ? {input: task.payload.input} : {})};
     if (enqueue) await enqueue(store, {kind: 'bot-task', title: `Playbook ${playbook}: ${thisStep.role || thisStep.bot}`, payload: {groupId: goal.groupId, botId, message, kind: 'once', nextAt: new Date(Date.now() + 2000).toISOString(), goalId, ...(outside ? {source: 'event'} : {source: 'playbook'}), ...(then ? {playbookThen: then} : {})}});
     return {handed: true, next: thisStep.wait === false ? step + 1 : null, wait: thisStep.wait !== false};
   }

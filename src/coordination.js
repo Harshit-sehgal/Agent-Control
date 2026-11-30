@@ -621,7 +621,7 @@ async function runGroupInner(store,id,executor){
   // the operator never saw as a model error and hide the explicit retry advice.
   }catch(e){
     let scheduled=null,failedNote=null;
-    const markFailed=s=>{scheduled=null;failedNote=null;const r=s.groupRuns?.find(x=>x.id===id);if(r&&r.status==='running'){endRun(r,'failed',{error:clean(e.message)});const note=runNote(r);failedNote=note.text;say(s,r,note);say(s,r,modelLimitLine(s,e,{runId:id}));if(r.playbookThen)playbookTurnEnded(s,r.playbookThen,{ok:false});
+    const markFailed=s=>{scheduled=null;failedNote=null;const r=s.groupRuns?.find(x=>x.id===id);if(r&&r.status==='running'){endRun(r,'failed',{error:clean(e.message)});const note=runNote(r);failedNote=note.text;say(s,r,note);say(s,r,modelLimitLine(s,e,{runId:id}));if(r.playbookThen)playbookTurnEnded(s,r.playbookThen,{ok:false,code:e.code});
       // A timer run fails with nobody watching: count it on its schedule (which stops itself when it keeps
       // failing) and tell the owner, instead of re-arming the same failure every period in silence.
       if(r.scheduleId){scheduled=scheduleRunEnded(s,r.scheduleId,{ok:false,error:{message:clean(e.message),code:e.code}});if(scheduled)say(s,r,{id:`${id}-schedule`.slice(0,64),role:'system',text:scheduled.text,runId:id});}

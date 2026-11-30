@@ -108,6 +108,7 @@ export function validateBlueprint(blueprint, {goal = null, ceilings = null, conn
     const on = book.on;
     if (!isObject(on) || !['daily', 'timer', 'watch', 'event'].some(k => on[k] !== undefined)) add(`The playbook \`${book.key}\` needs a trigger: daily, timer, watch or event.`);
     if (isObject(on) && on.daily !== undefined && !/^\d{1,2}:\d{2}$/.test(String(on.daily))) add(`The playbook \`${book.key}\` has a daily time that is not HH:MM.`);
+    if (isObject(on) && on.timer !== undefined && parseDuration(on.timer) === null && !Number.isFinite(Date.parse(String(on.timer)))) add(`The playbook \`${book.key}\` has a timer that is neither a duration (such as 2h) nor a date.`);
     for (const step of list(book.steps)) {
       if (step?.role && !keys.has(step.role)) add(`The playbook \`${book.key}\` has a step for the role \`${step.role}\`, and no such role exists.`);
       if (!step?.role && !step?.record && !step?.read && !step?.call && !step?.outbox && !step?.timer && !step?.notify && !step?.think) {
