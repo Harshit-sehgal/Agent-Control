@@ -119,7 +119,8 @@ researcher"). Each one now produces the right card, or the right "nothing to cha
   sign-in page. No account was signed in to, because that is the owner's step.
 - **GitHub, Slack, Figma, Asana and HubSpot** do not let an app register itself, so Connect signs in to them in the
   shared browser, with Add a token to switch them to their MCP server. Gmail through Google's API needs the one-time
-  Google client; until then Connect signs in to Gmail in the shared browser.
+  Google client; until then Connect signs in to Gmail in the shared browser. (Since replaced: every catalogue app is an
+  MCP server now, and Google's use the `.env` client.)
 - **Tools first, the browser for the rest.** Bots are told a connected app works on the owner's account directly.
   A bot that opens a connected app's own site (Notion pages with Notion connected, Gmail with Google connected) is
   sent back once per task to use its tools; asked again, the page opens. Sites with no connector, like X, open in
@@ -163,7 +164,8 @@ Each needs the owner's own account or details, which a bot must not supply.
 - **A real booking or order:** the bot clicks through to the form and asks for the name and phone, and the
   submit is an ask card. A live booking has not been made, because it needs the owner's details.
 - **Google's own API sign-in** (for sending through Gmail's API rather than the browser): the owner's Google
-  Cloud client, pasted once in Settings → Connectors.
+  Cloud client, pasted once in Settings → Connectors. (Since replaced: Gmail, Drive and Calendar connect to
+  Google's MCP servers through the `.env` Google client, and no route saves a pasted client any more.)
 - **Bot checks and CAPTCHAs** (LinkedIn showed one) are never solved by a bot; the Sign in card hands the page
   to the owner.
 - **Posting on X** is a Post like any other: bots click and type on X, and the Post asks the owner unless they set Always allow.

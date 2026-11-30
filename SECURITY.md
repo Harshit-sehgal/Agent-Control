@@ -130,9 +130,14 @@ access only to people you would let read the owner's connected accounts.
   is imported once (and a corrupt one is moved aside, not crash-looped) and then
   left beside the database.
 
-## The hard boundary: publishing only through the ask check
-- `shared/contracts.js` `ACTIONS` deliberately contains no publish/post action,
-  so **no** bot contract can ever grant automated posting.
+## Publishing: the owner's choice, through the ask check
+- Publishing without asking is the owner's choice, never the app's or a
+  model's. `shared/contracts.js` `ACTIONS` contains no publish/post action, so
+  no bot contract grants posting by itself: every send, post or connector write
+  goes through the ask check, and it asks unless one of the owner's own
+  switches covers it: Hands-off, an Always allow for that bot and site, or a
+  goal's Send without asking. An explicit Deny or Ask each time rule always
+  beats those broader switches.
 - Every model output is validated against the bot's declared output contract
   before a handoff (`assertContractOutput`), so a bot cannot smuggle an
   unexpected payload forward.
@@ -141,7 +146,8 @@ access only to people you would let read the owner's connected accounts.
   post click asks the same way, except under Hands-off (on for a new install)
   in a run that has read nothing from outside. An event-started run, any run
   that has opened a page or read a connector, and any run handed a recent reply
-  from such a run in its chat or memory written from one, always asks.
+  from such a run in its chat or memory written from one, asks, unless the owner
+  turned on the switch that lets Hands-off cover runs that read outside content.
   `tests/prompt-injection.test.js` and `tests/owner-choices.test.js` lock this in.
 
 ## Local agent protocol

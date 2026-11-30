@@ -10,7 +10,7 @@ import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHas
 import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js';
 import {intake} from './intake.js';
 import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js';
-import {publicProfile} from './services.js';
+import {publicProfile, cleanSkill} from './services.js';
 import {addTemplate, removeTemplate} from './templates.js';
 import {initialState, cleanText} from './core.js';
 import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js';
@@ -649,6 +649,18 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
     found.actionPaths = body.paths.map(p => String(p || '').trim()).filter(p => p.startsWith('/') && p.length <= 200).slice(0, 50);
     save(state);
     return {service: publicProfile(found)};
+  }
+  // Drafting a skill: the same check the server runs, and it is saved a draft, a new version for an action it replaces.
+  if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills$/)) && method === 'POST') {
+    const found = (state.services || []).find(x => x.service === m[1]);
+    if (!found) throw Object.assign(new Error('That service is not defined.'), {status: 404});
+    const checked = cleanSkill(body.skill || {}, {profile: found});
+    if (!checked.ok) throw Object.assign(new Error(checked.problems[0]), {status: 400});
+    const before = (found.skills || []).find(k => k.action === checked.skill.action);
+    const skill = {...checked.skill, version: before ? (before.version || 1) + 1 : 1, status: 'draft'};
+    found.skills = [...(found.skills || []).filter(k => k.action !== skill.action), skill];
+    save(state);
+    return {skill};
   }
   // Trusting a skill: the demo keeps the same `status` the server does, so an untrusted draft stays unrunnable here too.
   if ((m = path.match(/^\/api\/services\/([A-Za-z0-9_-]+)\/skills\/([A-Za-z0-9_-]+)\/trust$/)) && method === 'POST') {

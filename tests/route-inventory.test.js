@@ -63,7 +63,7 @@ test('every owner-facing route has a control in the app, and the rest are named 
     'POST /api/agent/frames', 'POST /api/agent/heartbeat', 'POST /api/agent/live', 'POST /api/agent/pair',
     'POST /api/agent/tasks/:id/result',
     'GET /api/auth/google/start', 'GET /api/connectors/google/start', 'GET /api/connectors/mcp/start',
-    'POST /api/connectors/google/setup', 'POST /api/events/:workspace/:trigger', 'POST /api/memory/consolidate',
+    'POST /api/events/:workspace/:trigger', 'POST /api/memory/consolidate',
     'POST /api/tasks/zone',
     // The kill switch is called through a template (`/api/automation/${paused ? ... }`), which a literal scan cannot read.
     'POST /api/automation/pause-all', 'POST /api/automation/resume-all',

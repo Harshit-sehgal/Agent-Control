@@ -3,7 +3,7 @@
  * A template grants nothing. Filling it produces a blueprint, and the owner's Apply is what makes it real. The built-ins
  * follow the spec's patterns (§12) and never invent a service: a site, an account or a topic is a blank the owner fills.
  */
-import {emptyBlueprint} from './blueprints.js?v=21f1aa7eff';
+import {emptyBlueprint} from './blueprints.js?v=0939b59be7';
 
 /** The most goal templates one workspace may keep. */
 export const MAX_GOAL_TEMPLATES = 30;

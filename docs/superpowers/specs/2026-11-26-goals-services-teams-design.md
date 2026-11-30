@@ -451,7 +451,8 @@ The server counts each goal's model runs and tokens (from `src/usage.js`, by the
 
 | What | Where | In backups | On restore |
 |---|---|---|---|
-| Goals, their ceilings and blueprint versions (at most 50 versions per goal; older ones dropped first) | kv `goals`, carried as owner settings (`OWNER_SETTINGS`) | Yes | As saved; every goal comes back **paused**, so nothing acts until you resume it |
+| Goals and their ceilings | kv `goals`, carried as owner settings (`OWNER_SETTINGS`) | Yes | As saved; every goal comes back **paused**, so nothing acts until you resume it |
+| Blueprint versions (at most 50 per goal; older ones dropped first) | table `goal_versions` since schema v18; the goal record keeps only each version's number and date | The 30 Nov 2026 audit found a restore drops them (store finding 1) | See that fix |
 | Records | table `records` | Yes, capped (`recordsLeftOut`) | Each row checked |
 | Notes | table `records`, collection `_notes` | Yes | As saved |
 | Outbox items | table `outbox_items` | Yes | `sending` becomes `unknown`; `scheduled` goes back to `approved` with its timer cancelled; drafts stay drafts |
@@ -705,6 +706,14 @@ Rough focused days for one person who knows the code, tests included. Each phase
 | 10. Goal templates | 10.3: format, Apply, a few built-ins (lead finding, support triage, price watch, repo upkeep) | 2 to 3 | You install "price watch" from a template with one card |
 | Later, when a real use asks | The profile fallback (5.1), named tabs (5.3), experiments, record-change triggers, the best-time preference, the skill repair lifecycle, one ACP adapter on the device for many coding CLIs (5.5), a password-manager connector that hands a bot only an item id (6.2) | as needed | |
 
+**Where this stands (the 30 Nov 2026 audit).** The "done when" column is the target. Measured against the code:
+
+- **Phase 4.** On `main` at the audit, Approve only marked an item approved: nothing scheduled it, so it never went out (the outbox fix makes Approve schedule it). The goal page now draws Send now for an approved or scheduled item. The batch card names the lane, not the account, and the timer line has Do it now and Cancel but no Edit (§13.1).
+- **Phase 8.** Done: Start a goal (the owner, on the desktop rail or the phone's bottom bar) shows one Apply card naming the services, their rules and the team, and nothing is made until Apply. Apply, and a template install, make a new group for the goal (never Home); if any step is refused the group goes again, goal and all, and the toast says why.
+- **Phase 9.** Not reached. Free changes are recorded with Undo, but nothing applies them (`applyFreeChange` has no caller; an Undo marks the change undone and reverts nothing), `sortChange` never sorts a role's job edit as free, and the stand-up builds its line in code with no model call. It runs when the owner taps Run it now; the audit found nothing schedules it daily.
+- **§13.1.** A goal lives in its own group's chat: that chat is listed with the threads, its header links to the goal page, and the page links back to it. Goal controls are drawn only for the owner, whose routes they call.
+- **Also found, spec against code:** the outbox Edit answer un-approves an item but cannot change its payload; Send now skipped the paused-goal, lane-pause, cap and quiet-hours checks for connector items; a lane's daily cap is a rolling 24 hours; a timer's `then.playbook`, `then.wake` and `then.device` are accepted but do nothing; the per-bot and per-goal timer limits (§8.1) are not checked; an archived goal's group runs carry no `goalId`, so Hands-off applies to it again; a role's `browserAccount` and `connections` are validated but not applied; `move-bot` checks the 12-bot limit, not the goal's `bots` ceiling; nothing sets `outsideRecord`, and runs write no records. Each is its own fix; until then this spec describes the target.
+
 About 47 to 61 days in all. Phases 0 to 3, with 1b (13 to 18 days), fix what was reported: mixed accounts, bots blocking each other, and signing in from the phone. Phase 4 then gives a goal you can use for lead finding or support triage after 26 to 33 days, instead of after all of it. Phase 0 goes first and alone, because it closes a leak in today's code. Phase 1b is not tied to the device work and can run beside Phase 1, as can Phases 5 and 6 beside 4. Every new `shared/` module is added to `shared/assets.js` and followed by `npm run build:pages` (AGENTS.md, invariant 1).
 
 ---
@@ -713,7 +722,7 @@ About 47 to 61 days in all. Phases 0 to 3, with 1b (13 to 18 days), fix what was
 
 None of these blocks Phases 0 to 3.
 
-1. **The publishing boundary (Phase 4).** `shared/contracts.js` says no contract can grant automated publishing, yet a click on Post with an Always allow grant already goes out. My suggestion: say instead "every outward action goes through an ask or the outbox, with an approval or a grant you gave", in that comment and the README. If you'd rather keep publishing impossible without a per-item yes, lanes never offer Always allow.
+1. **The publishing boundary (Phase 4). Decided 30 Nov 2026:** publishing without asking is the owner's choice, not the app's. Every outward action goes through the ask check or the outbox; sends and posts ask unless the owner's own switch covers them (Hands-off, an Always allow, a goal's Send without asking, and a switch that lets Hands-off cover runs that read outside content). Payments and deletes still ask, and an explicit Deny or Ask each time always beats a broader switch. `shared/contracts.js`, the README, SECURITY.md and AGENTS.md now say this.
 2. **Sending without asking inside a goal (Phase 4).** Off by default whatever Hands-off says (8.2). If you want Hands-off to carry into goals, that is one ceiling default to flip.
 3. **The profile fallback's memory (later).** About 400 MB per account that needs its own Chrome. It is deferred until a service you use needs it; then the card asks each time, or such services are refused.
 4. **Schedules and watches made by a team (Phase 7).** Today every bot-proposed schedule waits for your Apply, and only you make watches. I've kept that: a new schedule or watch in a blueprint is a power change. Making them free within a goal's budget would let a team run itself more, and widens what bots may do without you.

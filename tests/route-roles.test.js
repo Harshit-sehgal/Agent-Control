@@ -150,8 +150,6 @@ const LEAST_ROLE = {
   'DELETE /api/agents/:id': 'admin',
   // A connector is a way out of the app: only an admin adds, refreshes or removes one.
   'POST /api/connectors': 'admin',
-  // The Google client secret is the owner's to paste.
-  'POST /api/connectors/google/setup': 'owner',
   'GET /api/connectors/google/start': 'admin',
   'POST /api/activity/:id/undo': 'admin',
   'POST /api/connectors/:id/refresh': 'admin',

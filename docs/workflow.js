@@ -5,20 +5,20 @@
  * They throw errors carrying an HTTP `status` so the same rules apply to the
  * Node HTTP routes and to any browser-local transport.
  */
-import {activity,cleanText,initialState} from './core.js?v=21f1aa7eff';
-import {fail} from './errors.js?v=21f1aa7eff';
-import {normalizeRetention} from './retention.js?v=21f1aa7eff';
-import * as contracts from './contracts.js?v=21f1aa7eff';
-import {pruneChats, releaseChatWork} from './chats.js?v=21f1aa7eff';
-import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=21f1aa7eff';
-import {BUSY_STATUSES} from './coordination.js?v=21f1aa7eff';
-import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=21f1aa7eff';
-import {memoryState} from './memory.js?v=21f1aa7eff';
-import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=21f1aa7eff';
-import {freshGuard} from './runaway.js?v=21f1aa7eff';
-import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=21f1aa7eff';
-import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=21f1aa7eff';
-import {logActivity} from './activity-log.js?v=21f1aa7eff';
+import {activity,cleanText,initialState} from './core.js?v=0939b59be7';
+import {fail} from './errors.js?v=0939b59be7';
+import {normalizeRetention} from './retention.js?v=0939b59be7';
+import * as contracts from './contracts.js?v=0939b59be7';
+import {pruneChats, releaseChatWork} from './chats.js?v=0939b59be7';
+import {denyBrowserRequest, OPEN_REQUEST_STATUSES} from './bot-browser.js?v=0939b59be7';
+import {BUSY_STATUSES} from './coordination.js?v=0939b59be7';
+import {validateBotSettings, validateGroupSettings, prunePipeline} from './bot-settings.js?v=0939b59be7';
+import {memoryState} from './memory.js?v=0939b59be7';
+import {MAX_BOTS_PER_GROUP} from './bot-create.js?v=0939b59be7';
+import {freshGuard} from './runaway.js?v=0939b59be7';
+import {sweepGrants, forgetBotAsks, lapseOrphans} from './asks.js?v=0939b59be7';
+import {assertManager, releaseReports, companyBots, PRIMARY_GROUP, primaryOf, isPrimary} from './company.js?v=0939b59be7';
+import {logActivity} from './activity-log.js?v=0939b59be7';
 
 export const SCHEMA_VERSION = 3;
 
@@ -271,6 +271,9 @@ export function removeGroup(state, groupId) {
   for (const b of g.bots) forgetBot(state, b.id);
   if (state.chats) delete state.chats[`team-${groupId}`];
   if (state.groupMessages) delete state.groupMessages[groupId];
+  // One goal is one group: a goal whose group is gone has nowhere to work, so it goes with it (a start that failed to
+  // apply is taken back this way, and leaves nothing half-made).
+  if (Array.isArray(state.goals)) state.goals = state.goals.filter(goal => goal.groupId !== groupId);
   releaseChatWork(state, `team-${groupId}`);
   const now = new Date().toISOString();
   for (const run of state.groupRuns || []) {

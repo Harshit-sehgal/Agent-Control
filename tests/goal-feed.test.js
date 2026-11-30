@@ -20,6 +20,7 @@ function state() {
     chats: {'team-home': [{id: 'm1', role: 'user', text: 'Find leads', at: at(NOW - 120000)}, {id: 'm2', role: 'bot', from: 'Atlas', text: 'On it.', at: at(NOW - 100000)}], 'team-plain': []},
     groupRuns: [],
     asks: [],
+    me: {role: 'owner'},
   };
 }
 
@@ -60,6 +61,27 @@ test('the goal page shows all six sections and each ceiling row', async () => {
   assert.match(html, /sales@studio\.test/, 'a lane names its account');
   // A goal that is gone says so rather than rendering an empty page.
   assert.match(goalPage({goal: 'nope'}), /no longer here/);
+});
+
+test('an approved or scheduled item has Send now on the goal page, and only the owner sees any goal control', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  const {store} = await import('../shared/ui-store.js');
+  const s = state();
+  s.outboxItems[1] = {...s.outboxItems[1], status: 'scheduled', fireAt: at(NOW + 300000)};
+  s.goals[0].groupId = 'plain';
+  store.state = s;
+  store.route = {goal: 'g1'};
+  const owner = goalPage({goal: 'g1'});
+  assert.match(owner, /data-action="outbox-send" data-id="ob2"/, 'the scheduled item can be sent now');
+  assert.doesNotMatch(owner, /data-action="outbox-send" data-id="ob1"/, 'a draft is never sent before it is approved');
+  assert.match(owner, /data-action="open-thread" data-id="plain"/, 'the goal page links to its own chat');
+  s.me = {role: 'member'};
+  const member = goalPage({goal: 'g1'});
+  for (const action of ['outbox-send', 'outbox-approve', 'outbox-drop', 'ceiling-change', 'ceiling-toggle', 'goal-status', 'goal-lead', 'timer-now', 'timer-cancel', 'lane-toggle', 'goal-standup', 'blueprint-restore']) {
+    assert.doesNotMatch(member, new RegExp(`data-action="${action}"`), `${action} is the owner's`);
+  }
+  assert.match(member, /goal-note-form/, 'a member may still add a notebook line');
+  assert.match(member, /Intro to Globex/, 'a member still reads the page');
 });
 
 test('a proposed change the owner declined leaves the log, like an answered ask', async () => {

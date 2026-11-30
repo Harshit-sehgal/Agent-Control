@@ -5,8 +5,8 @@
  *
  * Nothing here ever sees a key: a subscription has none, an MCP address is typed once and sent, and the
  * server never answers with it. */
-import {cleanCliModel, cliEngineById, LOCAL_CLI_KIND, LOCAL_CLI_ENGINES, EFFORT_LEVELS, cleanEffort, CLI_MODELS} from './ai-presets.js?v=21f1aa7eff';
-import {appById} from './app-catalog.js?v=21f1aa7eff';
+import {cleanCliModel, cliEngineById, LOCAL_CLI_KIND, LOCAL_CLI_ENGINES, EFFORT_LEVELS, cleanEffort, CLI_MODELS} from './ai-presets.js?v=0939b59be7';
+import {appById} from './app-catalog.js?v=0939b59be7';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -17,7 +17,7 @@ const GOOGLE_REASONS = {
   denied: 'Google sign-in was cancelled, so nothing was connected.',
   code: 'Google did not send back a sign-in code. Try Connect Google again.',
   'no-refresh-token': 'Google did not give this app lasting access. Remove the app from your Google account\'s third-party access, then connect again.',
-  setup: 'Save your Google client first, then choose Connect Google.',
+  setup: 'This older Google connection has no saved client. Remove it, then connect Gmail, Drive or Calendar from Connect apps.',
   google: 'Google refused the sign-in. Check the client ID, the secret and the redirect address.',
 };
 

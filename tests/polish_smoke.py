@@ -125,6 +125,13 @@ async def overflow(page):
     return await page.evaluate('() => document.documentElement.scrollWidth - innerWidth')
 
 
+async def settled(page):
+    """Wait for the fonts and every finite animation (an entrance, a slide), so a width is read once the page is still.
+    A face's sway runs for ever and is left out."""
+    await page.wait_for_function('''() => document.fonts.status === 'loaded'
+        && document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getComputedTiming?.().iterations === Infinity)''')
+
+
 async def hash_(page):
     return await page.evaluate('location.hash')
 
@@ -385,7 +392,7 @@ async def no_overflow(page, base):
             await page.goto(f'{base}/index.html{route}')
             await page.reload()
             await page.locator(SCREEN).first.wait_for(state='attached')
-            await page.wait_for_timeout(300)
+            await settled(page)
             extra = await overflow(page)
             assert extra <= 0, f'{route} at {width}px overflows by {extra}px'
         # A long message must wrap instead of widening the page.
@@ -396,7 +403,7 @@ async def no_overflow(page, base):
         await page.locator('#chat-form textarea').fill(f'{long_word} ' + 'word ' * 80)
         await page.locator('#chat-form textarea').press('Enter')
         await expect(page.locator('.cv-me')).to_have_count(sent + 1)
-        await page.wait_for_timeout(300)
+        await settled(page)
         extra = await overflow(page)
         assert extra <= 0, f'long message at {width}px overflows by {extra}px'
 

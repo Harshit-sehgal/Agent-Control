@@ -24,6 +24,7 @@ const state = () => ({
   ],
   tasks: [{id: 't1', kind: 'timer', status: 'queued', runAt: '2026-11-27T10:05:00.000Z', payload: {goalId: 'g1', timer: {at: NOW + 300000, label: 'Send 2 of 5', then: {outbox: 'ob2'}}}}],
   goalRecords: {g1: {leads: [{site: 'acme.test', score: 9}, {site: 'globex.test', score: 6}]}},
+  me: {role: 'owner'},
 });
 
 test('a goal has its own route and hash, and an old group link still lands on the team chat', () => {

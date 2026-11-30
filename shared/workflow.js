@@ -271,6 +271,9 @@ export function removeGroup(state, groupId) {
   for (const b of g.bots) forgetBot(state, b.id);
   if (state.chats) delete state.chats[`team-${groupId}`];
   if (state.groupMessages) delete state.groupMessages[groupId];
+  // One goal is one group: a goal whose group is gone has nowhere to work, so it goes with it (a start that failed to
+  // apply is taken back this way, and leaves nothing half-made).
+  if (Array.isArray(state.goals)) state.goals = state.goals.filter(goal => goal.groupId !== groupId);
   releaseChatWork(state, `team-${groupId}`);
   const now = new Date().toISOString();
   for (const run of state.groupRuns || []) {

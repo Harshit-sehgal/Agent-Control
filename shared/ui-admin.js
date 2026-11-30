@@ -16,7 +16,8 @@ import {connectorsPanel, loadConnectors, connectActions, connectForms} from './u
 import {cliDraft, modelChoices, chosenModel, effortChoices, OTHER_MODEL, modelRowMatches, modelGroupStays, agentCliRows, agentPermissionRows, agentWorkLine, subscriptionLine, SIGN_IN_HINT} from './ui-connect-model.js';
 import {LOCAL_CLI_ENGINES, LOCAL_CLI_KIND, fallbackPicks} from './ai-presets.js';
 import {updateNeeded} from './device-features.js';
-import {accountRows, accountComputers} from './ui-profile-model.js';
+import {accountRows, accountComputers, skillDraft, retentionDays} from './ui-profile-model.js';
+import {ACTIONS as SERVICE_ACTIONS} from './services.js';
 import {parsePrices, pricesText} from './usage.js';
 
 /** The pages Settings can load into its body. Only the keys are read (is this a page?). */
@@ -241,12 +242,12 @@ function credentialsPanel(list) {
 
 const RETENTION_LABELS = {events: 'Activity log', doneTasks: 'Finished tasks', runs: 'Run history'};
 function retentionPanel(policy, preview) {
-  const rows = Object.entries(policy || {}).map(([k, v]) => line(esc(RETENTION_LABELS[k] || k), '', `<span class="pv">${esc(String(v))} days</span>`)).join('');
+  const rows = Object.entries(policy || {}).map(([k, v]) => line(esc(RETENTION_LABELS[k] || k), '', `<span class="pv">${Number(v) === 0 ? 'Kept for ever' : `${esc(String(v))} days`}</span>${isAdmin() ? btn('Change', 'retention-change', {id: k, small: true, data: {label: RETENTION_LABELS[k] || k, days: String(v)}}) : ''}`)).join('');
   const counts = Object.entries(preview || {}).filter(([k, v]) => typeof v === 'number' && k !== 'dryRun');
   const total = counts.reduce((sum, [, v]) => sum + v, 0);
   const would = line(total ? 'Would be removed now' : 'Nothing to remove now', total ? esc(counts.filter(([, v]) => v).map(([k, v]) => `${RETENTION_LABELS[k] || k} ${v}`).join(' · ')) : '');
   return group('Retention', `${rows}${would}<div class="ad-foot">${btn('Prune now', 'prune-retention', {kind: 'danger', small: true})}</div>`)
-    + hint('Pruning removes only old exhaust: events, finished tasks and runs. Bots, chats and memory are never touched.');
+    + hint('Pruning removes only old exhaust: events, finished tasks and runs. Bots, chats and memory are never touched. 0 days keeps that kind for ever.');
 }
 
 function backupPanel() {
@@ -613,7 +614,7 @@ async function servicesPanel() {
   const rows = (res.services || []).map(p => entry('key', esc(p.service),
     `${(p.domains || []).join(', ')} · ${Object.keys(p.actions || {}).length} action${Object.keys(p.actions || {}).length === 1 ? '' : 's'}`,
     tag(p.rules?.confirmedByOwner ? 'Rules confirmed' : 'Rules unconfirmed', p.rules?.confirmedByOwner ? 'good' : 'warn'),
-    acts(btn('Confirm rules', 'service-confirm', {id: p.service, small: true}) + btn('Acting paths', 'service-paths', {id: p.service, small: true, data: {paths: (p.actionPaths || []).join(' ')}})) + (skillLines(p) ? `<div class="ad-skills">${skillLines(p)}</div>` : ''))).join('');
+    acts(btn('Confirm rules', 'service-confirm', {id: p.service, small: true}) + btn('Acting paths', 'service-paths', {id: p.service, small: true, data: {paths: (p.actionPaths || []).join(' ')}}) + btn('Draft a skill', 'skill-draft', {id: p.service, small: true})) + (skillLines(p) ? `<div class="ad-skills">${skillLines(p)}</div>` : ''))).join('');
   const installs = `<div class="ad-lbl">Start a goal from a template</div><div class="ad-acts">${BUILT_IN_NAMES.map(n => btn(n, 'goal-template', {id: n, small: true})).join('')}</div>`;
   return group('Services', (rows || note('No service profiles yet. A goal can add one, and its actions ask until you confirm its rules.')) + installs);
 }
@@ -719,6 +720,26 @@ export const adminActions = {
       <button type="submit" class="btn primary">Install</button></form>`, {title: `Install "${one.title}"`, label: 'Install a template'});
   },
   // Trusting a skill: the owner's tap, naming the version, so the trust cannot silently cover a newer draft.
+  // Drafting a skill: the steps a browser outbox item runs on this service. It is saved a draft, and only Trust it makes it
+  // usable; a new draft of the same action is a new version that asks for trust again (spec §8.2, §11.4).
+  'skill-draft': button => {
+    const service = button.dataset.id;
+    openSheet(`<form id="skill-draft-form" data-service="${esc(service)}" class="ad-form">
+      ${field('Action', `<select class="input" name="action">${SERVICE_ACTIONS.map(a => `<option value="${esc(a)}"${a === 'reply' ? ' selected' : ''}>${esc(a.replace(/_/g, ' '))}</option>`).join('')}</select>`)}
+      ${field('Steps, one a line', '<textarea class="input" name="steps" rows="6" required placeholder="go /inbox/{thread}&#10;type Message box -> body&#10;click Send"></textarea>', 'Start each line with go, find, click, type, read or save. "-> name" types that parameter, or saves what a find reads.')}
+      ${field('Check', '<input class="input" name="check" maxlength="300" placeholder="Message sent">', 'Words the page shows when the step worked. It is read before and after the steps.')}
+      <div class="sheet-actions">${btn('Save the draft', null, {kind: 'primary', type: 'submit', wide: true})}</div></form>`, {title: `Draft a skill for ${service}`, sub: 'Saved as a draft. Nothing runs until you choose Trust it.'});
+  },
+  // A retention window, changed: a whole number of days, and 0 keeps that kind for ever.
+  'retention-change': async (button, ctx) => {
+    const raw = await askSheet(`Keep ${button.dataset.label} for how many days?`, {sub: '0 keeps it for ever; at most 1825.', value: button.dataset.days || '', submit: 'Save'});
+    if (raw === null) return;
+    const days = retentionDays(raw);
+    if (!days.ok) throw new Error(days.problem);
+    await api('/api/retention', 'PATCH', {[button.dataset.id]: days.days});
+    await ctx.reload();
+    toast(`${button.dataset.label}: ${days.days ? `kept ${days.days} days` : 'kept for ever'}.`);
+  },
   'skill-trust': async (button, ctx) => {
     const version = Number(button.dataset.version);
     await api(`/api/services/${encodeURIComponent(button.dataset.id)}/skills/${encodeURIComponent(button.dataset.action)}/trust`, 'POST', Number.isInteger(version) && button.dataset.version !== '' ? {version} : {});
@@ -1010,6 +1031,14 @@ export const adminActions = {
 /** form submit handlers keyed by form id: (form, values, ctx). `values` = Object.fromEntries(new FormData(form)). */
 export const adminForms = {
   ...connectForms,
+  'skill-draft-form': async (form, values, ctx) => {
+    const draft = skillDraft(form.dataset.service, values);
+    if (draft.problems.length) throw new Error(draft.problems[0]);
+    const out = await api(`/api/services/${encodeURIComponent(form.dataset.service)}/skills`, 'POST', {skill: draft.skill});
+    closeSheet();
+    await ctx.reload();
+    toast(`Skill drafted: ${out?.skill?.action || draft.skill.action}. Trust it when you have read it.`);
+  },
   // A new event trigger: its secret comes back once, so it is shown in the toast and never fetched again.
   'trigger-form': async (form, values, ctx) => {
     const made = await api('/api/triggers', 'POST', {name: values.name});

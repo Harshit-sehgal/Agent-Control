@@ -176,9 +176,13 @@ for (let i = 0; i < 12; i++)                       // 12 x 25 = 300 reads
 SQLite connection per workspace; model calls are bounded by `AI_MAX_CONCURRENCY`
 (default 4) and refused with `429` above it rather than queued without bound.
 
-## Contabo: tunnel, Access, encrypted backups (2026-11-20)
+## Contabo VM: the planned host (tunnel, Access, encrypted backups)
 
-The live install runs in Docker on the Contabo server from `/srv/agent-control/deploy`, with
+**Status (30 Nov 2026): planned, not done.** The server still runs on the owner's laptop (README, "Run it
+on your laptop"); nothing runs on a Contabo VM today. This section is the setup the move is meant to use,
+so it reads as the plan.
+
+The install is to run in Docker on a Contabo VM from `/srv/agent-control/deploy`, with
 `compose.cloudflare.yaml`. Nothing is published on the host. The tunnel `agent-control` (Cloudflare
 Zero Trust) routes `https://agent-control.harshitsehgal.online` to the app's loopback, and a
 Cloudflare Access application (`agent-control`, policy "Owner only") lets in only the owner's
@@ -202,7 +206,7 @@ it is not sent to the phone later.
 in progress finishes. Turning it off resumes only the schedules the switch paused.
 API: `POST /api/automation/pause-all` and `POST /api/automation/resume-all`.
 
-**Encrypted backups.** `deploy/backup-encrypted.sh` runs on the server at 03:30 UTC (cron; 09:00 in Kolkata). It copies the
+**Encrypted backups.** On that server, `deploy/backup-encrypted.sh` is to run at 03:30 UTC (cron; 09:00 in Kolkata). It copies the
 database with sqlite's `.backup`, packs it with `vault.key` and `local-agent.json`, and encrypts it to
 a public certificate. The server holds only `/var/backups/agent-control/backup-cert.pem`; the private key
 is kept on the owner's machine (`~/.config/agent-control/backup-key.pem`, mode 600).
@@ -244,7 +248,7 @@ allow notifications once.
   webhook is made) is signed and answered `ignored`, so it starts nothing.
 - **Answers.** `queued` (a run started), `duplicate` (same body within 24 hours), `cooldown`,
   `ignored` (the condition did not match), `held` (kill switch on). Any refusal (bad signature, unknown or disabled trigger, unknown workspace) is the same 401. After 20 refused events in a minute from one address to one trigger, that address gets 429 for the rest of the minute; correctly signed events are never counted.
-- **Cloudflare Access.** Senders cannot log in, so the event path needs a bypass rule for
+- **Cloudflare Access** (once the planned Contabo host is live). Senders cannot log in, so the event path needs a bypass rule for
   `agent-control.harshitsehgal.online/api/events/*`. That is your decision; the app does not
   change Access. Without it, the sender gets the Access login page.
 - **Rotate or switch off.** `POST /api/triggers/:id/rotate` (old secret stops at once),
@@ -289,8 +293,10 @@ Two costs this measured, and what they were:
   cached document for callers that only look, which took `/api/state` from 1.00 ms
   to 0.36 ms.
 - The state snapshot carried every message of every chat and every finished run
-  with its whole trace. It now carries each chat's newest 50 and the newest 40 runs;
-  the rest is read on demand (`GET /api/chats/:key/messages?before=…`).
+  with its whole trace. It now carries each chat's newest 50 and the newest 40 runs.
+  Older messages are read on demand (`GET /api/chats/:key/messages?before=…`); no route
+  reads older runs, and message search looks only through the newest 50 of each chat
+  that the snapshot carries (both found by the 30 Nov 2026 audit).
 - A goal's kept blueprint versions lived in the state document, so every write
   re-serialised them (566 KB of the document). They are their own table now
   (`goal_versions`, schema v18): 4.2x faster per store update.
@@ -306,7 +312,7 @@ about. On the machine these numbers came from, idle:
 | `GET /api/state` | 1.00 ms | 0.27 ms | the payload, and no clone on the read path |
 | `store.read()` | 1.26 ms | 0.00 ms (`readonly()`) | it deep-cloned the whole document |
 | `store.update`, one field | 3.35 ms | 1.97 ms | versions out of the document, a cheaper copy |
-| five related writes | 16.3 ms | 3.3 ms | `store.batch()` |
+| five related writes | 16.3 ms | 3.3 ms | `store.batch()`, measured by the bench only: nothing in `src/` calls it yet |
 | reopen the database | - | 13 ms | unchanged; it was never the problem |
 
 A bench run while something else is compiling is five times slower than these: run

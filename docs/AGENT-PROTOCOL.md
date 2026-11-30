@@ -241,7 +241,9 @@ that bot finishes the step it is in, runs no later step (the page is no longer
 the one the steps were planned for), waits for the hand back and answers with
 the page as the owner left it and `tookOver: true`. Other bots' tasks, and
 `model.run` tasks, keep running. A takeover has no clock unless
-`AGENT_TAKEOVER_IDLE_MS` is set.
+`AGENT_TAKEOVER_IDLE_MS` is set, but the server's task does: a page task whose
+takeover lasts past its 10-minute window has already been failed by the server,
+so that late answer is refused (30 Nov 2026 audit, device finding 4).
 
 The device runs up to `AGENT_CONCURRENCY` claimed tasks at once (default 3,
 whole number 1 to 8). One bot's browser tasks run one at a time, at most one
