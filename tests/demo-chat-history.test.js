@@ -2,6 +2,9 @@
 // 5 and 9). The demo keeps every message in memory, so its search reads all of them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {installWebLocks} from './web-locks.js';
+
+installWebLocks();
 
 const saved = new Map();
 globalThis.localStorage = {getItem: k => (saved.has(k) ? saved.get(k) : null), setItem: (k, v) => saved.set(k, String(v)), removeItem: k => saved.delete(k)};
