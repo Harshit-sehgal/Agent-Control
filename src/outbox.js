@@ -18,6 +18,9 @@ import {
   ITEM_STATUSES, OPEN_STATUSES, draftItem, answerItem as answerRules, laneSettings, placeSlot, laneHold, laneLine, inQuietWindow,
   settleOnStart, settleRestored, ITEM_REFUSALS, failedLine, itemActionProblem, editItem, laneKeys,
 } from '../shared/outbox.js';
+import {verdict, grantFor, scopeOf} from '../shared/asks.js';
+import {connectorAction} from '../shared/connectors.js';
+import {findSkill, planSkillRun} from '../shared/services.js';
 import {isActive, ceilingsOf, MAX_TIMERS_PER_GOAL, MAX_TIMERS_PER_BOT} from '../shared/goals.js';
 import {enqueueTask, cancelTask} from '../shared/tasks.js';
 
@@ -133,44 +136,94 @@ export async function addItem(store, body, {now: at = NOW(), makeId = () => cryp
   const item = draftItem({goalId: goal.id, lane: body.lane, account: body.account, action, title: body.title, preview: body.preview, status: body.status, botId: body.botId || null, now: at, makeId});
   item.payloadHash = payloadHash(item);
   write(store, item);
-  if (item.status === 'draft' && ceilingsOf(goal).sendWithoutAsking && !fromOutside && await mayGoWithoutAsking(store, goal, item)) {
-    const approved = await answerItem(store, item.id, 'approve', {now: at, by: 'ceiling'});
-    await armLane(store, goal.id, approved.lane, {now: at});
+  if (item.status === 'draft' && ceilingsOf(goal).sendWithoutAsking && !fromOutside && mayGoWithoutAsking(store.read(), goal, item)) {
+    // The draft is written already: an approval that cannot happen leaves it waiting for the owner, never a refusal.
+    try {
+      const approved = await answerItem(store, item.id, 'approve', {now: at, by: 'ceiling'});
+      await armLane(store, goal.id, approved.lane, {now: at});
+    } catch (error) {
+      if (error?.status !== 409) throw error;
+    }
     return itemOf(store, item.id);
   }
   return item;
 }
 const NOW = () => Date.now();
 
+/** The bot whose rules an item is read by: a skill item's own bot, else the goal's lead (the bot `answerItem` and
+ * `sendSkillItem` open its page as); a connector item's lead, else the goal's first bot. Null when none is on the team. */
+function rulesBot(state, goal, item) {
+  const id = item?.action?.skill ? (item.action.skill.botId || goal?.leadBotId) : (goal?.leadBotId || goalBotsOf(state, goal)[0]?.id);
+  return goalBot(state, goal, id || null);
+}
+
+/** What an item would do, as the asks a run's own send is read by (`{action, target}` each), or null when it cannot be
+ * read (its connector or skill is gone): the send path refuses those in its own words. */
+function itemAsks(state, item) {
+  if (item?.action?.connector) {
+    const connector = (state.connectors || []).find(c => c.id === item.action.connector.id);
+    if (!connector) return null;
+    return [{action: connectorAction(connector, true, item.action.connector.tool), target: String(connector.account || connector.name || connector.id)}];
+  }
+  if (item?.action?.skill) {
+    const {profile, skill} = findSkill(state.services, item.action.skill);
+    if (!skill) return null;
+    const plan = planSkillRun(skill, profile, item.action.skill.params || {});
+    if (!plan.ok) return null;
+    return (SKILL_ITEM_RISKS[skill.action] || []).map(action => ({action, target: plan.url}));
+  }
+  return null;
+}
+
 /** Would this item's send go without asking, by the same rules a run's send is read by? The goal's ceiling is on
  * (the caller checked), so this is the owner's own rules for the bot that acts: a Deny or an Ask each time on that
  * action and place keeps the draft for the owner. A payment or a delete always asks. */
-async function mayGoWithoutAsking(store, goal, item) {
-  const state = store.read();
-  const {verdict, grantFor, scopeOf} = await import('../shared/asks.js');
-  const checks = [];
-  if (item.action?.connector) {
-    const connector = (state.connectors || []).find(c => c.id === item.action.connector.id);
-    if (!connector) return false;
-    const {connectorAction} = await import('../shared/connectors.js');
-    checks.push({action: connectorAction(connector, true, item.action.connector.tool), target: String(connector.account || connector.name || connector.id)});
-  } else if (item.action?.skill) {
-    const {findSkill, planSkillRun} = await import('../shared/services.js');
-    const {profile, skill} = findSkill(state.services, item.action.skill);
-    if (!skill) return false;
-    const plan = planSkillRun(skill, profile, item.action.skill.params || {});
-    if (!plan.ok) return false;
-    for (const action of SKILL_ITEM_RISKS[skill.action] || []) checks.push({action, target: plan.url});
-  }
-  if (!checks.length) return false;
-  const botId = item.action?.skill?.botId || goal.leadBotId || goalBotsOf(state, goal)[0]?.id || null;
-  const bot = goalBot(state, goal, botId);
-  if (!bot) return false;
+function mayGoWithoutAsking(state, goal, item) {
+  const checks = itemAsks(state, item);
+  const bot = rulesBot(state, goal, item);
+  if (!checks?.length || !bot) return false;
   return checks.every(({action, target}) => {
     const own = grantFor(state, bot.id, action, scopeOf({action, target}));
     if (own === 'ask' || own === 'deny') return false;
     return verdict(state, bot, action, target, {goalId: goal.id}).verdict === 'allow';
   });
+}
+
+/** Why an approved item may no longer go at its slot, by the owner's rules as they are now, or null. An item the goal's
+ * "Send without asking" ceiling approved (`approval.mode: 'ceiling'`) goes only while that ceiling is on and the rules
+ * would still let it go without asking: a Don't allow or an Ask each time set since, the ceiling turned off or Careful
+ * applied, and it waits for the owner again. An item the owner approved answered its own ask, so only a Don't allow
+ * stops it. An item whose call or bot cannot be read is left to the send path, which refuses it in its own words. */
+export function ruleHold(state, goal, item) {
+  if (!goal || !item?.approval) return null;
+  const ceiling = item.approval.mode === 'ceiling';
+  if (ceiling && !ceilingsOf(goal).sendWithoutAsking) return 'its goal no longer sends without asking';
+  const checks = itemAsks(state, item);
+  const bot = rulesBot(state, goal, item);
+  if (!checks?.length || !bot) return null;
+  for (const {action, target} of checks) {
+    if (verdict(state, bot, action, target).verdict === 'deny') return `${bot.name} is set to Don't allow for this`;
+    if (!ceiling) continue;
+    if (grantFor(state, bot.id, action, scopeOf({action, target})) === 'ask') return `${bot.name} is set to Ask each time for this`;
+    if (verdict(state, bot, action, target, {goalId: goal.id}).verdict !== 'allow') return 'your rules no longer let it go without asking';
+  }
+  return null;
+}
+
+/** An approved item the rules now stop goes back to the drafts: approval cleared, timer cancelled, nothing sent. With
+ * `say`, one line in the goal's chat says so (a timer says it in its own line). */
+export async function returnToDrafts(store, item, reason, {now: at = Date.now(), say = true} = {}) {
+  const back = await answerItem(store, item.id, 'edit', {now: at});
+  const goal = (store.readonly().goals || []).find(g => g.id === item.goalId) || null;
+  const line = `${item.title || 'An outbox item'} was not sent: ${reason}. It went back to your drafts.`;
+  await store.update(s => {
+    logActivity(s, {kind: 'goal', text: `Outbox: ${line}`});
+    if (say && goal?.groupId) {
+      try { addChatMessages(s, `team-${goal.groupId}`, [{role: 'system', kind: 'timer', at: new Date(at).toISOString(), text: line}], {trusted: true}); } catch { /* the chat is gone; the log carries it */ }
+    }
+    return true;
+  });
+  return {ok: false, status: 'draft', item: back, reason};
 }
 const goalBotsOf = (state, goal) => (state.groups || []).find(g => g.id === goal?.groupId)?.bots || [];
 
@@ -430,6 +483,12 @@ export async function sendOne(store, id, {now: at = Date.now(), use = null, devi
   needsStore(store);
   const item = itemOf(store, id);
   if (!item) fail('That draft was not found.', 404);
+  // The owner's rules as they are now, before anything is claimed: an approval the rules no longer cover sends nothing
+  // and goes back to the drafts. Only an item the claim would take is read; the claim refuses the rest in its words.
+  if (['approved', 'scheduled'].includes(item.status) && (!need || item.status === need) && payloadHash(item) === item.payloadHash) {
+    const held = ruleHold(store.read(), (store.readonly().goals || []).find(g => g.id === item.goalId) || null, item);
+    if (held) return returnToDrafts(store, item, held, {now: at});
+  }
   // The claim is the gate: a second caller gets the 409 that says it is under way or already settled.
   const claimed = await claimSend(store, id, {now: at, need});
   const send = use || ((connector, tool, args) => import('./connector-use.js').then(m => m.useConnector(store, connector, tool, args, {deviceId})));

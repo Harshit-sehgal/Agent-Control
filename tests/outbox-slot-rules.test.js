@@ -40,6 +40,96 @@ const sendAction = store => connectorAction(store.read().connectors[0], true, 's
 const lines = store => (store.read().chats?.['team-team'] || []).map(m => m.text);
 const timerOf = (store, item) => store.read().tasks.find(t => t.id === item.timerId);
 
+test('I1: a ceiling-approved item goes back to drafts at its slot after the owner sets Don\'t allow', async t => {
+  const store = await rig(t);
+  const item = await addItem(store, mail, {now: NOW});
+  assert.equal(item.status, 'scheduled');
+  assert.equal(item.approval.mode, 'ceiling');
+  await store.update(s => { setGrant(s, 'scout', sendAction(store), 'me@x.test', 'deny'); return true; });
+  const calls = [];
+  const out = await sendOne(store, item.id, {now: NOW + 60000, need: 'scheduled', use: async (...a) => { calls.push(a); return {ok: true}; }});
+  assert.equal(calls.length, 0, 'nothing was sent');
+  assert.equal(out.ok, false);
+  const back = itemOf(store, item.id);
+  assert.equal(back.status, 'draft');
+  assert.equal(back.approval, null);
+  assert.equal(back.timerId, null);
+  assert.equal(timerOf(store, item).status, 'cancelled', 'its timer is gone');
+  const said = lines(store).filter(l => /drafts/.test(l));
+  assert.equal(said.length, 1, 'one line in the goal\'s chat says it went back to drafts');
+  assert.match(said[0], /Hello/);
+});
+
+test('I1: Ask each time set afterwards also sends it back to drafts', async t => {
+  const store = await rig(t);
+  const item = await addItem(store, mail, {now: NOW});
+  await store.update(s => { setGrant(s, 'scout', sendAction(store), 'me@x.test', 'ask'); return true; });
+  const calls = [];
+  await sendOne(store, item.id, {now: NOW + 60000, need: 'scheduled', use: async (...a) => { calls.push(a); return {ok: true}; }});
+  assert.equal(calls.length, 0);
+  assert.equal(itemOf(store, item.id).status, 'draft');
+});
+
+test('I1: the timer refuses before it fires when the goal\'s Send without asking was turned off, with one line', async t => {
+  const store = await rig(t);
+  const item = await addItem(store, mail, {now: NOW});
+  await store.update(s => { s.goals[0].ceilings = {...s.goals[0].ceilings, sendWithoutAsking: false}; return true; });
+  const before = lines(store).length;
+  const out = await fireTimer(store, timerOf(store, item), {now: NOW + 60000});
+  assert.equal(out.acted, false);
+  assert.equal(itemOf(store, item.id).status, 'draft');
+  const added = lines(store).slice(before);
+  assert.equal(added.length, 1, 'one line, and no "The timer fired"');
+  assert.match(added[0], /did nothing/);
+  assert.match(added[0], /drafts/);
+});
+
+test('I1: the Careful preset sends a ceiling-approved item back to drafts at its slot', async t => {
+  const store = await rig(t);
+  const item = await addItem(store, mail, {now: NOW});
+  await store.update(s => { applyPreset(s, 'careful', NOW); return true; });
+  const calls = [];
+  await sendOne(store, item.id, {now: NOW + 60000, need: 'scheduled', use: async (...a) => { calls.push(a); return {ok: true}; }});
+  assert.equal(calls.length, 0);
+  assert.equal(itemOf(store, item.id).status, 'draft');
+});
+
+test('I1: a ceiling-approved skill item opens no page after a Don\'t allow', async t => {
+  const store = await rig(t);
+  await store.update(s => { s.goals[0].ceilings.sendWithoutAsking = true; return true; });
+  const item = await addItem(store, {goalId: 'g1', lane: 'mail', action: {skill: {id: 'reply', version: 1, params: {sku: 'AB-12', body: 'Hi.'}}}, title: 'Reply'}, {now: NOW});
+  assert.equal(item.status, 'scheduled', 'the ceiling approved it');
+  await store.update(s => { setGrant(s, 'scout', 'send', 'https://supplier-a.example', 'deny'); return true; });
+  const pages = [];
+  await sendOne(store, item.id, {now: NOW + 60000, need: 'scheduled', dispatch: async (...a) => { pages.push(a); return {}; }});
+  assert.equal(pages.length, 0, 'no page was opened');
+  assert.equal(itemOf(store, item.id).status, 'draft');
+  assert.equal((store.read().browserRequests || []).length, 0);
+});
+
+test('I1: an item the owner approved still stops at a Don\'t allow, and still goes under Ask each time', async t => {
+  const store = await rig(t, {ceilings: {}});
+  const denied = await addItem(store, mail, {now: NOW});
+  await answerItem(store, denied.id, 'approve', {now: NOW, by: 'owner'});
+  const asked = await addItem(store, {...mail, title: 'Two'}, {now: NOW});
+  await answerItem(store, asked.id, 'approve', {now: NOW, by: 'owner'});
+  await store.update(s => { setGrant(s, 'scout', sendAction(store), 'me@x.test', 'ask'); return true; });
+  const calls = [];
+  const use = async (...a) => { calls.push(a); return {ok: true, id: 'm1'}; };
+  assert.equal((await sendOne(store, asked.id, {now: NOW + 1000, use})).status, 'sent', 'the owner\'s own yes answered the ask');
+  await store.update(s => { setGrant(s, 'scout', sendAction(store), 'me@x.test', 'deny'); return true; });
+  await sendOne(store, denied.id, {now: NOW + 2000, use});
+  assert.equal(calls.length, 1, 'the denied one was not sent');
+  assert.equal(itemOf(store, denied.id).status, 'draft');
+});
+
+test('M1: a skill item in a goal with no lead stays a draft instead of a 409 over a written row', async t => {
+  const store = await rig(t, {lead: null});
+  const item = await addItem(store, {goalId: 'g1', lane: 'mail', action: {skill: {id: 'reply', version: 1, params: {sku: 'AB-12', body: 'Hi.'}}}, title: 'Reply'}, {now: NOW});
+  assert.equal(item.status, 'draft');
+  assert.equal(itemOf(store, item.id).status, 'draft');
+});
+
 test('M2: a timer held by a Bots ceiling of 0 leaves its item approved, with no timer left', async t => {
   const store = await rig(t);
   const item = await addItem(store, mail, {now: NOW});

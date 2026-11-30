@@ -14,7 +14,7 @@ import {enqueueTask, cancelTask} from '../shared/tasks.js';
 import {parseDuration} from '../shared/outbox.js';
 import {outsideQuote} from '../shared/playbook-rules.js';
 import {laneSettings, laneHold, laneLine, inQuietWindow} from '../shared/outbox.js';
-import {goalZone} from './outbox.js';
+import {goalZone, ruleHold} from './outbox.js';
 import {FAIL_STREAK} from '../shared/limits.js';
 import {addChatMessages} from '../shared/chats.js';
 import {botIds} from '../shared/asks.js';
@@ -49,7 +49,11 @@ function timerHold(state, timer, {nowMs = Date.now(), items = null} = {}) {
   if (!goal) return {kind: 'gone', words: 'its goal is gone'};
   if (!isActive(goal)) return {kind: 'goal-paused', words: 'its goal is paused'};
   const rows = items ?? state.outboxItems ?? [];
-  const laneKey = timer.then?.outbox ? rows.find(i => i.id === timer.then.outbox)?.lane : null;
+  const row = timer.then?.outbox ? rows.find(i => i.id === timer.then.outbox) : null;
+  // The owner's rules as they are now: an approval they no longer cover sends nothing (`ruleHold`).
+  const ruled = row && ['approved', 'scheduled'].includes(row.status) ? ruleHold(state, goal, row) : null;
+  if (ruled) return {kind: 'rules', words: ruled};
+  const laneKey = row?.lane ?? null;
   if (laneKey) {
     const lane = laneSettings(goal, laneKey);
     const quiet = inQuietWindow(lane.quiet, nowMs, goalZone(state, goal, lane));
@@ -71,11 +75,12 @@ function timerHold(state, timer, {nowMs = Date.now(), items = null} = {}) {
  * nothing: the item's own timer is the one that releases it. A refusal a later slot can fix (the lane's cap, its
  * quiet hours) puts the item back in its lane at the next slot it allows; a pause puts it back to approved, and
  * resuming the goal or the lane schedules it again; a goal that may use no bots, or is gone, leaves it approved with no
- * timer. Nothing is ever left `scheduled` with no timer. */
+ * timer; an approval the owner's rules no longer cover sends it back to the drafts (`ruleHold`). Nothing is ever left
+ * `scheduled` with no timer. */
 export async function fireTimer(store, task, {now = Date.now()} = {}) {
   const timer = task.payload?.timer || {};
   const goal = (store.readonly().goals || []).find(g => g.id === task.payload?.goalId);
-  const {itemOf, itemsOf, rearmItem} = await import('./outbox.js');
+  const {itemOf, itemsOf, rearmItem, returnToDrafts} = await import('./outbox.js');
   const item = timer.then?.outbox ? itemOf(store, timer.then.outbox) : null;
   // A forged or stale payload must not release another goal's item: the item has to belong to this timer's goal.
   if (item && task.payload?.goalId && item.goalId !== task.payload.goalId) {
@@ -96,6 +101,9 @@ export async function fireTimer(store, task, {now = Date.now()} = {}) {
       // No later slot fixes these, so nothing is armed again: the item waits, approved, with no timer.
       await rearmItem(store, item.id, {now, arm: false});
       after = ' It waits, approved.';
+    } else if (item && ['approved', 'scheduled'].includes(item.status) && hold.kind === 'rules') {
+      await returnToDrafts(store, item, refusal, {now, say: false});
+      after = ' It went back to your drafts.';
     }
     const end = refusal.endsWith('.') ? '' : '.';
     await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: ${refusal}${end}${after}`);
