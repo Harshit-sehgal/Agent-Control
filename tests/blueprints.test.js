@@ -247,3 +247,18 @@ test('the change card shows only the diff, each change in words with its sort, a
   // A card with only free changes does not claim any are risky.
   assert.equal(blueprintCard({changes: [changes[0]]}).warning, '');
 });
+
+test('a role\'s job edit, as the diff really emits it, is sorted free; a job riding with another field is power', () => {
+  const edited = live();
+  edited.roles[1] = {...edited.roles[1], job: 'Finds studios in the north.'};
+  const [change] = blueprintDiff(live(), edited);
+  assert.equal(change.path, 'roles.scout');
+  assert.deepEqual(change.fields, ['roles.scout.job']);
+  assert.equal(sortChange(change), 'free');
+  const both = live();
+  both.roles[1] = {...both.roles[1], job: 'Finds studios.', model: 'strong'};
+  assert.equal(sortChange(blueprintDiff(live(), both)[0]), 'power');
+  const account = live();
+  account.roles[1] = {...account.roles[1], job: 'Finds studios.', browserAccount: 'acct'};
+  assert.equal(sortChange(blueprintDiff(live(), account)[0]), 'power');
+});

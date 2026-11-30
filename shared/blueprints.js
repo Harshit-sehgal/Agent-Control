@@ -184,6 +184,8 @@ export function sortChange(change) {
   if (/^(grants|permissions|guards|secrets|contract)/.test(path) || /\.permissions$/.test(path)) return 'never';
   // Free: a role's job text, a new collection or field, a wider lane gap, a retiring role.
   if (/^roles\.[^.]+\.job$/.test(path)) return 'free';
+  // The diff names a changed role as one change listing its fields: a job edit is free only when the job is all it moved.
+  if (/^roles\.[^.]+$/.test(path) && change.kind === 'changed' && (change.fields || []).length === 1 && change.fields[0] === `${path}.job`) return 'free';
   if (/^collections\.[^.]+$/.test(path) && (change.kind === 'added' || change.added === true)) return 'free';
   if (/^roles\.[^.]+$/.test(path) && (change.kind === 'removed' || change.removed === true)) return 'free';
   // A lane's gap, whether the change names the gap itself or the whole lane. Only a change that moves the gap and
