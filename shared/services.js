@@ -199,13 +199,21 @@ export function resolveGo(template, params = {}, {domains = []} = {}) {
     if (value === undefined || value === null || String(value) === '') { problems.push(`The parameter "${name}" is missing.`); continue; }
     const raw = String(value);
     // A path or query value that carries a separator could point somewhere else, so it is refused, not encoded.
-    if (!SEGMENT.test(raw) || raw.includes('..') || raw.includes('?') || raw.includes('#') || raw.includes('/')) { problems.push(`The parameter "${name}" is refused: it would change where the step goes.`); continue; }
+    // A value that is only dots (`.` or `..`, spelt plainly or escaped) is a path step, not a name: the address would
+    // lose or climb a segment and land on a path the template never named.
+    const dotsOnly = /^(?:\.|%2e)+$/i.test(raw);
+    if (!SEGMENT.test(raw) || dotsOnly || raw.includes('..') || raw.includes('?') || raw.includes('#') || raw.includes('/')) { problems.push(`The parameter "${name}" is refused: it would change where the step goes.`); continue; }
     out = out.replaceAll(`{${name}}`, encodeURIComponent(raw));
   }
   if (problems.length) return {ok: false, problems};
   let url;
   try { url = new URL(out); } catch { return {ok: false, problems: ['That is not an address.']}; }
   if (!/^https?:$/.test(url.protocol)) return {ok: false, problems: ['A skill address must be http(s).']};
+  // The template's fixed path is kept (spec §11.4): the resolved address has exactly as many segments as the template.
+  const segments = text => text.split('/').length;
+  let fixed = null;
+  try { fixed = new URL(source.replace(/\{[A-Za-z_][A-Za-z0-9_]*\}/g, 'x')).pathname; } catch { /* checked above */ }
+  if (fixed !== null && segments(url.pathname) !== segments(fixed)) return {ok: false, problems: ['A parameter is refused: it would change where the step goes.']};
   const host = url.hostname.toLowerCase();
   const onService = list(domains).some(d => host === String(d).toLowerCase() || host.endsWith(`.${String(d).toLowerCase()}`));
   if (!onService) return {ok: false, problems: [SERVICE_REFUSALS.escape]};

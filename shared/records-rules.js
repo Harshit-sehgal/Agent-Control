@@ -35,8 +35,15 @@ const DEFAULT_TYPE = 'text';
  * silently accepting any field. */
 export function collectionShape(blueprint, collection) {
   const meta = blueprint?.collections?.[collection] || blueprint?.collections?.find?.(c => c.name === collection) || {};
-  const fields = meta.fields && typeof meta.fields === 'object' ? meta.fields : {};
-  return {fields, key: typeof meta.key === 'string' ? meta.key : null, enums: meta.enums && typeof meta.enums === 'object' ? meta.enums : {}};
+  const declared = meta.fields && typeof meta.fields === 'object' ? meta.fields : {};
+  // A blueprint declares an enum where the field is, `{status: {enum: ['new', 'won']}}`: read here as the field's type
+  // and its labels, so a declared label counts as inside data like any other enum.
+  const fields = {}, enums = {...(meta.enums && typeof meta.enums === 'object' ? meta.enums : {})};
+  for (const [name, type] of Object.entries(declared)) {
+    if (type && typeof type === 'object' && Array.isArray(type.enum)) { fields[name] = 'enum'; enums[name] ??= type.enum.map(String); }
+    else fields[name] = type;
+  }
+  return {fields, key: typeof meta.key === 'string' ? meta.key : null, enums};
 }
 
 /** One field's declared type. A field the shape does not name is `text`, which is outside data. */

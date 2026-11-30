@@ -10,8 +10,8 @@
  */
 import {logActivity} from '../shared/activity-log.js';
 import {ceilingsOf, isActive} from '../shared/goals.js';
-import {laneSettings, laneHold, laneLine} from '../shared/outbox.js';
-import {inQuietHours, parseQuietHours} from '../shared/quiet-hours.js';
+import {laneSettings, laneHold, laneLine, inQuietWindow} from '../shared/outbox.js';
+import {goalZone} from './outbox.js';
 import {FAIL_STREAK} from '../shared/limits.js';
 import {addChatMessages} from '../shared/chats.js';
 import {botIds} from '../shared/asks.js';
@@ -34,39 +34,65 @@ async function say(store, goal, text) {
 /** Why a timer may not act, in the order the owner reads it: the goal, then its lane, then the account. Null means go.
  * `items` is the goal's outbox rows: the server reads them from the `outbox_items` table (they never live in the
  * state document), while a test or the demo may hand the mirror directly. Without the real rows a lane that hit its
- * cap or was paused after scheduling would still send at the slot. */
-export function timerRefusal(state, timer, {nowMs = Date.now(), items = null} = {}) {
+ * cap or was paused after scheduling would still send at the slot. The timer's own item is left out of its lane's
+ * count, and the quiet hours are the lane's, then the goal's (never the push notices' `QUIET_HOURS`). */
+export function timerRefusal(state, timer, opts = {}) {
+  return timerHold(state, timer, opts)?.words || null;
+}
+
+/** The same check, saying which kind of hold it is, so a firing knows whether a later slot can fix it. */
+function timerHold(state, timer, {nowMs = Date.now(), items = null} = {}) {
   const goal = (state.goals || []).find(g => g.id === timer.goalId);
-  if (!goal) return 'its goal is gone';
-  if (!isActive(goal)) return 'its goal is paused';
-  const laneKey = timer.then?.outbox ? (items ?? state.outboxItems ?? []).find(i => i.id === timer.then.outbox)?.lane : null;
+  if (!goal) return {kind: 'gone', words: 'its goal is gone'};
+  if (!isActive(goal)) return {kind: 'goal-paused', words: 'its goal is paused'};
+  const rows = items ?? state.outboxItems ?? [];
+  const laneKey = timer.then?.outbox ? rows.find(i => i.id === timer.then.outbox)?.lane : null;
   if (laneKey) {
     const lane = laneSettings(goal, laneKey);
-    const reason = laneHold(lane, items ?? state.outboxItems ?? [], {now: nowMs, inQuiet: inQuietHours(parseQuietHours(process.env.QUIET_HOURS), new Date(nowMs), process.env.QUIET_HOURS_TZ || '')});
-    if (reason) return laneLine(lane, null, reason);
+    const quiet = inQuietWindow(lane.quiet, nowMs, goalZone(state, goal, lane));
+    const reason = laneHold(lane, rows, {now: nowMs, inQuiet: quiet, except: timer.then.outbox});
+    if (reason) return {kind: reason, words: laneLine(lane, null, reason)};
   }
   // The account a step would act in must still be a sign-in this workspace holds.
-  if (timer.botId && !botIds(state).has(timer.botId)) return 'its bot is gone';
+  if (timer.botId && !botIds(state).has(timer.botId)) return {kind: 'bot', words: 'its bot is gone'};
   const ceilings = ceilingsOf(goal);
-  if (ceilings.bots === 0) return 'its goal may use no bots';
+  if (ceilings.bots === 0) return {kind: 'bots', words: 'its goal may use no bots'};
   return null;
 }
 
 /** Fire one timer. Returns `{acted, refusal}`: a refusal is said in the goal's chat and nothing else happens.
  * `now` is the caller's clock: a check about a lane's day and a cap must use one moment, not the wall clock
- * under a pinned test (or a replayed one) — every time read here goes through it. */
+ * under a pinned test (or a replayed one) — every time read here goes through it.
+ *
+ * A timer drawn for a slot its item no longer holds (the item was scheduled again since) does nothing and says
+ * nothing: the item's own timer is the one that releases it. A refusal a later slot can fix (the lane's cap, its
+ * quiet hours) puts the item back in its lane at the next slot it allows; a pause puts it back to approved, and
+ * resuming the goal or the lane schedules it again. Nothing is ever left `scheduled` with no timer. */
 export async function fireTimer(store, task, {now = Date.now()} = {}) {
   const timer = task.payload?.timer || {};
   const goal = (store.readonly().goals || []).find(g => g.id === task.payload?.goalId);
-  const {itemOf, itemsOf, sendOne} = await import('./outbox.js');
+  const {itemOf, itemsOf, rearmItem} = await import('./outbox.js');
   const item = timer.then?.outbox ? itemOf(store, timer.then.outbox) : null;
   // A forged or stale payload must not release another goal's item: the item has to belong to this timer's goal.
   if (item && task.payload?.goalId && item.goalId !== task.payload.goalId) {
     await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: its item belongs to another goal.`);
     return {acted: false, refusal: 'its item belongs to another goal'};
   }
-  const refusal = timerRefusal(store.read(), {...timer, goalId: task.payload?.goalId, botId: task.payload?.botId}, {nowMs: now, items: task.payload?.goalId ? itemsOf(store, task.payload.goalId) : null});
-  if (refusal) { await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: ${refusal}.`); return {acted: false, refusal}; }
+  if (item && item.timerId && task.id && item.timerId !== task.id && task.idempotencyKey !== `outbox:${item.id}`) return {acted: false, stale: true};
+  const hold = timerHold(store.read(), {...timer, goalId: task.payload?.goalId, botId: task.payload?.botId}, {nowMs: now, items: task.payload?.goalId ? itemsOf(store, task.payload.goalId) : null});
+  if (hold) {
+    const refusal = hold.words;
+    let after = '';
+    if (item?.status === 'scheduled' && ['cap', 'quiet', 'paused', 'goal-paused'].includes(hold.kind)) {
+      const at = await rearmItem(store, item.id, {now});
+      after = at ? ` It goes out at ${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC instead.`
+        : hold.kind === 'goal-paused' ? ' It waits, approved, until the goal runs again.'
+          : hold.kind === 'paused' ? ' It waits, approved, until the lane runs again.' : ' It waits, approved.';
+    }
+    const end = refusal.endsWith('.') ? '' : '.';
+    await say(store, goal, `The timer "${timer.label || 'unnamed'}" did nothing: ${refusal}${end}${after}`);
+    return {acted: false, refusal};
+  }
   const then = timer.then || {};
   await store.update(s => { logActivity(s, {kind: 'goal', text: `Timer fired: ${timer.label || 'unnamed'}`}); return true; });
   // The fired line comes first, whatever its item does next: the owner always learns the timer acted.
@@ -90,7 +116,8 @@ export async function fireTimer(store, task, {now = Date.now()} = {}) {
 
 /** Send at the slot, with the claim's refusals settled rather than thrown: an item the owner dropped or edited
  * back to draft after it was scheduled is not a failing task — the queue would retry it, repeat the fired line and
- * raise a failure notice for a send nobody wants. One settled line, no retry. */
+ * raise a failure notice for a send nobody wants. One settled line, no retry. A timer only releases an item that is
+ * still `scheduled`: one approved again after an edit waits for its own new slot. */
 async function sendOneSafe(store, id, now) {
   try { return await storeSendOne(store, id, now); }
   catch (error) {
@@ -98,7 +125,7 @@ async function sendOneSafe(store, id, now) {
     throw error;
   }
 }
-const storeSendOne = async (store, id, now) => (await import('./outbox.js')).sendOne(store, id, {now});
+const storeSendOne = async (store, id, now) => (await import('./outbox.js')).sendOne(store, id, {now, need: 'scheduled'});
 
 /** Run one playbook step. The deterministic steps are in code and each is its own store update; a role step hands its
  * turn to a `bot-task`. Three failed runs in a row of one playbook pause that playbook, not the goal. */
@@ -147,7 +174,12 @@ export async function runPlaybookStep(store, task, {enqueue} = {}) {
   // A role step is a bot turn carrying the goal, so the run is counted per goal and its sends still ask. A step marked
   // `"wait": false` goes on to the next one straight away instead of waiting for that turn to end.
   if (thisStep.role || thisStep.bot) {
-    if (enqueue) enqueue(store, {kind: 'bot-task', title: `Playbook ${playbook}: ${thisStep.role || thisStep.bot}`, payload: {groupId: goal.groupId, botId: thisStep.bot || null, message: String(thisStep.message || thisStep.say || '').slice(0, 2000), kind: 'once', goalId, source: 'playbook'}});
+    // The role's bot is the one the apply made from it (its key), when it is still on the team; else the team answers.
+    const team = (store.readonly().groups || []).find(g => g.id === goal.groupId)?.bots || [];
+    const botId = [thisStep.bot, thisStep.role].find(id => id && team.some(b => b.id === id)) || null;
+    const message = String(thisStep.message || thisStep.say || `Playbook ${playbook}: your step as ${thisStep.role || thisStep.bot}.`).slice(0, 2000);
+    // A one-off schedule must name a moment ahead of now, so the turn is queued two seconds out.
+    if (enqueue) await enqueue(store, {kind: 'bot-task', title: `Playbook ${playbook}: ${thisStep.role || thisStep.bot}`, payload: {groupId: goal.groupId, botId, message, kind: 'once', nextAt: new Date(Date.now() + 2000).toISOString(), goalId, source: 'playbook'}});
     return {handed: true, next: thisStep.wait === false ? step + 1 : null, wait: thisStep.wait !== false};
   }
   // The `outbox` step: an item from the blueprint's template, waiting for the owner. The owner's approval is what sends

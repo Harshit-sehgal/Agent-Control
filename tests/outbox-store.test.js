@@ -118,10 +118,8 @@ test('a batch of three is chained 5 to 15 minutes apart from the lane, each gap 
     assert.ok(gap >= lane.gap.minMs && gap <= lane.gap.maxMs, `gap ${gap} inside the window`);
   }
   for (const item of scheduled) assert.equal(item.status, 'scheduled');
-  // A card names the account and holds all three for one tap.
-  const card = batchCard(goal(), itemsOf(store, 'g1'));
-  assert.equal(card.title, '3 drafts for sales@studio.test');
-  assert.equal(card.items.length, 3);
+  // Nothing is left to answer once all three are scheduled, so the card clears.
+  assert.equal(batchCard(goal(), itemsOf(store, 'g1')), null);
 });
 
 test('the pacer never goes backwards after downtime, and a timer is made for each scheduled item', async t => {

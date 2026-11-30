@@ -104,7 +104,13 @@ export function taskHandlers({ws, push}) {
     // A timer fires with no model, and re-checks everything it relied on first (spec §8.1).
     'timer': async task => fireTimer(ws, task),
     // A playbook step runs in code; a role step hands its turn to a `bot-task` carrying the goal (spec §8.4).
-    'playbook': async task => runPlaybookStep(ws, task),
+    // Each step is its own task: a step that says what comes next queues it, and a role step queues its bot's turn.
+    'playbook': async task => {
+      const enqueue = (store, spec) => store.update(s => { tasks.enqueueTask(s, spec); return true; });
+      const out = await runPlaybookStep(ws, task, {enqueue});
+      if (Number.isInteger(out?.next)) await enqueue(ws, {kind: 'playbook', title: `Playbook ${task.payload.playbook}: step ${out.next + 1}`, payload: {goalId: task.payload.goalId, playbook: task.payload.playbook, version: task.payload.version, step: out.next}});
+      return out;
+    },
     'notification': async task => {
       // A push goes to a device, not to a stored webhook, and a failed one
       // raises no notification of its own: that would be pushed again.

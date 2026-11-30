@@ -7,35 +7,35 @@
  * log and the status line are repainted after that, so a background refresh can
  * never wipe what is being typed. The log is only replaced when its markup
  * changed, which keeps a scrolled-up reader where they are. */
-import {OFFJOB_CHOICES} from './off-job.js?v=0939b59be7';
-import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=0939b59be7';
-import {requestOfMessage} from './bot-browser.js?v=0939b59be7';
-import {validHttpUrl} from './core.js?v=0939b59be7';
-import {MAX_CHAT_MESSAGES} from './chats.js?v=0939b59be7';
-import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=0939b59be7';
-import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=0939b59be7';
-import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=0939b59be7';
-import {isPrimary} from './company.js?v=0939b59be7';
-import {hasJob, modelChip} from './ui-profile-model.js?v=0939b59be7';
-import {scheduleTaskBody} from './schedules.js?v=0939b59be7';
-import {briefingTaskBody} from './briefing.js?v=0939b59be7';
-import {feed, fileStrip} from './ui-feed.js?v=0939b59be7';
-import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=0939b59be7';
-import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=0939b59be7';
-import {askCard} from './ui-asks.js?v=0939b59be7';
-import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=0939b59be7';
-import {undoToast} from './ui-settings.js?v=0939b59be7';
-import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=0939b59be7';
-import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=0939b59be7';
-import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=0939b59be7';
-import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=0939b59be7';
-import {toast, confirmSheet} from './ui-dialogs.js?v=0939b59be7';
-import {siteChip, thumbSlot} from './ui-computer-view.js?v=0939b59be7';
-import {cliChoice} from './ui-connect-model.js?v=0939b59be7';
-import {connectAppNow} from './ui-connect.js?v=0939b59be7';
-import {appById} from './app-catalog.js?v=0939b59be7';
-import {templateChipsHtml, templateButton} from './ui-templates.js?v=0939b59be7';
-import {usageWords} from './usage.js?v=0939b59be7';
+import {OFFJOB_CHOICES} from './off-job.js?v=4c5bcf3cf6';
+import {LIMIT_CHOICES, limitText} from './ask-limits.js?v=4c5bcf3cf6';
+import {requestOfMessage} from './bot-browser.js?v=4c5bcf3cf6';
+import {validHttpUrl} from './core.js?v=4c5bcf3cf6';
+import {MAX_CHAT_MESSAGES} from './chats.js?v=4c5bcf3cf6';
+import {timeline, threadLineActions, retryTarget, waitingOnYou, totalWaitingOnYou} from './ui-model.js?v=4c5bcf3cf6';
+import {hintFor, hintHtml, pinsOf, pinsStripHtml, HINT_KEY, PINS_MSG_KEY} from './reply-menu.js?v=4c5bcf3cf6';
+import {botStatus, botIsManager, chatStatus, threadCrew} from './ui-company.js?v=4c5bcf3cf6';
+import {isPrimary} from './company.js?v=4c5bcf3cf6';
+import {hasJob, modelChip} from './ui-profile-model.js?v=4c5bcf3cf6';
+import {scheduleTaskBody} from './schedules.js?v=4c5bcf3cf6';
+import {briefingTaskBody} from './briefing.js?v=4c5bcf3cf6';
+import {feed, fileStrip} from './ui-feed.js?v=4c5bcf3cf6';
+import {attachButton, chipsSlot, wireAttach} from './ui-attach.js?v=4c5bcf3cf6';
+import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js?v=4c5bcf3cf6';
+import {askCard} from './ui-asks.js?v=4c5bcf3cf6';
+import {UNTIL_CHOICES, untilFor, answeredText} from './asks.js?v=4c5bcf3cf6';
+import {undoToast} from './ui-settings.js?v=4c5bcf3cf6';
+import {face, botColor, botAccent, accentStyle} from './ui-face.js?v=4c5bcf3cf6';
+import {esc, icon, btn, dayLabel, tag, md, plain} from './ui-kit.js?v=4c5bcf3cf6';
+import {store, conversation, findBot, groups, groupOfBot, isStaticDemo, isLive, canWrite, isAdmin, recentRuns, go, api, sync, markSeen, loadLocal, saveLocal, changed} from './ui-store.js?v=4c5bcf3cf6';
+import {runAnyway, startThread, answerLimit, rerun} from './ui-chat.js?v=4c5bcf3cf6';
+import {toast, confirmSheet, askSheet} from './ui-dialogs.js?v=4c5bcf3cf6';
+import {siteChip, thumbSlot} from './ui-computer-view.js?v=4c5bcf3cf6';
+import {cliChoice} from './ui-connect-model.js?v=4c5bcf3cf6';
+import {connectAppNow} from './ui-connect.js?v=4c5bcf3cf6';
+import {appById} from './app-catalog.js?v=4c5bcf3cf6';
+import {templateChipsHtml, templateButton} from './ui-templates.js?v=4c5bcf3cf6';
+import {usageWords} from './usage.js?v=4c5bcf3cf6';
 
 const el = id => document.getElementById(id);
 /** esc() only makes a value markup-safe: a `javascript:` URL comes out of it
@@ -321,6 +321,7 @@ function entryHtml(entry, conv) {
     case 'learned': return learnedEntry(entry);
     case 'outbox': return outboxEntry(entry, conv);
     case 'timer': return timerEntry(entry, conv);
+    case 'standup': return standupEntry(entry);
     case 'blueprint': return blueprintEntry(entry);
     default: return '';
   }
@@ -584,6 +585,7 @@ function outboxEntry(entry, conv) {
   return `<div class="cv-card ob-card" data-outbox="${esc(entry.goalId || '')}">
     <div class="cv-card-top">${esc(entry.title)}</div>
     <ul class="ob-list">${items.map(i => `<li class="ob-item" data-item="${esc(i.id)}"><span class="ob-title">${esc(i.title || 'An action')}</span>
+      <span class="ob-where">${esc([i.does, i.account ? `as ${i.account}` : '', i.lane ? `lane ${i.lane}` : ''].filter(Boolean).join(' · '))}</span>
       <span class="ob-acts"><button class="mini" data-action="outbox-approve" data-id="${esc(i.id)}">Approve</button><button class="mini" data-action="outbox-edit" data-id="${esc(i.id)}">Edit</button><button class="mini" data-action="outbox-drop" data-id="${esc(i.id)}">Drop</button></span></li>`).join('')}</ul>
     <button class="prim" data-action="outbox-approve-all">Approve all</button>
   </div>`;
@@ -610,7 +612,17 @@ function timerEntry(entry) {
     <span class="cv-timer-label">${esc(t.label || 'A timer')}</span>
     <span class="cv-timer-when">${esc(t.countdown || '')}</span>
     ${t.account ? `<span class="cv-timer-account">${esc(t.account)}</span>` : ''}
-    <span class="cv-timer-acts"><button class="mini" data-action="timer-now" data-id="${esc(t.id || '')}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(t.id || '')}">Cancel</button></span>
+    <span class="cv-timer-acts"><button class="mini" data-action="timer-now" data-id="${esc(t.id || '')}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(t.id || '')}">Cancel</button><button class="mini" data-action="timer-edit" data-id="${esc(t.id || '')}">Edit</button></span>
+  </div>`;
+}
+
+/** The goal's stand-up line in its group chat: when it runs each day, with Move or turn off (or Turn on when it is off). */
+function standupEntry(entry) {
+  const st = entry.standup || {};
+  const words = st.on ? `Stand-up daily at ${st.time || '09:00'} ${st.tz || 'UTC'}${st.next ? `, next ${st.next}` : ''}` : 'The daily stand-up is off';
+  return `<div class="cv-line cv-timer cv-standup" data-standup="${esc(entry.goalId || '')}">
+    <span class="cv-timer-label">${esc(words)}</span>
+    <span class="cv-timer-acts"><button class="mini" data-action="goal-standup-move" data-goal="${esc(entry.goalId || '')}">${st.on ? 'Move or turn off' : 'Turn on'}</button></span>
   </div>`;
 }
 
@@ -623,6 +635,10 @@ async function answerOutbox(id, answer) {
   await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(id)}`, 'POST', {answer});
   await sync();
   changed();
+  // An approval schedules the item unless its goal or lane is paused (or the goal has no room for another timer): then
+  // it waits, approved, and the toast says so rather than promising a slot.
+  const now = (store.state?.outboxItems || []).find(i => i.id === id);
+  if (answer === 'approve' && now?.status === 'approved') { toast('Approved. It waits until its goal and lane can schedule it.'); return; }
   const words = {approve: 'Approved. It goes out in its lane\'s own slot.', edit: 'Sent back to the team as a draft to change. Nothing goes out until it comes back for approval.', drop: 'Dropped. It will not go out.'};
   if (words[answer]) toast(words[answer]);
 }
@@ -675,10 +691,25 @@ export const conversationActions = {
   'outbox-approve': b => answerOutbox(b.dataset.id, 'approve'),
   'outbox-edit': b => answerOutbox(b.dataset.id, 'edit'),
   'outbox-drop': b => answerOutbox(b.dataset.id, 'drop'),
-  'outbox-approve-all': b => {
+  // Approve all is one server call: every draft on the card is approved and each lane is scheduled once, so the
+  // pacer spaces the whole batch instead of racing itself, and the owner hears one toast.
+  'outbox-approve-all': async b => {
     const card = b.closest('.ob-card');
+    const goalId = card?.dataset?.outbox;
     const ids = [...(card?.querySelectorAll('.ob-item') || [])].map(li => li.dataset.item);
-    return Promise.all(ids.map(id => answerOutbox(id, 'approve')));
+    if (!goalId || !ids.length) return;
+    const out = await api(`/api/goals/${encodeURIComponent(goalId)}/outbox/approve-all`, 'POST', {ids});
+    await sync();
+    changed();
+    const approved = Number(out?.approved) || 0;
+    const scheduled = Number(out?.scheduled) || 0;
+    const refused = out?.refused?.length || 0;
+    const waiting = Math.max(0, approved - scheduled);
+    const parts = [`${approved} approved`];
+    if (scheduled) parts.push(`${scheduled} scheduled in ${scheduled === 1 ? 'its' : 'their'} lane's own slot`);
+    if (waiting) parts.push(`${waiting} waiting until the goal and lane can schedule ${waiting === 1 ? 'it' : 'them'}`);
+    if (refused) parts.push(`${refused} not approved (${out.refused[0].reason || 'refused'})`);
+    toast(`${parts.join(', ')}.`);
   },
   // A timer's own controls: send its item now, or cancel it.
   'timer-now': async b => {
@@ -690,6 +721,36 @@ export const conversationActions = {
     await api(`/api/goals/${encodeURIComponent(item.goalId)}/outbox/${encodeURIComponent(itemId)}/send`, 'POST', {});
     await sync();
     changed();
+  },
+  // The stand-up's daily time, or off (UI #5): a button with `data-goal` on the goal page opens this. The server keeps one
+  // daily schedule per goal and moves it, so a second tap never makes a second stand-up.
+  'goal-standup-move': async b => {
+    const goalId = b.dataset.goal;
+    if (!goalId) return;
+    const typed = await askSheet('When should the stand-up run each day?', {sub: 'A time like 09:00, in the goal\'s own time zone. Type off to turn it off.', placeholder: '09:00', submit: 'Save'});
+    if (typed === null || typed === undefined || !String(typed).trim()) return;
+    const text = String(typed).trim().toLowerCase();
+    const off = text === 'off';
+    if (!off && !/^\d{2}:\d{2}$/.test(text)) throw new Error('Say the time as HH:MM, such as 09:00, or off.');
+    await api(`/api/goals/${encodeURIComponent(goalId)}/standup/schedule`, 'POST', off ? {off: true} : {at: text});
+    await sync();
+    changed();
+    toast(off ? 'The stand-up is off. Run it now still works.' : `The stand-up runs daily at ${text}.`);
+  },
+  // A timer's Edit: a new time, as minutes from now or a date and time in UTC. The server checks it against the timer limits.
+  'timer-edit': async b => {
+    const timer = (store.state?.tasks || []).find(t => t.id === b.dataset.id);
+    const goalId = timer?.payload?.goalId;
+    if (!goalId) throw new Error('That timer is no longer waiting.');
+    const typed = await askSheet('When should it go?', {sub: 'Minutes from now (like 30), or a date and time in UTC (like 2026-12-01 09:30).', placeholder: '30', submit: 'Move'});
+    if (typed === null || typed === undefined || !String(typed).trim()) return;
+    const text = String(typed).trim();
+    const at = /^\d+$/.test(text) ? Date.now() + Number(text) * 60_000 : Date.parse(text.replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? '' : 'Z'));
+    if (!Number.isFinite(at)) throw new Error('That time was not understood.');
+    await api(`/api/goals/${encodeURIComponent(goalId)}/timers/${encodeURIComponent(timer.id)}/at`, 'POST', {at: new Date(at).toISOString()});
+    await sync();
+    changed();
+    toast('Moved.');
   },
   'timer-cancel': async b => {
     // The task route is `DELETE /api/tasks/:id` (cancelTask); there is no `/cancel`.

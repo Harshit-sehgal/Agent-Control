@@ -8,7 +8,8 @@
  * Server only. The inside-data rule itself lives in `standupFacts` (`shared/goals.js`), so the demo can run it too; this
  * module assembles the facts from the real tables and writes the two lines.
  */
-import {standupFacts, isActive} from '../shared/goals.js';
+import {standupFacts, isActive, nextDailyAt} from '../shared/goals.js';
+import {enqueueTask, cancelTask} from '../shared/tasks.js';
 import {NOTES, isMarked} from '../shared/records-rules.js';
 import {notesOf, goalRecords} from './records.js';
 import {itemsOf} from './outbox.js';
@@ -129,13 +130,35 @@ export async function runStandup(store, goalId, {nowMs = Date.now()} = {}) {
 }
 
 /** The schedule a goal's stand-up runs on: an ordinary owner-applied schedule whose body is the stand-up, so the rule
- * that only the owner makes schedules holds (spec §16.4). Returned as a task body a route or a card may enqueue. */
-export function standupSchedule(goal, {at = '09:00'} = {}) {
+ * that only the owner makes schedules holds (spec §16.4). Returned as a task body a route or a card may enqueue. It
+ * first runs at the next `at` on the owner's clock (never the moment it is made), and it is filed under the goal's
+ * lead (else the team's first bot), so it shows on that bot's Schedule page with the other schedules, where it can be
+ * stopped. `state` gives the team and the owner's zone. */
+export function standupSchedule(goal, {at = '09:00', state = null, now = Date.now()} = {}) {
+  const bots = (state?.groups || []).find(g => g.id === goal.groupId)?.bots || [];
+  const botId = bots.some(b => b.id === goal.leadBotId) ? goal.leadBotId : bots[0]?.id || null;
+  const tz = goal.tz || (state?.tasks || []).find(t => t.kind === 'bot-task' && t.payload?.tz)?.payload?.tz || '';
   return {
     kind: 'bot-task', title: `Stand-up: ${goal.title}`, idempotencyKey: `standup:${goal.id}`,
-    payload: {groupId: goal.groupId, botId: goal.leadBotId || null, message: `Stand-up for ${goal.title}.`, kind: 'interval', intervalMinutes: 1440, at, standupGoal: goal.id},
+    payload: {groupId: goal.groupId, botId, message: `Stand-up for ${goal.title}.`, label: `Stand-up for ${goal.title}`, kind: 'interval', intervalMinutes: 1440, at, ...(tz ? {tz} : {}), nextAt: new Date(nextDailyAt(at, now, tz || 'UTC')).toISOString(), standupGoal: goal.id},
   };
 }
 
+/** Move a goal's stand-up to another time of day, or turn it off (and on again). The schedule keeps its one key, so
+ * moving it re-opens the same row rather than making a second. Mutates `state`; returns the task, or null when off. */
+export function setStandup(state, goal, {at = null, off = false, now = Date.now()} = {}) {
+  const live = (state.tasks || []).find(t => t.idempotencyKey === `standup:${goal.id}`) || null;
+  if (off) {
+    if (live && ['queued', 'paused'].includes(live.status)) cancelTask(state, live.id);
+    logActivity(state, {kind: 'goal', text: `Stand-up turned off: ${goal.title}`});
+    return null;
+  }
+  const time = /^\d{2}:\d{2}$/.test(String(at || '')) ? at : live?.payload?.at || '09:00';
+  // The live row is cancelled first, so `enqueueTask` re-opens it on the new time instead of handing it back as is.
+  if (live && ['queued', 'paused'].includes(live.status)) cancelTask(state, live.id);
+  const {task} = enqueueTask(state, standupSchedule(goal, {at: time, state, now}));
+  logActivity(state, {kind: 'goal', text: `Stand-up moved to ${time} every day: ${goal.title}`});
+  return task;
+}
 /** Whether a task body is a goal's stand-up, and for which goal. */
 export const standupGoalOf = task => (typeof task?.payload?.standupGoal === 'string' ? task.payload.standupGoal : null);

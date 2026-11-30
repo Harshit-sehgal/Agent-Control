@@ -74,7 +74,10 @@ test('the outbox reads in the order it was made, with each item\'s words and its
   assert.match(rows[1].when, /^in 5 minutes$/);
   assert.match(rows[2].words, /May have gone out/);
   assert.equal(rows[1].lane, 'sales@studio.test');
-  assert.equal(rows[1].canApprove, true);
+  assert.equal(rows[0].canApprove, true, 'a draft is approved');
+  assert.equal(rows[1].canApprove, false, 'a scheduled one has had its answer');
+  assert.equal(rows[1].canEdit, false);
+  assert.equal(rows[1].canDrop, true, 'a scheduled one can still be pulled back');
   assert.equal(rows[2].canApprove, false, 'an unknown one is checked, not approved');
   assert.equal(rows[2].warning, 'the app stopped while this was being sent');
 });

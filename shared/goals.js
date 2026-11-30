@@ -278,5 +278,20 @@ export function goalHead(goal, {used = {}, counts = {}, signedOut = []} = {}) {
   };
 }
 
+/** The next moment it is `hhmm` ("09:00") on the clock of `zone` (an IANA name; UTC when unusable), after `now`. A
+ * daily schedule's first run, so a stand-up made at noon first runs tomorrow at nine, not at once. */
+export function nextDailyAt(hhmm, now = Date.now(), zone = 'UTC') {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? ''));
+  const want = m ? Math.min(23, Number(m[1])) * 60 + Math.min(59, Number(m[2])) : 540;
+  let minute;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {timeZone: zone || 'UTC', hour: 'numeric', minute: 'numeric', hourCycle: 'h23'}).formatToParts(new Date(now));
+    minute = Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value);
+  } catch { const d = new Date(now); minute = d.getUTCHours() * 60 + d.getUTCMinutes(); }
+  let at = Math.floor(now / 60000) * 60000 + (want - minute) * 60000;
+  while (at <= now) at += 24 * 3600000;
+  return at;
+}
+
 /** Whether a goal counts as running: active, not archived, and holding no pause of its own. */
 export const isActive = goal => goal?.status === 'active' || goal?.status == null;

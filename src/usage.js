@@ -10,6 +10,16 @@
  */
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {addUsage, recordDay, costOf, priceFor} from '../shared/usage.js';
+import {ceilingsOf} from '../shared/goals.js';
+
+/** Why a goal may make no more model calls today, or null: its "Model runs a day" or "Tokens a day" ceiling is
+ * reached. The sentence names the ceiling and where the owner raises it. */
+export function goalBudgetRefusal(goal, used) {
+  const ceilings = ceilingsOf(goal);
+  if ((Number(used?.modelRuns) || 0) >= ceilings.modelRunsPerDay) return `The goal "${goal.title}" has used its ${ceilings.modelRunsPerDay} model runs for today, so this turn did not run. Raise "Model runs a day" under Ceilings on the goal's page, or it goes on tomorrow.`;
+  if ((Number(used?.tokens) || 0) >= ceilings.tokensPerDay) return `The goal "${goal.title}" has used its ${ceilings.tokensPerDay} tokens for today, so this turn did not run. Raise "Tokens a day" under Ceilings on the goal's page, or it goes on tomorrow.`;
+  return null;
+}
 
 // One turn's scope: `sink` counts calls, `bots` holds each bot's note (see `turnNote`).
 const scope = new AsyncLocalStorage();
@@ -57,6 +67,14 @@ export function usageOfGoal(goal, now = new Date().toISOString()) {
  * With a `goalId`, every call of the turn is also counted under that goal for the day, which is how a goal's budget is
  * exact (spec §9.3): the count is code-computed from the same calls the bot's own total comes from. */
 export async function meterTurn(store, {runId = null, goalId = null} = {}, fn) {
+  // A goal's day is spent when its model runs or its tokens reach the ceiling (spec §9.3): the turn does not start, and
+  // the run stops with the sentence that says which ceiling and where it is raised. Not a provider failure, so no
+  // fallback model is tried for it.
+  if (goalId) {
+    const goal = ((typeof store.readonly === 'function' ? store.readonly() : store.read())?.goals || []).find(g => g.id === goalId);
+    const refusal = goal ? goalBudgetRefusal(goal, usageOfGoal(goal, new Date().toISOString())) : null;
+    if (refusal) throw Object.assign(new Error(refusal), {code: 'goal-budget', permanent: true});
+  }
   const calls = [];
   const sink = async call => {
     const at = new Date().toISOString();

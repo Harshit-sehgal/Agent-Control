@@ -12,6 +12,7 @@
  * Each gap is drawn on its own, so approving a batch of five chains them 5 to 15 minutes apart instead of bunching
  * them. `random` is injected so a test can pin it and the demo can keep it reproducible.
  */
+import {ceilingsOf} from './goals.js';
 
 /** The status chain of one item (spec §8.2). `unknown` is a send that may have happened: never resent. */
 export const ITEM_STATUSES = ['draft', 'approved', 'scheduled', 'sending', 'sent', 'failed', 'unknown', 'cancelled'];
@@ -37,23 +38,71 @@ const DAY_MS = 24 * 3600000;
 const isTime = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+/** A duration as milliseconds: `"5m"`, `"15 minutes"`, `"1h"`, or a number of milliseconds. Null when it is not one.
+ * It lives here, not in `shared/blueprints.js` (which re-exports it), because a lane reads it and blueprints already
+ * import this module. */
+export function parseDuration(value) {
+  if (Number.isFinite(value)) return Number(value);
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(s|sec|second|m|min|minute|h|hour|d|day)s?\s*$/i.exec(String(value ?? ''));
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  const scale = unit.startsWith('s') ? 1000 : unit.startsWith('h') ? 3600000 : unit.startsWith('d') ? 86400000 : 60000;
+  return Math.round(n * scale);
+}
+
+/** A lane gap, in milliseconds, from `{min, max}` in either spelling. */
+export function laneGap(gap) {
+  const min = parseDuration(gap?.min ?? gap?.minMs);
+  const max = parseDuration(gap?.max ?? gap?.maxMs);
+  return {min, max};
+}
+
+/** A quiet window as `{from, to}` in minutes from midnight: the object the goal's ceiling keeps, or the
+ * `"19:00-08:30"` a blueprint lane writes. Null for none. */
+export function quietWindow(value) {
+  if (value && typeof value === 'object' && Number.isFinite(value.from) && Number.isFinite(value.to) && value.from !== value.to) return {from: value.from, to: value.to};
+  if (typeof value !== 'string') return null;
+  const [a, b, extra] = value.split('-');
+  if (extra !== undefined || b === undefined) return null;
+  const minutes = text => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(text).trim()); return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const from = minutes(a), to = minutes(b);
+  return from === null || to === null || from === to ? null : {from, to};
+}
+
+/** The goal's own ceilings. Only a real goal record (one with an id or ceilings) is bounded by them, so a lane read on
+ * its own (`laneOf`) keeps exactly what it says. */
+const goalCeilings = goal => (goal && (goal.id || goal.ceilings) ? ceilingsOf(goal) : null);
+
 /** A lane's settings, read with the defaults applied. `gap` is `{minMs, maxMs}`, kept in bounds and in order, so a
- * hand-edited blueprint cannot make a gap of zero or a window whose max is below its min. Reading an already-normalised
- * lane gives the same lane back, key included, so a caller may pass either shape. */
+ * hand-edited blueprint cannot make a gap of zero or a window whose max is below its min. Both shapes read the same:
+ * the runtime's `{cap, gap: {minMs, maxMs}}` and a blueprint's `{dailyCap, gap: {min: '5m', max: '15m'}}`. A goal's
+ * ceilings bound every lane of it (spec §9.3): the cap is never above `actionsPerLanePerDay`, the gap never below
+ * `minGapMs`, and a lane with no quiet hours of its own keeps the goal's. Reading an already-normalised lane gives the
+ * same lane back, key included, so a caller may pass either shape. */
 export function laneSettings(goal, laneKey) {
   const lane = goal?.lanes?.[laneKey] || (Array.isArray(goal?.lanes) ? goal.lanes.find(l => (l.key || l.name) === laneKey) : null) || {};
-  const gap = lane.gap || {};
-  const minMs = Math.max(MIN_GAP_MS, isTime(gap.minMs) ? gap.minMs : DEFAULT_GAP.minMs);
-  const maxMs = Math.max(minMs, isTime(gap.maxMs) ? gap.maxMs : Math.max(DEFAULT_GAP.maxMs, minMs));
-  const cap = clamp(Number.isInteger(lane.cap) ? lane.cap : DEFAULT_CAP, 0, MAX_CAP);
+  const gap = laneGap(lane.gap || {});
+  const ceilings = goalCeilings(goal);
+  const floor = Math.max(MIN_GAP_MS, ceilings?.minGapMs ?? 0);
+  const minMs = Math.max(floor, isTime(gap.min) ? gap.min : DEFAULT_GAP.minMs);
+  const maxMs = Math.max(minMs, isTime(gap.max) ? gap.max : Math.max(DEFAULT_GAP.maxMs, minMs));
+  const own = Number.isInteger(lane.cap) ? lane.cap : Number.isInteger(lane.dailyCap) ? lane.dailyCap : DEFAULT_CAP;
+  const ceilingCap = Number.isInteger(ceilings?.actionsPerLanePerDay) ? ceilings.actionsPerLanePerDay : MAX_CAP;
+  const cap = clamp(Math.min(own, ceilingCap), 0, MAX_CAP);
   return {
     key: typeof lane.key === 'string' && lane.key ? lane.key : laneKey,
     account: typeof lane.account === 'string' ? lane.account : null,
     channel: typeof lane.channel === 'string' ? lane.channel : null,
     gap: {minMs, maxMs},
     cap,
+    // Which one set the cap, so a refusal names where the owner raises it.
+    capFrom: ceilingCap < own ? 'ceiling' : 'lane',
     startAfter: lane.startAfter === 'now' ? 'now' : 'approval',
-    quiet: lane.quiet && typeof lane.quiet === 'object' ? lane.quiet : null,
+    // The lane's own quiet hours, then the goal's (never the push notices' `QUIET_HOURS`).
+    quiet: quietWindow(lane.quiet) || quietWindow(ceilings?.quietHours),
+    // The clock the quiet hours are read on: the lane's, then the goal's; the caller falls back to the owner's.
+    tz: typeof lane.tz === 'string' && lane.tz ? lane.tz : typeof goal?.tz === 'string' && goal.tz ? goal.tz : null,
     paused: lane.paused === true,
   };
 }
@@ -78,22 +127,73 @@ export function nextSlot(lane, {now = Date.now(), lastScheduledAt = null, random
   return {fireAt: from + drawn, gapMs: drawn};
 }
 
-/** How many items this lane has scheduled or sent in the last 24 hours. `scheduled` counts, so approving five at once
- * spends five of the day's cap (spec §8.3: with `startAfter: now` it counts at once). */
-export function sentToday(items, laneKey, {now = Date.now()} = {}) {
+/** The statuses that spend a lane's cap, and the moment each one spends it: when it goes out (`fireAt`), else when it
+ * went (`sentAt`), else when it was scheduled (a row written before slots were kept). */
+const COUNTED = ['scheduled', 'sending', 'sent', 'unknown'];
+const spentAt = item => Date.parse(['sent', 'unknown'].includes(item.status) ? (item.sentAt || item.fireAt || item.scheduledAt || '') : (item.fireAt || item.scheduledAt || item.sentAt || ''));
+
+/** How many items this lane sends in the 24 hours up to `now`, each counted at the moment it goes out, so a batch of
+ * twelve under a cap of ten spreads over the time it fits in rather than refusing itself. `except` leaves one item
+ * out: a timer asking about its own item must not count that item against itself. Lane keys are a goal's own, so
+ * pass one goal's items. */
+export function sentToday(items, laneKey, {now = Date.now(), except = null} = {}) {
   const since = now - DAY_MS;
-  return (items || []).filter(item => item.lane === laneKey && ['scheduled', 'sending', 'sent', 'unknown'].includes(item.status) && Date.parse(item.scheduledAt || item.sentAt || '') >= since).length;
+  return (items || []).filter(item => item.lane === laneKey && item.id !== except && COUNTED.includes(item.status) && spentAt(item) > since && spentAt(item) <= now).length;
 }
 
 /** Why a new slot cannot be taken now, or null. The order is the order the card explains: paused, then out of cap,
- * then quiet hours. `inQuiet` is passed in (the caller reads `shared/quiet-hours.js`), so this module stays free of
- * the clock's time zone. */
-export function laneHold(lane, items, {now = Date.now(), inQuiet = false} = {}) {
+ * then quiet hours. `inQuiet` is passed in, so this rule stays free of the clock's time zone. */
+export function laneHold(lane, items, {now = Date.now(), inQuiet = false, except = null} = {}) {
   const settings = lane?.gap ? lane : laneOf(lane);
   if (settings.paused) return 'paused';
-  if (sentToday(items, settings.key ?? lane.key, {now}) >= settings.cap) return 'cap';
+  if (sentToday(items, settings.key ?? lane.key, {now, except}) >= settings.cap) return 'cap';
   if (inQuiet) return 'quiet';
   return null;
+}
+
+/** Minutes from midnight of `at` (ms) on the clock of `zone`; UTC when the zone is not one this runtime knows. */
+function minuteOf(at, zone) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {timeZone: zone || 'UTC', hour: 'numeric', minute: 'numeric', hourCycle: 'h23'}).formatToParts(new Date(at));
+    const part = type => Number(parts.find(p => p.type === type)?.value);
+    return part('hour') * 60 + part('minute');
+  } catch { const d = new Date(at); return d.getUTCHours() * 60 + d.getUTCMinutes(); }
+}
+
+/** Is `at` (ms) inside a quiet window, on `zone`'s clock? A window that starts at night wraps past midnight. */
+export function inQuietWindow(window, at, zone = 'UTC') {
+  if (!window) return false;
+  const minute = minuteOf(at, zone);
+  return window.from < window.to ? minute >= window.from && minute < window.to : minute >= window.from || minute < window.to;
+}
+
+/** The first moment at or after `at` that is outside the quiet window, to the minute. */
+export function quietEnds(window, at, zone = 'UTC') {
+  if (!inQuietWindow(window, at, zone)) return at;
+  let t = Math.ceil(at / 60000) * 60000;
+  for (let i = 0; i < 1441 && inQuietWindow(window, t, zone); i++) t += 60000;
+  return t;
+}
+
+/** The slot one item takes: `nextSlot`'s draw, moved on until the lane may send then — past the time its cap is full
+ * (the 24 hours before the slot already hold `cap` sends) and past its quiet hours. `items` is the goal's rows, with
+ * the slots already drawn in this pass, so a batch counts itself. Returns `{fireAt, gapMs}`, or `{held: 'cap'}` for a
+ * lane whose cap is 0, which no slot satisfies. */
+export function placeSlot(lane, {now = Date.now(), lastScheduledAt = null, random = Math.random, items = [], zone = 'UTC', except = null} = {}) {
+  const settings = lane?.gap ? lane : laneOf(lane);
+  if (settings.cap <= 0) return {held: 'cap'};
+  const slot = nextSlot(settings, {now, lastScheduledAt, random});
+  let at = slot.fireAt;
+  for (let guard = 0; guard < 400; guard++) {
+    const before = at;
+    const spent = (items || []).filter(i => i.lane === settings.key && i.id !== except && COUNTED.includes(i.status))
+      .map(spentAt).filter(t => t > at - DAY_MS && t <= at).sort((a, b) => a - b);
+    // Full: the slot moves to just after the oldest send that keeps it full drops out of the 24 hours.
+    if (spent.length >= settings.cap) at = spent[spent.length - settings.cap] + DAY_MS + 1000;
+    at = quietEnds(settings.quiet, at, zone);
+    if (at === before) break;
+  }
+  return {fireAt: at, gapMs: slot.gapMs};
 }
 
 /** The refusal sentence for a lane hold, in the owner's words. Tested strings: a plan quotes these. */
@@ -104,25 +204,45 @@ export const LANE_HOLD_WORDS = {
 };
 
 /** One line for the chat when an item waits or cannot go. `account` and `channel` are named, because a lane is per
- * account and channel and the owner needs to know which one was held. */
+ * account and channel and the owner needs to know which one was held. A cap the goal's ceiling set says where the
+ * owner raises it. */
 export function laneLine(lane, item, reason) {
   const who = lane?.account || lane?.channel || 'this lane';
-  return `${LANE_HOLD_WORDS[reason] || LANE_HOLD_WORDS.paused} (${who})`;
+  const where = reason === 'cap' && lane?.capFrom === 'ceiling' ? ' The goal\'s "Actions a lane a day" ceiling sets this; raise it on the goal\'s page.' : '';
+  return `${LANE_HOLD_WORDS[reason] || LANE_HOLD_WORDS.paused} (${who})${where}`;
 }
 
-/** The items of one batch card, in the order they will go out. Drafts and approved items only: a `sending` or
- * `unknown` item is not something a batch can approve, and a `sent` one is done. */
+/** What one item does, in words the card can show: the connector, the tool and its arguments, or the skill, its
+ * version and its parameters. The title is free text from whoever drafted the item; this is what the approval covers. */
+export function actionWords(action) {
+  const short = value => (typeof value === 'string' ? value : JSON.stringify(value ?? '')).replace(/\s+/g, ' ').slice(0, 120);
+  const pairs = obj => Object.entries(obj && typeof obj === 'object' ? obj : {}).slice(0, 8).map(([k, v]) => `${k}: ${short(Array.isArray(v) ? v.join(', ') : v)}`).join('; ');
+  if (action?.connector) {
+    const c = action.connector;
+    const args = pairs(c.args);
+    return `${c.tool || 'a tool'} through ${c.id || 'a connector'}${args ? ` (${args})` : ''}`.slice(0, 600);
+  }
+  if (action?.skill) {
+    const s = action.skill;
+    const params = pairs(s.params);
+    return `${s.service ? `${s.service}: ` : ''}${s.id || 'a skill'} v${s.version || '?'}${s.botId ? ` as ${s.botId}` : ''}${params ? ` (${params})` : ''}`.slice(0, 600);
+  }
+  return 'Nothing it could send.';
+}
+
+/** The items of one batch card, in the order they will go out. Drafts only: an approved or scheduled item has had its
+ * answer, a `sending` or `unknown` one is not something a batch can approve, and a `sent` one is done. */
 export function batchOf(items, {lane = null, limit = MAX_BATCH} = {}) {
   // Oldest first. Two made in the same turn share a timestamp, and the list's own order is the order they were made in,
   // so a tie keeps it rather than sorting on the id (which would put them in an order the owner never saw).
   return (items || [])
-    .filter(item => OPEN_STATUSES.includes(item.status) && (lane === null || item.lane === lane))
+    .filter(item => item.status === 'draft' && (lane === null || item.lane === lane))
     .sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || ''))
     .slice(0, limit);
 }
 
-/** The card a batch shows: each item with its own Approve, Edit or Drop, plus Approve all. Returns the pure view model
- * the UI renders, so the same shape serves the server and the demo. */
+/** The card a batch shows: each item with what it does, its account and lane, and its own Approve, Edit or Drop, plus
+ * Approve all. Returns the pure view model the UI renders, so the same shape serves the server and the demo. */
 export function batchCard(goal, items, {lane = null, limit = MAX_BATCH} = {}) {
   const chosen = batchOf(items, {lane, limit});
   if (!chosen.length) return null;
@@ -133,15 +253,20 @@ export function batchCard(goal, items, {lane = null, limit = MAX_BATCH} = {}) {
     goalId: goal?.id ?? null,
     lane: lanes.length === 1 ? lanes[0] : null,
     title: `${chosen.length} draft${chosen.length === 1 ? '' : 's'} for ${names.join(', ')}`,
-    items: chosen.map(item => ({id: item.id, lane: item.lane, title: item.title || item.actionTitle || '', preview: item.preview || '', status: item.status, fireAt: item.fireAt || null})),
+    items: chosen.map(item => ({
+      id: item.id, lane: item.lane, title: item.title || item.actionTitle || '', preview: item.preview || '', status: item.status, fireAt: item.fireAt || null,
+      account: item.account || laneSettings(goal, item.lane).account || laneSettings(goal, item.lane).channel || '',
+      does: actionWords(item.action),
+    })),
     answers: ITEM_ANSWERS,
     approveAll: true,
   };
 }
 
-/** What an answer to one item means. `approve` schedules it (or leaves it approved when the lane starts on approval),
- * `edit` sends it back to draft so the changed payload is approved again, `drop` cancels it. Answers that do not fit
- * the item's status are refused with one sentence. */
+/** What an answer to one item means. `approve` makes it approved (the server then schedules it in its lane), `edit`
+ * sends it back to draft so the changed payload is approved again, `drop` cancels it. Approving an item that is already
+ * approved or scheduled changes nothing: its slot stands. Answers that do not fit the item's status are refused with
+ * one sentence. */
 export const ITEM_REFUSALS = {
   sent: 'This one has already gone out.',
   unknown: 'This one may have gone out already, so check before sending it again.',
@@ -153,6 +278,7 @@ export const ITEM_REFUSALS = {
 export function answerItem(item, answer, {now = Date.now()} = {}) {
   if (!item || !ITEM_ANSWERS.includes(answer)) return {refusal: ITEM_REFUSALS.notopen};
   if (['sent', 'unknown', 'sending', 'cancelled'].includes(item.status)) return {refusal: ITEM_REFUSALS[item.status]};
+  if (answer === 'approve' && ['approved', 'scheduled'].includes(item.status)) return {status: item.status};
   if (answer === 'approve') return {status: 'approved', approvedAt: new Date(now).toISOString()};
   if (answer === 'edit') return {status: 'draft', editedAt: new Date(now).toISOString()};
   return {status: 'cancelled', cancelledAt: new Date(now).toISOString()};
