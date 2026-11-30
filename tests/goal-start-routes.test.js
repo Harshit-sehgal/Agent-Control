@@ -9,6 +9,7 @@ import path from 'node:path';
 import {Readable} from 'node:stream';
 import {createApp} from '../src/app.js';
 import {SqliteStore} from '../src/sqlite-store.js';
+import {freeRoleKeys} from '../shared/blueprints.js';
 
 async function rig(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'goal-start-'));
@@ -25,12 +26,15 @@ async function rig(t) {
     await app.handler(req, res);
     return {status: res.status, body: res.body ? JSON.parse(res.body) : null};
   };
+  send.store = store;
   return {store, send};
 }
 
 /** The same steps `startGoal` takes, as the owner. */
 async function start(send, sentence) {
-  const out = (await send('POST', '/api/goals/intake', {sentence})).body;
+  const drafted = (await send('POST', '/api/goals/intake', {sentence})).body;
+  const ids = send.store.readonly().groups.flatMap(g => g.bots.map(b => b.id));
+  const out = {...drafted, blueprint: freeRoleKeys(drafted.blueprint, ids)};
   const group = await send('POST', '/api/groups', {name: out.restated.slice(0, 80)});
   assert.equal(group.status, 201);
   const made = await send('POST', '/api/goals', {groupId: group.body.id, title: out.restated, brief: out.restated, ceilings: out.ceilings});
@@ -68,8 +72,25 @@ test('a refused Apply is taken back: the owner removes the group, and the goal g
 // so the second goal's bots never share ids (or grants) with the first's.
 test('two goals started from the same pattern make bots with distinct ids', async t => {
   const {store, send} = await rig(t);
-  await start(send, 'find 20 qualified leads a week on crm.example.com');
-  await start(send, 'find 10 partners a week on partners.example.com');
-  const ids = store.readonly().groups.flatMap(g => g.bots.map(b => b.id));
+  const first = await start(send, 'find 20 qualified leads a week on crm.example.com');
+  const second = await start(send, 'find 10 partners a week on partners.example.com');
+  // The second goal is really made: its Check and Apply pass, so its team exists beside the first's.
+  for (const made of [first, second]) {
+    assert.equal(made.check.body.ok, true, JSON.stringify(made.check.body.problems));
+    assert.equal(made.apply?.status, 200, JSON.stringify(made.apply?.body));
+  }
+  const s = store.readonly();
+  assert.equal(s.goals.length, 2);
+  for (const made of [first, second]) assert.equal(s.groups.find(g => g.id === made.groupId).bots.length, 2, 'each goal has its own team');
+  const ids = s.groups.flatMap(g => g.bots.map(b => b.id));
   assert.equal(new Set(ids).size, ids.length, `duplicate bot ids: ${ids}`);
+});
+
+test('a renamed role key is renamed where its manager and the playbook steps name it, and a free key is left alone', () => {
+  const bp = {roles: [{key: 'lead', job: 'L'}, {key: 'worker', job: 'W', reportsTo: 'lead'}, {key: 'fresh', job: 'F', reportsTo: 'worker'}],
+    playbooks: [{key: 'p', on: {daily: '08:00'}, steps: [{role: 'worker', say: 'go'}, {role: 'fresh'}]}]};
+  const out = freeRoleKeys(bp, ['lead', 'worker', 'worker-2']);
+  assert.deepEqual(out.roles.map(r => [r.key, r.reportsTo || null]), [['lead-2', null], ['worker-3', 'lead-2'], ['fresh', 'worker-3']]);
+  assert.deepEqual(out.playbooks[0].steps.map(s => s.role), ['worker-3', 'fresh']);
+  assert.equal(freeRoleKeys(bp, ['someone-else']), bp, 'nothing taken, nothing changed');
 });

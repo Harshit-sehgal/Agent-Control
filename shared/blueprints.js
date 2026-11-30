@@ -299,6 +299,33 @@ export function botOps(blueprint, {group, roster = [], limits = {}, workspace = 
   return {ok: true, problems: [], ops};
 }
 
+/** A new goal's blueprint with every role key that is already a bot's id renamed (`lead` → `lead-2`), and the roles'
+ * managers and the playbook steps that name it rewritten to match. Intake and the templates use fixed keys, so a second
+ * goal from the same pattern would otherwise be refused by the id guard in `botOps`. Only for a goal with no team yet:
+ * an existing goal's roles keep their keys, since a key is its bot's id. */
+export function freeRoleKeys(blueprint, takenIds = []) {
+  const owned = new Set([...takenIds].map(String));
+  const taken = new Set(owned);
+  const roles = list(blueprint?.roles);
+  for (const role of roles) if (role?.key) taken.add(String(role.key));
+  const renamed = new Map();
+  for (const role of roles) {
+    const key = role?.key && String(role.key);
+    if (!key || !owned.has(key)) continue;
+    let n = 2;
+    while (taken.has(`${key}-${n}`)) n += 1;
+    renamed.set(key, `${key}-${n}`);
+    taken.add(`${key}-${n}`);
+  }
+  if (!renamed.size) return blueprint;
+  const to = key => (renamed.has(key) ? renamed.get(key) : key);
+  return {
+    ...blueprint,
+    roles: roles.map(r => (isObject(r) ? {...r, key: to(r.key), ...(r.reportsTo ? {reportsTo: to(r.reportsTo)} : {})} : r)),
+    ...(Array.isArray(blueprint.playbooks) ? {playbooks: blueprint.playbooks.map(b => (isObject(b) && Array.isArray(b.steps) ? {...b, steps: b.steps.map(s => (isObject(s) && s.role ? {...s, role: to(s.role)} : s))} : b))} : {}),
+  };
+}
+
 /** The bot record a role becomes: its name from its key, its job, and its manager's bot id when that role exists. The
  * permission, account and connection choices are the owner's, so this sets none of them (the route copies them from the
  * applied names). */

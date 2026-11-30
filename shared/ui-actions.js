@@ -5,6 +5,7 @@ import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRun
 import {toast, closeSheet, openSheet} from './ui-dialogs.js';
 import {esc} from './ui-kit.js';
 import {intakeCard, goalGroupName} from './ui-profile-model.js';
+import {freeRoleKeys} from './blueprints.js';
 import {sendChat, streamGroupRun, rerun} from './ui-chat.js';
 import {runWithTyping} from './run-follow.js';
 import {whoosh, react} from './ui-fx.js';
@@ -93,6 +94,8 @@ export const actions = {
  * same owner-only Check and Apply as any blueprint. If any step is refused, the group is removed again, and the goal goes
  * with it (`removeGroup`), so a failed start leaves nothing half-made; the error says why. */
 async function startGoal({title, brief, ceilings = null, blueprint}) {
+  // Intake and the templates use fixed role keys, and a key becomes its bot's id: rename any another goal's bot owns.
+  blueprint = freeRoleKeys(blueprint, (store.state?.groups || []).flatMap(g => (g.bots || []).map(b => b.id)));
   const group = await api('/api/groups', 'POST', {name: goalGroupName(title), description: String(brief || '').slice(0, 300)});
   if (!group?.id) throw new Error('The goal\'s group could not be made.');
   try {
