@@ -192,16 +192,60 @@ const LIMIT = /usage limit|limit reached|rate.?limit|too many requests|quota|out
 const SIGNED_OUT = /not (logged|signed) in|please (run )?\/?log ?in|run [`'"]?\/login|invalid api key|authentication|unauthori[sz]ed|\b401\b|sign in|log in|login required|token (has )?(expired|been revoked|invalid)/i;
 const tidy = (text, n = 300) => String(text || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
+/** What may never reach a chat line or Settings from a CLI's own words: a token, a key or a password, and the
+ * home folder (which names the account), said as `~`. */
+export function hideCliSecrets(text) {
+  const home = os.homedir();
+  let out = String(text || '')
+    .replace(/\b(bearer|basic)\s+\S+/gi, '$1 [hidden]')
+    .replace(/\b([\w-]*(?:key|token|secret|password|passwd|credential|auth)[\w-]*)(\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1$2[hidden]')
+    .replace(/\b(?:sk|pk|rk|ghp|gho|ghu|ghs|github_pat|xox[abprs]|AIza|ya29)[-_.A-Za-z0-9]{8,}/g, '[hidden]')
+    .replace(/[A-Za-z0-9+/_=-]{32,}/g, '[hidden]');
+  if (home && home.length > 1) out = out.split(home).join('~');
+  return out;
+}
+
+/** A line that says why a CLI died while loading: a JavaScript error, a missing module or library. Group 1 is a broken
+ * install (its own words), group 2 any other error's message. Stack frames, source lines and the Node version match neither. */
+const CRASH_LINE = /^(?:\w*Error(?: \[\w+\])?:\s*|Uncaught\s+)?(.*(?:Missing optional dependency|Cannot find (?:module|package)|ERR_MODULE_NOT_FOUND|error while loading shared libraries|exec format error).*)$|^\w*Error(?: \[\w+\])?:\s*(.+)$/;
+const REINSTALL = {claude: 'npm install -g @anthropic-ai/claude-code', codex: 'npm install -g @openai/codex@latest'};
+/** A CLI that failed before answering: `{broken, reason}` (broken: its install is incomplete, and the reason says how
+ * to reinstall it), or null when what it printed is not a startup crash. The reason is its first meaningful error
+ * line, with secrets hidden. */
+export function startupFailure(engine, text) {
+  for (const raw of String(text || '').split('\n')) {
+    // Node echoes the source line that threw: that is code, not the message.
+    if (/^(throw\b|at\s)/.test(raw.trim()) || /\bnew \w*Error\(/.test(raw)) continue;
+    const m = CRASH_LINE.exec(raw.trim());
+    if (!m) continue;
+    let said = tidy(hideCliSecrets(m[1] || m[2]), 240);
+    if (!said) continue;
+    if (!m[1]) return {broken: false, reason: /[.!?]$/.test(said) ? said : `${said}.`};
+    // The CLI's own "Reinstall …: <command>" becomes one plain sentence with the command it named, else the usual one.
+    const named = /npm (?:install|i) -g [@\w./-]+/.exec(said)?.[0];
+    said = said.replace(/\s*Reinstall\b.*$/i, '').trim();
+    if (said && !/[.!?]$/.test(said)) said += '.';
+    return {broken: true, reason: `${said} Reinstall it with ${named || REINSTALL[engine] || `the ${engine} installer`}`.trim()};
+  }
+  return null;
+}
+
 /** Name what the CLI said it could not do. */
-const NO_MODEL = /issue with the selected model|model[^.]{0,80}(does not exist|not found|not available|no access|do not have access)|(unknown|invalid|unsupported) model/i;
+const NO_MODEL = /issue with the selected model|model[^.]{0,80}(does not exist|not found|not available|not supported|no access|do not have access)|(unknown|invalid|unsupported) model/i;
 function classify(said, spec, model = '') {
   const detail = tidy(said);
   // Before the sign-in check: "you do not have access" is about the model, not the login.
   if (NO_MODEL.test(said)) return new CliModelError('model-not-found', `${spec.label.replace(/ \(.*/, '')} does not offer ${model || 'that model'}. Pick another model on the bot's profile.`, detail);
   if (LIMIT.test(said)) return new CliModelError('usage-limit', `${spec.label.replace(/ \(.*/, '')} subscription has reached its usage limit.`, detail);
   if (SIGNED_OUT.test(said)) return new CliModelError('not-signed-in', `${spec.label.replace(/ \(.*/, '')} is not signed in on this machine. ${spec.signIn}`, detail);
-  // What the CLI printed stays in `detail` (the agent log, the effort retry): it can carry paths, account names
-  // or a token in an error, and the chat line is read by everyone in the workspace.
+  // A CLI that died while loading says why in one line, secrets hidden: a broken install reads like a missing one (the
+  // next model is asked and the sign-in status checked again), any other startup crash as a failure with its reason.
+  const crashed = startupFailure(spec.id, said);
+  if (crashed?.broken) return new CliModelError('cli-missing', `${spec.binary} is installed incompletely: ${crashed.reason}`, detail);
+  if (crashed) return new CliModelError('cli-failed', `The ${spec.binary} CLI on this computer failed at startup: ${crashed.reason} Open Settings → Models and keys to check it.`, detail);
+  // Anything else the CLI printed stays in `detail`, which goes back in the task's result (kept with the task on the
+  // server, read by the effort retry) and is shown nowhere: it can carry paths, account names or a token, and the
+  // chat line is read by everyone in the workspace.
   return new CliModelError('cli-failed', `The ${spec.binary} CLI on this computer failed. Open Settings → Models and keys to check it.`, detail);
 }
 

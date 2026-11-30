@@ -467,17 +467,22 @@ export function renewAgentTaskLeases(store, agentId, {leaseMs = DEFAULT_LEASE_MS
 /** What the device reports about its CLIs. Only these four words are kept; any
  * other value, and anything that is not an object, is ignored or `unknown`. The
  * report lives in kv (never in a backup): it describes a machine, not the data. */
-export const CLI_STATES = ['signed-in', 'signed-out', 'missing', 'unknown'];
+export const CLI_STATES = ['signed-in', 'signed-out', 'missing', 'broken', 'unknown'];
+/** `broken` (a CLI that crashes while loading) carries one reason per engine, the device's own first error line with
+ * secrets hidden (agent/cli-model.mjs `startupFailure`); a reason for an engine that is not broken is dropped. */
 export function recordAgentCli(store, agentId, report) {
   if (!report || typeof report !== 'object' || Array.isArray(report) || typeof store.kvSet !== 'function') return;
   const word = value => (CLI_STATES.includes(value) ? value : 'unknown');
-  store.kvSet(`agent_cli:${agentId}`, JSON.stringify({claude: word(report.claude), codex: word(report.codex), checkedAt: now()}));
+  const value = {claude: word(report.claude), codex: word(report.codex)};
+  const given = report.reasons && typeof report.reasons === 'object' ? report.reasons : {};
+  const reasons = Object.fromEntries(['claude', 'codex'].filter(id => value[id] === 'broken' && typeof given[id] === 'string' && given[id].trim()).map(id => [id, cleanText(given[id], 300)]));
+  store.kvSet(`agent_cli:${agentId}`, JSON.stringify({...value, ...(Object.keys(reasons).length ? {reasons} : {}), checkedAt: now()}));
 }
 export function readAgentCli(store, agentId) {
   try {
     const raw = typeof store.kvGet === 'function' ? store.kvGet(`agent_cli:${agentId}`) : null;
     const value = raw ? JSON.parse(raw) : null;
-    return value ? {claude: value.claude, codex: value.codex, checkedAt: value.checkedAt} : null;
+    return value ? {claude: value.claude, codex: value.codex, ...(value.reasons ? {reasons: value.reasons} : {}), checkedAt: value.checkedAt} : null;
   } catch { return null; }
 }
 
