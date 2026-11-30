@@ -47,3 +47,31 @@ export function versionsOf(store, goalId, {limit = MAX_VERSIONS} = {}) {
 /** What a goal's `versions` field holds in the state document: numbers and times only. Kept as a function so the state
  * document and the page never disagree about the shape. */
 export const versionIndex = versions => (Array.isArray(versions) ? versions : []).map(v => (typeof v === 'number' ? {version: v} : {version: v?.version, at: v?.at}));
+
+/** Versions a build before schema v18 kept inline: each entry of a goal's `versions` carried its whole `blueprint`. Moves
+ * every such document into `goal_versions` and rewrites kv `goals` with the index only, so Restore can read them and the
+ * state document stops carrying them. A row already in the table wins (a backup's own `goal_versions` row, or an earlier
+ * move), so running it twice changes nothing. It opens no transaction of its own: the store's open and a restore each
+ * call it inside theirs. Returns how many documents moved. */
+export function moveInlineVersions(store) {
+  needsStore(store);
+  const raw = store.get("SELECT value FROM kv WHERE key='goals'")?.value;
+  if (!raw) return 0;
+  let goals;
+  try { goals = JSON.parse(raw); } catch { return 0; }
+  if (!Array.isArray(goals)) return 0;
+  let moved = 0;
+  for (const goal of goals) {
+    if (!goal || typeof goal.id !== 'string' || !Array.isArray(goal.versions)) continue;
+    if (!goal.versions.some(v => v && typeof v === 'object' && 'blueprint' in v)) continue;
+    for (const v of goal.versions) {
+      if (!v || typeof v !== 'object' || !('blueprint' in v) || !Number.isInteger(v.version) || v.version < 1) continue;
+      const at = typeof v.at === 'string' ? v.at : new Date().toISOString();
+      store.run('INSERT INTO goal_versions (goal_id, version, at, blueprint) VALUES (?,?,?,?) ON CONFLICT(goal_id, version) DO NOTHING', goal.id, v.version, at, JSON.stringify(v.blueprint ?? null));
+      moved++;
+    }
+    goal.versions = versionIndex(goal.versions).slice(-MAX_VERSIONS);
+  }
+  if (moved) store.run("UPDATE kv SET value=? WHERE key='goals'", JSON.stringify(goals));
+  return moved;
+}

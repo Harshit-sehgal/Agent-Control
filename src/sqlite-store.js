@@ -22,6 +22,7 @@ import {sqlite} from './sqlite.js';
 import {fail} from './http.js';
 import * as wf from '../shared/workflow.js';
 import {freshGuard} from '../shared/runaway.js';
+import {moveInlineVersions} from './goal-versions.js';
 
 const now = () => new Date().toISOString();
 
@@ -541,6 +542,9 @@ export class SqliteStore {
       // last transactions; it skips one fsync per commit.
       this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
       this.migrate();
+      // Blueprint versions an older build kept inside kv `goals` go to their table before the document is read, so the
+      // cache never holds them and Restore can read them (schema v18 only made the table).
+      this.transaction(() => moveInlineVersions(this));
       this.cache = await this.loadDocument();
     } catch (e) {
       // A store that failed to open must not keep the file handle: a newer
