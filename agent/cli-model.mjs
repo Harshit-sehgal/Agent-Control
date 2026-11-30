@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {cliEngineById, cleanCliModel, cleanEffort} from '../shared/ai-presets.js';
+import {childEnv, CLI_SIGN_IN} from './child-env.mjs';
 
 export const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 /** The most reply a result carries, in UTF-8 bytes once JSON-escaped: the server reads a device's
@@ -72,14 +73,13 @@ export const DEFAULT_TIMEOUT_MS = 180000;
 const MIN_TIMEOUT_MS = 5000;
 const MAX_TIMEOUT_MS = 600000;
 
-/** Variables that would switch a CLI from the owner's plan to a paid API key. A
- * subscription provider means the plan, so they are not passed on. A long-lived
+/** The CLI's environment: the device's allowlist (agent/child-env.mjs) plus what the CLI reads to find its own
+ * sign-in. Nothing else of the device's (or the server's) environment reaches it: not the app's keys or client
+ * secrets, and not a variable that would switch it from the owner's plan to a paid API key
+ * (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) or re-point it (`OPENAI_BASE_URL`). A long-lived
  * `claude setup-token` token (CLAUDE_CODE_OAUTH_TOKEN) is a plan login and stays. */
-const BILLING_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY'];
 export function cliEnv(base = process.env) {
-  const env = {...base};
-  for (const key of BILLING_KEYS) delete env[key];
-  return env;
+  return childEnv(base, CLI_SIGN_IN);
 }
 
 export class CliModelError extends Error {

@@ -28,6 +28,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {isPrivateAddress} from './net-guard.mjs';
+import {childEnv} from './child-env.mjs';
 import {PAGE_SECRETS_JS, SECRET_FIELDS_JS as SECRET_FIELDS, scrubTyped, rememberTyped} from './page-secrets.mjs';
 import {hostAllowed, RISKS, PATH_RISKS, ACTION_KEYS, CHECKOUT_PATH, foldLabel, botCheck, searchAlternates} from '../shared/bot-browser.js';
 
@@ -277,7 +278,8 @@ function launch(binary, profile, proxyPort, extraArgs) {
   // start. The opt-in flag trades renderer isolation for a browser that runs;
   // the egress proxy, the allowlist and the fresh context still apply.
   const noSandbox = /^(1|true|on|yes)$/i.test(String(process.env.BROWSER_NO_SANDBOX || ''));
-  const child = spawn(binary, browserArgs({profile, proxyPort, extraArgs, noSandbox}), {stdio: ['ignore', 'ignore', 'pipe']});
+  // Chrome gets the device's allowlisted environment, never the app's keys or secrets (agent/child-env.mjs).
+  const child = spawn(binary, browserArgs({profile, proxyPort, extraArgs, noSandbox}), {stdio: ['ignore', 'ignore', 'pipe'], env: childEnv(process.env)});
   const address = new Promise((resolve, reject) => {
     let log = '';
     child.stderr.on('data', chunk => { log += chunk; const found = /DevTools listening on (ws:\/\/\S+)/.exec(log); if (found) resolve(found[1]); });
