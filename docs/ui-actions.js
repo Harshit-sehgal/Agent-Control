@@ -1,22 +1,24 @@
 /** What the UI can do, as three lookup tables keyed by `data-action`, form id and
  * control id. app.js owns the DOM events and dispatches here; handlers throw on
  * failure and the dispatcher turns that into one toast. */
-import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf, go} from './ui-store.js?v=8f4a73d71e';
-import {toast, closeSheet} from './ui-dialogs.js?v=8f4a73d71e';
-import {sendChat, streamGroupRun, rerun} from './ui-chat.js?v=8f4a73d71e';
-import {runWithTyping} from './run-follow.js?v=8f4a73d71e';
-import {whoosh, react} from './ui-fx.js?v=8f4a73d71e';
-import {shellActions} from './ui-shell.js?v=8f4a73d71e';
-import {conversationActions, conversationForms, conversationChanges} from './ui-conversation.js?v=8f4a73d71e';
-import {attachBusy, takeAttachments} from './ui-attach.js?v=8f4a73d71e';
-import {profileActions, profileForms, profileChanges, lookChanged, nameTyped, adoptFirstMessage} from './ui-profile.js?v=8f4a73d71e';
-import {settingsActions, settingsChanges, reloadAdminPage} from './ui-settings.js?v=8f4a73d71e';
-import {changePasswordSheet} from './ui-sheets.js?v=8f4a73d71e';
-import {adminActions, adminForms, adminChanges, modelSearchInput, modelSearchKey} from './ui-admin.js?v=8f4a73d71e';
-import {takeoverActions, takeoverForms} from './ui-takeover.js?v=8f4a73d71e';
-import {computerActions, computerForms} from './ui-computer-view.js?v=8f4a73d71e';
-import {catalogSearch} from './ui-connect.js?v=8f4a73d71e';
-import {templateActions, templateForms} from './ui-templates.js?v=8f4a73d71e';
+import {store, api, sync, setTyping, conversation, findGroup, teamKey, recentRuns, chatKeyOf, go} from './ui-store.js?v=0dd108ea41';
+import {toast, closeSheet, openSheet} from './ui-dialogs.js?v=0dd108ea41';
+import {esc} from './ui-kit.js?v=0dd108ea41';
+import {intakeCard, goalGroupName} from './ui-profile-model.js?v=0dd108ea41';
+import {sendChat, streamGroupRun, rerun} from './ui-chat.js?v=0dd108ea41';
+import {runWithTyping} from './run-follow.js?v=0dd108ea41';
+import {whoosh, react} from './ui-fx.js?v=0dd108ea41';
+import {shellActions} from './ui-shell.js?v=0dd108ea41';
+import {conversationActions, conversationForms, conversationChanges} from './ui-conversation.js?v=0dd108ea41';
+import {attachBusy, takeAttachments} from './ui-attach.js?v=0dd108ea41';
+import {profileActions, profileForms, profileChanges, lookChanged, nameTyped, adoptFirstMessage} from './ui-profile.js?v=0dd108ea41';
+import {settingsActions, settingsChanges, reloadAdminPage} from './ui-settings.js?v=0dd108ea41';
+import {changePasswordSheet} from './ui-sheets.js?v=0dd108ea41';
+import {adminActions, adminForms, adminChanges, modelSearchInput, modelSearchKey} from './ui-admin.js?v=0dd108ea41';
+import {takeoverActions, takeoverForms} from './ui-takeover.js?v=0dd108ea41';
+import {computerActions, computerForms} from './ui-computer-view.js?v=0dd108ea41';
+import {catalogSearch} from './ui-connect.js?v=0dd108ea41';
+import {templateActions, templateForms} from './ui-templates.js?v=0dd108ea41';
 
 const adminCtx = {reload: reloadAdminPage};
 const chatId = () => chatKeyOf(store.route);
@@ -87,48 +89,87 @@ export const actions = {
   ...templateActions,
 };
 
+/** Start a goal: its own new group (never Home, which holds every bot), then the goal on it, then its team through the
+ * same owner-only Check and Apply as any blueprint. If any step is refused, the group is removed again, and the goal goes
+ * with it (`removeGroup`), so a failed start leaves nothing half-made; the error says why. */
+async function startGoal({title, brief, ceilings = null, blueprint}) {
+  const group = await api('/api/groups', 'POST', {name: goalGroupName(title), description: String(brief || '').slice(0, 300)});
+  if (!group?.id) throw new Error('The goal\'s group could not be made.');
+  try {
+    const made = await api('/api/goals', 'POST', {groupId: group.id, title, brief, ...(ceilings ? {ceilings} : {})});
+    const goalId = made?.goal?.id;
+    if (!goalId) throw new Error('The goal could not be made.');
+    const at = `/api/goals/${encodeURIComponent(goalId)}`;
+    const check = await api(`${at}/blueprint/check`, 'POST', {blueprint});
+    if (!check?.ok) throw new Error(check?.problems?.[0] || 'The team could not be checked.');
+    await api(`${at}/apply`, 'POST', {blueprint, hash: check.hash});
+    return goalId;
+  } catch (error) {
+    await api(`/api/groups/${encodeURIComponent(group.id)}`, 'DELETE').catch(() => {});
+    await sync().catch(() => {});
+    throw new Error(`Nothing was made: ${error?.message || 'the goal could not be started.'}`);
+  }
+}
+
+/** The intake card the owner is looking at: what the route drafted, kept here until Apply or Cancel. */
+let intakeDraft = null;
+
+/** The Apply card (spec §4.1): the goal in the owner's words, the services it names with their rules, the team, and the
+ * defaults it assumed. Nothing exists until Apply. */
+function intakeCardHtml(card) {
+  // Each row's name and value arrive already escaped.
+  const li = (name, value) => `<li class="gl-row"><span class="gl-name">${name}</span>${value ? `<span class="gl-value">${value}</span>` : ''}</li>`;
+  const services = card.services.map(s => li(esc(s.name), esc(`${s.rules}${s.confirmed ? '' : ' (not confirmed by you yet)'}`)))
+    .concat(card.unknownSites.map(site => li(esc(site), 'No service profile covers it, so every action there asks you.')));
+  const team = card.team.map(r => li(esc(r.name), esc(r.reportsTo ? `${r.job} Reports to ${r.reportsTo}.` : r.job)));
+  return `<div class="intake-card" data-intake>
+    <p class="gl-brief">${esc(card.title)}</p>
+    <h3 class="gl-h3">Services and their rules</h3><ul class="gl-list">${services.join('') || li('None named', 'It works without a site of its own.')}</ul>
+    <h3 class="gl-h3">The team</h3><ul class="gl-list">${team.join('')}</ul>
+    <h3 class="gl-h3">Assumed</h3><ul class="gl-list">${card.assumed.map(a => li(esc(a.what), esc(a.value))).join('')}</ul>
+    ${card.problems.length ? `<p class="fld-hint" role="alert">${esc(card.problems.join(' '))}</p>` : ''}
+    <p class="fld-hint">Apply makes the goal, a group of its own and this team. Nothing sends without you.</p>
+    <div class="sheet-actions">${card.canApply ? '<button type="button" class="btn primary" data-action="intake-apply">Apply</button>' : ''}<button type="button" class="btn" data-action="intake-cancel">${card.canApply ? 'Not now' : 'Close'}</button></div>
+  </div>`;
+}
+
+const goalStartActions = {
+  'intake-apply': async () => {
+    const out = intakeDraft;
+    if (!out?.blueprint) throw new Error('That card is no longer open.');
+    const goalId = await startGoal({title: out.restated.replace(/\.$/, ''), brief: out.restated, ceilings: out.ceilings, blueprint: out.blueprint});
+    intakeDraft = null;
+    await sync();
+    closeSheet();
+    go({goal: goalId});
+    toast(`Goal started with its own chat. ${out.assumed.length} default${out.assumed.length === 1 ? '' : 's'} assumed; nothing sends without you.`);
+  },
+  'intake-cancel': () => { intakeDraft = null; closeSheet(); },
+};
+Object.assign(actions, goalStartActions);
+
 /** Submit handlers by form id. */
-/** Intake: one sentence becomes a goal. The route drafts it and checks it against the real services and ceilings; this creates
- * the goal from the draft and applies its blueprint through the ordinary owner routes, so the same rules decide as always. */
+/** Intake: one sentence becomes one Apply card. The route drafts it and checks it against the real services and ceilings;
+ * nothing is made until the card's Apply. */
 async function intakeGoal(form, values) {
   const out = await api('/api/goals/intake', 'POST', {sentence: values.sentence});
-  if (!out?.ok) throw new Error(out?.problems?.[0] || 'That sentence could not be drafted.');
-  // A goal needs a group. The first plain group is used when the workspace has one; otherwise the primary's.
-  const state = store.state;
-  const group = (state.groups || []).find(g => !(state.goals || []).some(x => x.groupId === g.id)) || (state.groups || [])[0];
-  if (!group) throw new Error('There is no group to hold the goal yet.');
-  const made = await api('/api/goals', 'POST', {groupId: group.id, title: out.restated.replace(/\.$/, ''), brief: out.restated, ceilings: out.ceilings});
-  const goalId = made?.goal?.id;
-  if (goalId) {
-    const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: out.blueprint});
-    if (check?.ok) await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: out.blueprint, hash: check.hash});
-  }
-  await sync();
-  closeSheet();
-  if (goalId) go({goal: goalId});
-  toast(`Goal created. ${out.assumed.length} default${out.assumed.length === 1 ? '' : 's'} assumed; nothing sends without you.`);
+  if (!out?.blueprint) throw new Error(out?.problems?.[0] || 'That sentence could not be drafted.');
+  intakeDraft = out;
+  openSheet(intakeCardHtml(intakeCard(out)), {title: 'Start a goal', label: 'Start a goal: the Apply card'});
 }
 
 export const forms = {
   'intake-form': (form, values) => intakeGoal(form, values),
-  // Installing a goal template (spec §10.3): its blanks are filled, its blueprint is checked, and the same Apply takes it.
+  // Installing a goal template (spec §10.3): its blanks are filled, and the same start a goal takes it, in its own group.
   'template-install-form': async (form, values) => {
     const name = form.dataset.template;
     const filled = await api(`/api/goal-templates/${encodeURIComponent(name)}/fill`, 'POST', {values});
     if (!filled?.blueprint) throw new Error(filled?.problems?.[0] || 'That template could not be filled.');
-    const state = store.state;
-    const group = (state.groups || []).find(g => !(state.goals || []).some(x => x.groupId === g.id)) || (state.groups || [])[0];
-    if (!group) throw new Error('There is no group to hold the goal yet.');
-    const made = await api('/api/goals', 'POST', {groupId: group.id, title: filled.title || name, brief: `Installed from the ${name} template.`});
-    const goalId = made?.goal?.id;
-    if (goalId) {
-      const check = await api(`/api/goals/${encodeURIComponent(goalId)}/blueprint/check`, 'POST', {blueprint: filled.blueprint});
-      if (check?.ok) await api(`/api/goals/${encodeURIComponent(goalId)}/apply`, 'POST', {blueprint: filled.blueprint, hash: check.hash});
-    }
+    const goalId = await startGoal({title: filled.title || name, brief: `Installed from the ${name} template.`, blueprint: filled.blueprint});
     await sync();
     closeSheet();
-    if (goalId) go({goal: goalId});
-    toast('Template installed. Nothing sends without you.');
+    go({goal: goalId});
+    toast('Template installed with its own chat. Nothing sends without you.');
   },
   'chat-form': async form => {
     // A file still on its way would be left behind; Send waits for it instead.

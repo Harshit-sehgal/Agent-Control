@@ -5,15 +5,15 @@
  *
  * A bot's manager is settings.reportsTo (company.js); "manager" is simply a bot
  * with reports, so any bot can become one by receiving a report. */
-import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=8f4a73d71e';
-import {firstUnusedTint} from './bot-create.js?v=8f4a73d71e';
-import {TINT_COUNT, dayLabel} from './ui-kit.js?v=8f4a73d71e';
-import {jobOf} from './ui-company.js?v=8f4a73d71e';
-import {ACTIVITY_CHIPS} from './activity-log.js?v=8f4a73d71e';
-import {grantRows} from './ui-asks.js?v=8f4a73d71e';
-import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=8f4a73d71e';
-import {scheduleRows} from './schedules.js?v=8f4a73d71e';
-import {WATCH_EVERY} from './watches.js?v=8f4a73d71e';
+import {companyBots, primaryOf, managerOf, reportsOf, teamOf} from './company.js?v=0dd108ea41';
+import {firstUnusedTint} from './bot-create.js?v=0dd108ea41';
+import {TINT_COUNT, dayLabel} from './ui-kit.js?v=0dd108ea41';
+import {jobOf} from './ui-company.js?v=0dd108ea41';
+import {ACTIVITY_CHIPS} from './activity-log.js?v=0dd108ea41';
+import {grantRows} from './ui-asks.js?v=0dd108ea41';
+import {cleanEffort, effortLabel, EFFORT_LEVELS} from './ai-presets.js?v=0dd108ea41';
+import {scheduleRows} from './schedules.js?v=0dd108ea41';
+import {WATCH_EVERY} from './watches.js?v=0dd108ea41';
 
 /** What a bot made without a job holds until the owner's first chat message
  * replaces it (the profile, the list and the chat all treat it as "no job yet"). */
@@ -386,4 +386,66 @@ export function setupChecklist(state, {agents = 0, seen = false, demo = false} =
   const items = demo ? all.filter(i => i.id !== 'model' && i.id !== 'agent') : all;
   const done = items.filter(i => i.done).length;
   return {items, done, total: items.length, complete: done === items.length};
+}
+
+/* ---------- goals ---------- */
+
+/** Every goal control (Start a goal, the goal page's buttons) calls an owner-only route, so it is drawn only for the
+ * owner; a member would get a refusal for each tap. The Pages demo has no accounts and is its own owner. */
+export const ownsGoals = (state, {demo = false} = {}) => Boolean(demo) || state?.me?.role === 'owner';
+
+/** A goal's own group is named after the goal (a group name holds 80 characters). */
+export function goalGroupName(title) {
+  const name = String(title ?? '').replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
+  return (name || 'New goal').slice(0, 80);
+}
+
+const roleName = role => { const name = String(role?.name || role?.key || '').trim(); return name ? name[0].toUpperCase() + name.slice(1) : 'A bot'; };
+
+const STEP_KINDS = ['go', 'find', 'click', 'type', 'read', 'save'];
+
+/** A service skill drafted in Settings, one step a line: `go /inbox/{thread}`, `find Order number -> order` (saves what
+ * it finds), `type Message box -> body` (types the item's `body` parameter), `click Send`. The server's `cleanSkill` is
+ * what checks it and keeps it a draft until the owner trusts it; this only turns the lines into steps and names the ones
+ * it cannot read. */
+export function skillDraft(service, {action = '', steps = '', check = ''} = {}) {
+  const problems = [], out = [];
+  String(steps ?? '').split(/\r?\n/).forEach((raw, at) => {
+    const line = raw.trim();
+    if (!line) return;
+    const [, kind, rest = ''] = /^(\S+)\s*(.*)$/.exec(line) || [];
+    if (!STEP_KINDS.includes(String(kind).toLowerCase())) { problems.push(`Line ${at + 1}: start a step with go, find, click, type, read or save.`); return; }
+    const [what, name] = rest.split(/\s*->\s*/);
+    const step = {[kind.toLowerCase()]: what.trim()};
+    if (name && kind.toLowerCase() === 'type') step.with = name.trim();
+    else if (name) step.save = name.trim();
+    out.push(step);
+  });
+  if (!out.length && !problems.length) problems.push('Write at least one step.');
+  return {skill: {service: String(service || ''), action: String(action || '').trim(), check: String(check || '').trim(), steps: out}, problems};
+}
+
+/** How long a retention window keeps things: a whole number of days, 0 (never prune) to 1825, as the server allows. */
+export function retentionDays(raw) {
+  const text = String(raw ?? '').trim();
+  if (!/^\d+$/.test(text) || Number(text) > 1825) return {ok: false, problem: 'Choose a whole number of days from 0 (keep for ever) to 1825.'};
+  return {ok: true, days: Number(text)};
+}
+
+/** The Apply card intake answers with (spec §4.1): the goal in the owner's words, each service it names with its rules,
+ * any site no service profile covers, the team it would make, and the defaults it assumed. Nothing is made until the
+ * owner applies it, and a draft the server refused says why and offers no Apply. */
+export function intakeCard(out) {
+  const roles = out?.blueprint?.roles || [];
+  const byKey = new Map(roles.map(r => [r.key, roleName(r)]));
+  const problems = (out?.problems || []).map(String);
+  return {
+    title: String(out?.restated || ''),
+    services: (out?.services || []).map(s => ({name: String(s.service || ''), rules: String(s.rules || ''), confirmed: s.rulesConfirmed === true})),
+    unknownSites: (out?.unknownSites || []).map(String),
+    team: roles.map(r => ({name: roleName(r), job: String(r.job || ''), reportsTo: r.reportsTo ? byKey.get(r.reportsTo) || null : null})),
+    assumed: (out?.assumed || []).map(a => ({what: String(a.what || ''), value: String(a.value || '')})),
+    problems,
+    canApply: out?.ok === true && !problems.length && Boolean(out?.blueprint),
+  };
 }

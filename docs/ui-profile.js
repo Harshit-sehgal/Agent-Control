@@ -5,24 +5,24 @@
  *
  * Pages repaint only when the route changes, so each in-place change (a switch, a
  * forgotten note, a picked colour) updates its own node instead. */
-import {SHAPES, COLORS, face} from './ui-face.js?v=8f4a73d71e';
-import {botStatus, botIsManager} from './ui-company.js?v=8f4a73d71e';
-import {primaryOf} from './company.js?v=8f4a73d71e';
-import {resetModelSearch} from './ui-admin.js?v=8f4a73d71e';
-import {esc, icon, field,  clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=8f4a73d71e';
-import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=8f4a73d71e';
-import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=8f4a73d71e';
-import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=8f4a73d71e';
-import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=8f4a73d71e';
-import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=8f4a73d71e';
-import {sendChat} from './ui-chat.js?v=8f4a73d71e';
-import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=8f4a73d71e';
+import {SHAPES, COLORS, face} from './ui-face.js?v=0dd108ea41';
+import {botStatus, botIsManager} from './ui-company.js?v=0dd108ea41';
+import {primaryOf} from './company.js?v=0dd108ea41';
+import {resetModelSearch} from './ui-admin.js?v=0dd108ea41';
+import {esc, icon, field,  clock, roundBtn, groupedModelSelect, effortPicker, COLOR_NAMES} from './ui-kit.js?v=0dd108ea41';
+import {botModelChoices, pickedModel, effortChoices} from './ui-connect-model.js?v=0dd108ea41';
+import {scheduleRows, scheduleTaskBody, SCHEDULE_OFTEN, scheduleChoice} from './schedules.js?v=0dd108ea41';
+import {store, api, sync, go, back, changed, onChange, findBot, groupOfBot, canWrite, isAdmin, isStaticDemo, loadLocal, saveLocal} from './ui-store.js?v=0dd108ea41';
+import {PINS_KEY, HIDDEN_KEY, ORDER_KEY} from './ui-shell.js?v=0dd108ea41';
+import {toast, confirmSheet, openSheet, askSheet, closeSheet} from './ui-dialogs.js?v=0dd108ea41';
+import {sendChat} from './ui-chat.js?v=0dd108ea41';
+import {computerPage as computerView, computerLabel, keysOwned, thumbSlot} from './ui-computer-view.js?v=0dd108ea41';
 import {
   MAX_NAME, MAX_JOB, hasJob, roleLine, teamLine, managerOptions, menuItems, deleteCopy, profileRows, profileBackRoute, memoryNotes, OUTSIDE_NOTE, lookOf, newBotDefaults, deviceOptions, accountOptions,
-  newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows,
-} from './ui-profile-model.js?v=8f4a73d71e';
-import {WATCH_EVERY} from './watches.js?v=8f4a73d71e';
-import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine,  versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=8f4a73d71e';
+  newBotPayload, canCreate, editChanges, activityUrl, activityTarget, activityDays, closeTarget, watchRows, ownsGoals,
+} from './ui-profile-model.js?v=0dd108ea41';
+import {WATCH_EVERY} from './watches.js?v=0dd108ea41';
+import {goalView, ceilingRows, outboxRows, timerRows, recordRows, recordCollections, metricRows, goalStatusLine,  versionRows, laneRows, GOAL_CONTROLS} from './ui-goal.js?v=0dd108ea41';
 
 const el = id => document.getElementById(id);
 const SHAPE_LABELS = {rounded: 'Rounded square', circle: 'Circle', hexagon: 'Hexagon', pebble: 'Pebble', drop: 'Drop', shield: 'Shield', arch: 'Arch', egg: 'Egg', blob: 'Blob', bean: 'Bean'};
@@ -487,6 +487,22 @@ export const profileActions = {
     changed();
     toast(out?.line ? String(out.line).slice(0, 200) : 'The stand-up ran.');
   },
+  // Send now on an approved or scheduled item: it skips the wait for its slot, never the approval.
+  'outbox-send': async b => {
+    const out = await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/outbox/${encodeURIComponent(b.dataset.id)}/send`, 'POST', {});
+    await sync();
+    changed();
+    toast(out?.ok ? 'Sent.' : out?.reason ? `Not sent: ${out.reason}` : 'Not sent. Its line on this page says why.', !out?.ok);
+  },
+  // Saving a working team as a goal template: its accounts and connections are left out (spec §10.3).
+  'goal-template-save': async b => {
+    const goal = (store.state?.goals || []).find(g => g.id === b.dataset.goal);
+    if (!goal?.blueprint) throw new Error('This goal has no team to save yet.');
+    const name = await askSheet('Save this team as a template', {sub: 'A short name for the template. Its accounts and connections are left out.', value: String(b.dataset.title || '').slice(0, 60), submit: 'Save'});
+    if (name === null) return;
+    const out = await api('/api/goal-templates', 'POST', {name: String(name).trim(), title: String(name).trim(), about: goal.brief || '', blueprint: goal.blueprint});
+    toast(`Saved as the template ${out?.template?.title || name}. Settings lists it with the others.`);
+  },
   // A free change's Undo: the owner's one tap, and the server refuses it when the owner has applied over the field since.
   'free-change-undo': async b => {
     await api(`/api/goals/${encodeURIComponent(b.dataset.goal)}/free-changes/${encodeURIComponent(b.dataset.id)}/undo`, 'POST', {});
@@ -653,26 +669,29 @@ export function goalPage(route) {
   if (!view) return `<section class="pg goal">${bar(back)}<div class="pg-body"><p class="pr-note">That goal is no longer here.</p></div></section>`;
   const {goal, ceilings, budget, bots} = view;
   const state = goal.status === 'active' ? 'Running' : goal.status === 'paused' ? 'Paused' : 'Archived';
+  // Every button below calls an owner-only route, so only the owner sees it; anyone else reads the page.
+  const own = ownsGoals(store.state, {demo: typeof document !== 'undefined' && isStaticDemo()}), ctl = html => (own ? html : '');
+  const group = (store.state.groups || []).find(g => g.id === goal.groupId && g.id !== 'home') || null;
   // Every ceiling is the owner's to change here: an editable row offers Change (or On/Off for a switch), and each
   // carries its backstop, so the form can refuse a value past it before the server does (spec §8, §9).
   const ceiling = ceilingRows(goal).map(row => `<li class="gl-row" data-ceiling="${esc(row.name)}">
       <span class="gl-name">${esc(row.label)}</span>
       <span class="gl-value">${row.kind === 'switch' ? (row.value ? 'On' : 'Off') : row.kind === 'minutes' ? esc(`${row.shown ?? Math.round(Number(row.value) / 60000)} min`) : row.kind === 'quiet' ? (row.value ? esc('Set') : 'None') : esc(String(row.value ?? '—'))}${row.max !== undefined ? `<small> of ${esc(String(row.max))}</small>` : ''}</span>
-      <span class="gl-acts">${row.kind === 'switch'
+      ${ctl(`<span class="gl-acts">${row.kind === 'switch'
         ? `<button class="mini" data-action="ceiling-toggle" data-goal="${esc(goal.id)}" data-name="${esc(row.name)}" data-verb="${row.value ? 'off' : 'on'}">${row.value ? 'Turn off' : 'Turn on'}</button>`
-        : `<button class="mini" data-action="ceiling-change" data-goal="${esc(goal.id)}" data-name="${esc(row.name)}" data-label="${esc(row.label)}" data-kind="${esc(row.kind)}" data-value="${esc(String(row.value ?? ''))}" data-max="${row.max !== undefined ? esc(String(row.max)) : ''}">Change</button>`}</span>
+        : `<button class="mini" data-action="ceiling-change" data-goal="${esc(goal.id)}" data-name="${esc(row.name)}" data-label="${esc(row.label)}" data-kind="${esc(row.kind)}" data-value="${esc(String(row.value ?? ''))}" data-max="${row.max !== undefined ? esc(String(row.max)) : ''}">Change</button>`}</span>`)}
     </li>`).join('');
   const outbox = outboxRows(view).map(row => `<li class="gl-row ${row.canApprove ? 'waiting' : ''}" data-item="${esc(row.id)}">
       <span class="gl-name">${esc(row.title)}</span>
       <span class="gl-value">${esc(row.words)}${row.when ? ` <small>${esc(row.when)}</small>` : ''}</span>
       ${row.lane ? `<span class="gl-lane">${esc(row.lane)}</span>` : ''}
-      ${row.canApprove ? `<span class="gl-acts"><button class="mini" data-action="outbox-approve" data-id="${esc(row.id)}">Approve</button><button class="mini" data-action="outbox-drop" data-id="${esc(row.id)}">Drop</button></span>` : ''}
+      ${ctl(row.canApprove || row.canSendNow || row.canDrop ? `<span class="gl-acts">${row.canApprove ? `<button class="mini" data-action="outbox-approve" data-id="${esc(row.id)}">Approve</button>` : ''}${row.canSendNow ? `<button class="mini" data-action="outbox-send" data-id="${esc(row.id)}" data-goal="${esc(goal.id)}">Send now</button>` : ''}${row.canDrop ? `<button class="mini" data-action="outbox-drop" data-id="${esc(row.id)}">Drop</button>` : ''}</span>` : '')}
     </li>`).join('');
   const timers = timerRows(store.state, goal.id).map(row => `<li class="gl-row" data-timer="${esc(row.id)}">
       <span class="gl-name">${esc(row.label)}</span>
       <span class="gl-value">${esc(row.countdown)}</span>
       ${row.account ? `<span class="gl-lane">${esc(row.account)}</span>` : ''}
-      <span class="gl-acts"><button class="mini" data-action="timer-now" data-id="${esc(row.id)}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(row.id)}">Cancel</button></span>
+      ${ctl(`<span class="gl-acts"><button class="mini" data-action="timer-now" data-id="${esc(row.id)}">Do it now</button><button class="mini" data-action="timer-cancel" data-id="${esc(row.id)}">Cancel</button></span>`)}
     </li>`).join('');
   const collections = recordCollections(view);
   // A collection says how many rows it holds, and when more than the page shows, it says how many are left out: a page
@@ -684,18 +703,20 @@ export function goalPage(route) {
   const metrics = metricRows(goal, {}, {}).map(m => `<li class="gl-row"><span class="gl-name">${esc(m.name)}</span><span class="gl-value">${esc(m.of)}</span></li>`).join('');
   return `<section class="pg goal" data-goal="${esc(goal.id)}">${bar(back, esc(goal.title))}<div class="pg-body">
     <p class="pr-note gl-status">${esc(goalStatusLine(view))}
-      ${goal.status === 'active' ? `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="paused">Pause it</button>`
+      ${group ? `<button class="mini" data-action="open-thread" data-id="${esc(group.id)}">Open its chat</button>` : ''}
+      ${!own ? '' : goal.status === 'active' ? `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="paused">Pause it</button>`
         : goal.status === 'paused' ? `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="active">Start it again</button>`
         : `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="active">Bring it back</button>`}
-      ${goal.status !== 'archived' ? `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="archived">Archive it</button>` : ''}
+      ${own && goal.status !== 'archived' ? `<button class="mini" data-action="goal-status" data-goal="${esc(goal.id)}" data-verb="archived">Archive it</button>` : ''}
     </p>
     <h3 class="gl-h3">Brief</h3><p class="gl-brief">${esc(goal.brief) || '<i>No brief yet.</i>'}</p>
     ${metrics ? `<h3 class="gl-h3">Metrics</h3><ul class="gl-list">${metrics}</ul>` : ''}
     <h3 class="gl-h3">The team</h3><ul class="gl-list">${bots.map(b => `<li class="gl-row" data-bot="${esc(b.id)}">
       <span class="gl-name">${esc(b.name)}</span><span class="gl-value">${esc(b.job || '')}</span>
-      <span class="gl-acts"><button class="mini" data-action="goal-lead" data-goal="${esc(goal.id)}" data-bot="${esc(b.id)}"${b.isLead ? ' disabled' : ''}>${b.isLead ? 'Leads it' : 'Make it lead'}</button></span>
+      ${own ? `<span class="gl-acts"><button class="mini" data-action="goal-lead" data-goal="${esc(goal.id)}" data-bot="${esc(b.id)}"${b.isLead ? ' disabled' : ''}>${b.isLead ? 'Leads it' : 'Make it lead'}</button></span>` : b.isLead ? '<span class="gl-acts"><small>Leads it</small></span>' : ''}
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">No bots yet.</span></li>'}</ul>
-    ${(view.movable || []).length ? `<form id="goal-move-bot-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a bot to this goal</span>
+    ${own && goal.blueprint?.roles?.length ? `<p class="pr-note"><button class="mini" data-action="goal-template-save" data-goal="${esc(goal.id)}" data-title="${esc(goal.title)}">Save this team as a template</button></p>` : ''}
+    ${own && (view.movable || []).length ? `<form id="goal-move-bot-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a bot to this goal</span>
       <select name="botId">${view.movable.map(b => `<option value="${esc(b.id)}">${esc(b.name)} — ${esc(b.from)}</option>`).join('')}</select></label>
       <p class="fld-hint">A bot works in one goal at a time. Moving it here takes it out of its other group.</p>
       <button class="mini" type="submit">Move it here</button></form>` : ''}
@@ -704,17 +725,17 @@ export function goalPage(route) {
     <h3 class="gl-h3">Timers</h3><ul class="gl-list">${timers || '<li class="gl-row"><span class="gl-name">No timers.</span></li>'}</ul>
     <h3 class="gl-h3">Blueprint versions</h3><ul class="gl-list">${versionRows(view).map(v => `<li class="gl-row" data-version="${esc(String(v.version))}">
       <span class="gl-name">${esc(v.words)}</span><span class="gl-value">${esc(String(v.at || '').slice(0, 10))}</span>
-      <span class="gl-acts"><button class="mini" data-action="blueprint-restore" data-id="${esc(String(v.version))}" data-goal="${esc(goal.id)}">Restore</button></span>
+      ${ctl(`<span class="gl-acts"><button class="mini" data-action="blueprint-restore" data-id="${esc(String(v.version))}" data-goal="${esc(goal.id)}">Restore</button></span>`)}
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">No versions yet.</span></li>'}</ul>
     <h3 class="gl-h3">Lanes</h3><ul class="gl-list">${laneRows(view).map(l => `<li class="gl-row" data-lane="${esc(l.key)}">
       <span class="gl-name">${esc(l.account)}</span><span class="gl-value">${esc(l.words)}</span>
-      <span class="gl-acts"><button class="mini" data-action="lane-toggle" data-id="${esc(l.key)}" data-goal="${esc(goal.id)}" data-verb="${esc(l.action)}">${esc(l.action === 'pause' ? GOAL_CONTROLS.pauseLane : GOAL_CONTROLS.resumeLane)}</button></span>
+      ${ctl(`<span class="gl-acts"><button class="mini" data-action="lane-toggle" data-id="${esc(l.key)}" data-goal="${esc(goal.id)}" data-verb="${esc(l.action)}">${esc(l.action === 'pause' ? GOAL_CONTROLS.pauseLane : GOAL_CONTROLS.resumeLane)}</button></span>`)}
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">No lanes.</span></li>'}</ul>
     <h3 class="gl-h3">Records</h3>${recordBlock}
-    <p class="pr-note">${goal.counts?.records || goal.counts?.notes ? `<button class="mini" data-action="goal-data-delete" data-goal="${esc(goal.id)}" data-title="${esc(goal.title)}">Delete the goal's data…</button> <small>${esc(String(goal.counts?.records || 0))} record${(goal.counts?.records || 0) === 1 ? '' : 's'}, ${esc(String(goal.counts?.notes || 0))} notebook line${(goal.counts?.notes || 0) === 1 ? '' : 's'}</small>` : ''}</p>
+    <p class="pr-note">${own && (goal.counts?.records || goal.counts?.notes) ? `<button class="mini" data-action="goal-data-delete" data-goal="${esc(goal.id)}" data-title="${esc(goal.title)}">Delete the goal's data…</button> <small>${esc(String(goal.counts?.records || 0))} record${(goal.counts?.records || 0) === 1 ? '' : 's'}, ${esc(String(goal.counts?.notes || 0))} notebook line${(goal.counts?.notes || 0) === 1 ? '' : 's'}</small>` : ''}</p>
     <p class="pr-note">The budget left today: ${esc(`${budget.modelRuns} model runs, ${budget.tokens} tokens`)}${budget.out ? ' — spent' : ''}.</p>
     <h3 class="gl-h3">Notebook</h3>
-    <form id="goal-note-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a line</span><input name="text" maxlength="500" placeholder="What the team should remember"></label><button class="mini" type="submit">Add</button></form>
+    ${own || ['admin', 'member'].includes(store.state?.me?.role) ? `<form id="goal-note-form" data-goal="${esc(goal.id)}"><label class="fld"><span class="fld-l">Add a line</span><input name="text" maxlength="500" placeholder="What the team should remember"></label><button class="mini" type="submit">Add</button></form>` : ''}
     <ul class="gl-list">${(goal.notes || []).map(n => `<li class="gl-row" data-note="${esc(n.id || '')}">
       <span class="gl-name">${esc(String(n.text || '').slice(0, 300))}</span>
       <span class="gl-value">${esc(String(n.createdAt || n.at || '').slice(0, 10))}</span>
@@ -722,10 +743,10 @@ export function goalPage(route) {
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">Nothing yet.</span></li>'}</ul>
     <h3 class="gl-h3">Free changes</h3><ul class="gl-list">${(view.freeChanges || []).map(c => `<li class="gl-row" data-free-change="${esc(c.id)}">
       <span class="gl-name">${esc(c.what)}</span><span class="gl-value">${esc(c.when)}</span>
-      <span class="gl-acts">${c.undo ? `<button class="mini" data-action="free-change-undo" data-id="${esc(c.id)}" data-goal="${esc(goal.id)}">Undo</button>` : ''}</span>
+      <span class="gl-acts">${own && c.undo ? `<button class="mini" data-action="free-change-undo" data-id="${esc(c.id)}" data-goal="${esc(goal.id)}">Undo</button>` : ''}</span>
     </li>`).join('') || '<li class="gl-row"><span class="gl-name">None yet.</span></li>'}</ul>
     <p class="pr-note gl-standup">The stand-up runs daily under its own key. ${esc(GOAL_CONTROLS.standup)}
-      <button class="mini" data-action="goal-standup" data-goal="${esc(goal.id)}">Run it now</button></p>
+      ${ctl(`<button class="mini" data-action="goal-standup" data-goal="${esc(goal.id)}">Run it now</button>`)}</p>
   </div></section>`;
 }
 

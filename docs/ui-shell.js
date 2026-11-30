@@ -5,21 +5,23 @@
  * Home is the Chats layout only. On a phone it is two sections, Bots and Threads,
  * switched by swiping; on a laptop the sidebar holds both and the chat opens on the
  * right. The lists come from ui-company.js (pure); this file is markup and events. */
-import {botRows, threadRows} from './ui-company.js?v=8f4a73d71e';
-import {face} from './ui-face.js?v=8f4a73d71e';
-import {esc, icon, stamp} from './ui-kit.js?v=8f4a73d71e';
-import {pauseBanner} from './ui-asks.js?v=8f4a73d71e';
-import {searchMessages, snippetHtml} from './message-search.js?v=8f4a73d71e';
-import {store, go, back, groups, findBot, canWrite, isAdmin, loadLocal, saveLocal, isStaticDemo, seenChats, api} from './ui-store.js?v=8f4a73d71e';
-import {setupChecklist} from './ui-profile-model.js?v=8f4a73d71e';
-import {shortcutRows} from './ui-model.js?v=8f4a73d71e';
-import {openSheet, sheetOpen} from './ui-dialogs.js?v=8f4a73d71e';
+import {botRows, threadRows} from './ui-company.js?v=0dd108ea41';
+import {face} from './ui-face.js?v=0dd108ea41';
+import {esc, icon, stamp} from './ui-kit.js?v=0dd108ea41';
+import {pauseBanner} from './ui-asks.js?v=0dd108ea41';
+import {searchMessages, snippetHtml} from './message-search.js?v=0dd108ea41';
+import {store, go, back, groups, findBot, canWrite, isAdmin, loadLocal, saveLocal, isStaticDemo, seenChats, api} from './ui-store.js?v=0dd108ea41';
+import {setupChecklist, ownsGoals} from './ui-profile-model.js?v=0dd108ea41';
+import {shortcutRows} from './ui-model.js?v=0dd108ea41';
+import {openSheet, sheetOpen} from './ui-dialogs.js?v=0dd108ea41';
 
 const el = id => document.getElementById(id);
 const DESK = '(min-width:1024px)';
 export const isDesk = () => matchMedia(DESK).matches;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SECTIONS = ['bots', 'threads'];
+// Start a goal calls owner-only routes, and the Pages demo cannot create a goal, so only a signed-in owner sees it.
+const canStartGoal = () => !isStaticDemo() && ownsGoals(store.state);
 
 const BOOK = '<path d="M6 3.5h9.5A2.5 2.5 0 0 1 18 6v12.5a2 2 0 0 1-2 2H6z"/><path d="M6 3.5v17M9.5 8h5M9.5 11.5h3"/><path d="m20.5 9.5-6.2 6.2-2.3.6.6-2.3 6.2-6.2a1.2 1.2 0 0 1 1.7 1.7z"/>';
 const svg = (inner, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -178,6 +180,7 @@ export function mountRail() {
     <div class="rail-top">
       <label class="rail-find">${icon('search', 17)}<input id="rail-q" type="search" placeholder="Search everything" aria-label="Search bots, threads and messages" autocomplete="off"></label>
       ${canWrite() ? `<button type="button" class="rail-btn" data-action="new-bot" aria-label="New bot" title="New bot: add a bot to your company">${icon('plus', 18)}</button>` : ''}
+      ${canStartGoal() ? `<button type="button" class="rail-btn" data-action="new-goal" aria-label="Start a goal" title="Start a goal: one sentence becomes a team with its own chat">${icon('target', 18)}</button>` : ''}
     </div>
     <div class="rail-list" id="rail-body"></div>
     <div class="rail-foot">
@@ -231,7 +234,7 @@ export function mountChrome() {
     <div class="ch-bar">
       <div class="ch-res" id="ch-res" hidden></div>
       ${write ? `<button type="button" class="ch-thread" data-action="new-thread" aria-label="New thread" title="New thread">${newThreadIcon(21)}<span id="ch-badge"></span></button>` : ''}
-      ${write && !isStaticDemo() ? `<button type="button" class="ch-thread" data-action="new-goal" aria-label="Start a goal" title="Start a goal">${icon('target', 21)}</button>` : ''}
+      ${canStartGoal() ? `<button type="button" class="ch-thread" data-action="new-goal" aria-label="Start a goal" title="Start a goal">${icon('target', 21)}</button>` : ''}
       <label class="ch-find">${icon('search', 20)}<input id="sq" type="search" placeholder="Search" aria-label="Search bots, threads and messages" autocomplete="off"></label>
     </div>`;
 }
@@ -355,8 +358,9 @@ export const shellActions = {
   'open-settings': () => go({settings: ''}),
   'new-bot': () => go({newBot: true}),
   'new-thread': () => go({newThread: true}),
-  // A goal from one sentence (spec §4.1): intake drafts it, and the card it returns is applied through the ordinary goal
-  // routes. The form is one field, because intake is what asks the rest.
+  // A goal from one sentence (spec §4.1): intake drafts it, and the Apply card it returns names the services, their rules
+  // and the team; only that card's Apply makes the goal, its own group and its team. The form is one field, because
+  // intake is what asks the rest.
   'new-goal': () => openSheet(`<form id="intake-form"><label class="fld"><span class="fld-l">What should the team do?</span><input name="sentence" maxlength="4000" placeholder="find 20 qualified leads a week on crm.example.com" required></label>
     <p class="fld-hint">One sentence. You will see a card naming the services, their rules and the team before anything is made.</p>
     <button type="submit" class="btn primary">Draft it</button></form>`, {title: 'Start a goal', label: 'Start a goal'}),
