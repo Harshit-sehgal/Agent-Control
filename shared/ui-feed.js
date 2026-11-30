@@ -16,7 +16,7 @@ import {setupCardOf, setupDone} from './setup.js';
 import {requestOfMessage} from './bot-browser.js';
 import {attachmentRefs, isImage, sizeLabel} from './attachments.js';
 import {esc, icon} from './ui-kit.js';
-import {inWords} from './ui-goal.js';
+import {inWords, standupState} from './ui-goal.js';
 import {laneSettings, actionWords} from './outbox.js';
 
 const isActive = status => status === 'queued' || status === 'running';
@@ -190,9 +190,7 @@ export function goalEntries(state, key, now = Date.now()) {
   }
   // The stand-up's daily time, with Move or turn off: on when its schedule waits, off otherwise. It sits where the goal
   // began, so it does not jump to the bottom of the chat every day.
-  const standup = (state.tasks || []).find(t => t.payload?.standupGoal === goal.id && ['queued', 'paused'].includes(t.status)) || null;
-  entries.push({kind: 'standup', at: goal.createdAt || new Date(now).toISOString(), goalId: goal.id,
-    standup: standup ? {on: true, time: standup.payload?.at || '', tz: standup.payload?.tz || 'UTC', next: inWords(Date.parse(standup.runAt || standup.payload?.nextAt || ''), now)} : {on: false}});
+  entries.push({kind: 'standup', at: goal.createdAt || new Date(now).toISOString(), goalId: goal.id, standup: standupState(state, goal.id, now)});
   return entries;
 }
 

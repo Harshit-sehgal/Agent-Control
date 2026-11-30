@@ -20,6 +20,7 @@ import {hasJob, modelChip} from './ui-profile-model.js';
 import {scheduleTaskBody} from './schedules.js';
 import {briefingTaskBody} from './briefing.js';
 import {feed, fileStrip} from './ui-feed.js';
+import {standupWords} from './ui-goal.js';
 import {attachButton, chipsSlot, wireAttach} from './ui-attach.js';
 import {setupCardOf, setupButton, setupDetail, setupConfirm} from './setup.js';
 import {askCard} from './ui-asks.js';
@@ -619,7 +620,7 @@ function timerEntry(entry) {
 /** The goal's stand-up line in its group chat: when it runs each day, with Move or turn off (or Turn on when it is off). */
 function standupEntry(entry) {
   const st = entry.standup || {};
-  const words = st.on ? `Stand-up daily at ${st.time || '09:00'} ${st.tz || 'UTC'}${st.next ? `, next ${st.next}` : ''}` : 'The daily stand-up is off';
+  const words = standupWords(st);
   return `<div class="cv-line cv-timer cv-standup" data-standup="${esc(entry.goalId || '')}">
     <span class="cv-timer-label">${esc(words)}</span>
     <span class="cv-timer-acts"><button class="mini" data-action="goal-standup-move" data-goal="${esc(entry.goalId || '')}">${st.on ? 'Move or turn off' : 'Turn on'}</button></span>

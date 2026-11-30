@@ -87,6 +87,36 @@ test('an approved or scheduled item has Send now on the goal page, and only the 
   assert.match(member, /Intro to Globex/, 'a member still reads the page');
 });
 
+test('the goal page offers each outbox row only the answers its flags allow, and the stand-up\'s own controls', async () => {
+  const {goalPage} = await import('../shared/ui-profile.js');
+  const {store} = await import('../shared/ui-store.js');
+  const s = state();
+  s.outboxItems = [
+    {id: 'd1', goalId: 'g1', lane: 'mail', title: 'A draft', status: 'draft', createdAt: at(NOW - 60000)},
+    {id: 'a1', goalId: 'g1', lane: 'mail', title: 'Approved', status: 'approved', createdAt: at(NOW - 50000)},
+    {id: 's1', goalId: 'g1', lane: 'mail', title: 'Scheduled', status: 'scheduled', fireAt: at(NOW + 600000), createdAt: at(NOW - 40000)},
+    {id: 'x1', goalId: 'g1', lane: 'mail', title: 'Sent', status: 'sent', createdAt: at(NOW - 30000)},
+  ];
+  store.state = s;
+  store.route = {goal: 'g1'};
+  const html = goalPage({goal: 'g1'});
+  const row = id => html.match(new RegExp(`<li class="gl-row[^"]*" data-item="${id}">[\\s\\S]*?</li>`))[0];
+  const acts = id => [...row(id).matchAll(/data-action="(outbox-[a-z]+)"/g)].map(m => m[1]).sort();
+  assert.deepEqual(acts('d1'), ['outbox-approve', 'outbox-drop', 'outbox-edit'], 'a draft can be approved, edited or dropped');
+  assert.deepEqual(acts('a1'), ['outbox-drop', 'outbox-send'], 'an approved item is never approved or edited again');
+  assert.deepEqual(acts('s1'), ['outbox-drop', 'outbox-send']);
+  assert.deepEqual(acts('x1'), [], 'a sent item has no answers');
+  // No stand-up schedule waits: the page offers Turn on.
+  assert.match(html, /data-action="goal-standup-move" data-goal="g1">Turn on</);
+  s.tasks.push({id: 'su', kind: 'bot', status: 'queued', runAt: at(NOW + 3600000), payload: {standupGoal: 'g1', at: '09:00', tz: 'UTC'}});
+  const on = goalPage({goal: 'g1'});
+  assert.match(on, /Stand-up daily at 09:00 UTC/);
+  assert.match(on, /data-action="goal-standup-move" data-goal="g1">Move or turn off</);
+  s.me = {role: 'member'};
+  const member = goalPage({goal: 'g1'});
+  assert.doesNotMatch(member, /data-action="(goal-standup-move|outbox-edit)"/, 'the stand-up and Edit are the owner\'s');
+});
+
 test('a proposed change the owner declined leaves the log, like an answered ask', async () => {
   const {feed} = await import('../shared/ui-feed.js');
   const goal = {id: 'g1', groupId: 'home', title: 'Leads', status: 'active', blueprint: {goal: {}, roles: [], playbooks: [], lanes: [], collections: []}};

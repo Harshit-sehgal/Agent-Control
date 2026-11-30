@@ -126,6 +126,16 @@ export function outboxRows(view, {now = Date.now()} = {}) {
   });
 }
 
+/** The goal's daily stand-up: on while its schedule waits (when, in which zone, how soon), off otherwise. The group
+ * chat's stand-up line and the goal page both read it, so they never disagree. */
+export function standupState(state, goalId, now = Date.now()) {
+  const task = (state?.tasks || []).find(t => t.payload?.standupGoal === goalId && ['queued', 'paused'].includes(t.status)) || null;
+  return task ? {on: true, time: task.payload?.at || '', tz: task.payload?.tz || 'UTC', next: inWords(Date.parse(task.runAt || task.payload?.nextAt || ''), now)} : {on: false};
+}
+
+/** The stand-up in words: "Stand-up daily at 09:00 UTC, next in 3 h", or that it is off. */
+export const standupWords = st => (st?.on ? `Stand-up daily at ${st.time || '09:00'} ${st.tz || 'UTC'}${st.next ? `, next ${st.next}` : ''}` : 'The daily stand-up is off');
+
 /** The batch card one lane would show: "3 drafts for sales@studio.test", with each item's own answers. */
 export const outboxCard = (view, {lane = null} = {}) => {
   const items = batchOf(view?.items || [], {lane});
