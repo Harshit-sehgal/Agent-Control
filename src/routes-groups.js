@@ -13,7 +13,7 @@ import {resolveConfig} from './ai-providers.js';
 import {pauseAll} from '../shared/runaway.js';
 import {queueGroupRun, resumeGuardedRuns, resumeGroupRun, resumeBrowserRun, decidePlan, cancelRun, coordinationState} from './coordination.js';
 import {recordBrowserRequests, denyBrowserRequest, BROWSER_TOOL_HINT} from '../shared/bot-browser.js';
-import {setGrant, setAskBasics, restorePermissions} from '../shared/asks.js';
+import {setGrant, setAskBasics, setHandsOffOutside, restorePermissions} from '../shared/asks.js';
 import {applyPreset} from '../shared/presets.js';
 import {setLimits} from '../shared/limits.js';
 import {addAskCards, notifyAsks} from './ask-cards.js';
@@ -311,6 +311,14 @@ export function groupRoutes(router) {
   router.add('POST', '/api/permissions/restore', 'owner', async c => {
     const b = await c.body();
     return c.store.update(s => restorePermissions(s, b));
+  });
+
+  // "Also after a bot has read outside content": {on: true|false}. With Hands-off on, sends, posts and connector
+  // writes then go without asking in runs that read pages, connector data, outside events or marked chat or memory.
+  // The owner's alone, like the presets: it decides whether a page a bot reads could make it publish.
+  router.add('POST', '/api/permissions/hands-off-outside', 'owner', async c => {
+    const b = await c.body();
+    return c.store.update(s => setHandsOffOutside(s, b?.on));
   });
 
   // Whether every bot asks before opening a page or reading a connected app: {ask: true|false}.

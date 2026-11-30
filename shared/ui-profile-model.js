@@ -381,7 +381,7 @@ export function setupChecklist(state, {agents = 0, seen = false, demo = false} =
     {id: 'agent', label: 'Pair this computer so bots can open pages', done: Number(agents) > 0 || providers.some(p => p?.kind === 'local-cli'), go: {settings: 'agents'}},
     {id: 'task', label: `Send ${primary?.name || 'a bot'} a first task, or make a bot`, done: sent, go: primary ? {bot: primary.id} : {newBot: true}},
     {id: 'connect', label: 'Connect an app', done: (state?.connectors || []).length > 0, go: {settings: 'conn'}},
-    {id: 'perm', label: 'Choose what bots may do without asking', done: Boolean(seen) || (state?.grants || []).length > 0 || Boolean(state?.askBasics) || state?.handsOff === true, go: {settings: 'perm'}},
+    {id: 'perm', label: 'Choose what bots may do without asking', done: Boolean(seen) || (state?.grants || []).length > 0 || Boolean(state?.askBasics) || state?.handsOff === true || state?.handsOffOutside === true, go: {settings: 'perm'}},
   ];
   const items = demo ? all.filter(i => i.id !== 'model' && i.id !== 'agent') : all;
   const done = items.filter(i => i.done).length;

@@ -26,7 +26,7 @@ import {simulateGroup} from './group-simulator.js';
 import {BUSY_STATUSES} from './run-state.js';
 import {botSettings} from './bot-settings.js';
 import {denyBrowserRequest} from './bot-browser.js';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, setHandsOffOutside, restorePermissions} from './asks.js';
 import {applyPreset} from './presets.js';
 import {setLimits} from './limits.js';
 import {activityPage} from './activity-log.js';
@@ -386,6 +386,7 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   // The owner answers an ask, and sets what a bot may do without asking.
   if ((m = path.match(/^\/api\/asks\/([a-z0-9-]+)$/)) && method === 'POST') { const r = answerAskLocal(state, m[1], body?.answer, body?.until ?? null); save(state); return r; }
   if (path === '/api/permissions/basics' && method === 'POST') { const r = setAskBasics(state, body?.ask); save(state); return r; }
+  if (path === '/api/permissions/hands-off-outside' && method === 'POST') { const r = setHandsOffOutside(state, body?.on); save(state); return r; }
   if (path === '/api/permissions/preset' && method === 'POST') { const r = applyPreset(state, body?.preset); save(state); return r; }
   if (path === '/api/permissions/restore' && method === 'POST') { const r = restorePermissions(state, body); save(state); return r; }
   if (path === '/api/limits' && method === 'POST') { const r = setLimits(state, body); save(state); return r; }

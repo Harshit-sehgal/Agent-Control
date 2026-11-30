@@ -64,7 +64,7 @@ const tagHash = value => crypto.createHash('sha1').update(value).digest('base64u
 /** Keys the browser snapshot may carry. An allowlist: a key added to the document later stays server-side until
  * someone decides the browser needs it. Triggers, held sends and the activity log are deliberately absent. */
 export const SNAPSHOT_KEYS = ['createdAt', 'ai', 'askBasics', 'asks', 'browserRequests', 'chats', 'connectors', 'events', 'goals', 'grants',
-  'goalRecords', 'groupMessages', 'groupRuns', 'groups', 'guard', 'handsOff', 'limits', 'memory', 'outboxItems', 'runs', 'schedulesPaused', 'settings',
+  'goalRecords', 'groupMessages', 'groupRuns', 'groups', 'guard', 'handsOff', 'handsOffOutside', 'limits', 'memory', 'outboxItems', 'runs', 'schedulesPaused', 'settings',
   'tasks', 'templates', 'usage', 'version', 'watches'];
 export function snapshotOf(doc) {
   const s = {};

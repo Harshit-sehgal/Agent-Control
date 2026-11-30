@@ -4,35 +4,35 @@
  * not reimplemented here: they come from the same `workflow.js` + `core.js`
  * modules the Node server uses, so the demo and the real dashboard cannot drift.
  */
-import {briefingMessage} from './briefing.js?v=1e9f7ed34f';
-import {laneSettings, batchCard, answerItem} from './outbox.js?v=1e9f7ed34f';
-import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=1e9f7ed34f';
-import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=1e9f7ed34f';
-import {intake} from './intake.js?v=1e9f7ed34f';
-import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=1e9f7ed34f';
-import {publicProfile} from './services.js?v=1e9f7ed34f';
-import {addTemplate, removeTemplate} from './templates.js?v=1e9f7ed34f';
-import {initialState, cleanText} from './core.js?v=1e9f7ed34f';
-import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=1e9f7ed34f';
-import {RETENTION_DEFAULTS} from './retention.js?v=1e9f7ed34f';
-import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=1e9f7ed34f';
-import {addChatMessages, clearChat, markLearned} from './chats.js?v=1e9f7ed34f';
-import {searchMessages, MAX_SEARCH_QUERY, SEARCH_RESULTS} from './message-search.js?v=1e9f7ed34f';
-import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=1e9f7ed34f';
-import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=1e9f7ed34f';
-import {createThread, titleFrom} from './threads.js?v=1e9f7ed34f';
-import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=1e9f7ed34f';
-import {simulateGroup} from './group-simulator.js?v=1e9f7ed34f';
-import {BUSY_STATUSES} from './run-state.js?v=1e9f7ed34f';
-import {botSettings} from './bot-settings.js?v=1e9f7ed34f';
-import {denyBrowserRequest} from './bot-browser.js?v=1e9f7ed34f';
-import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, restorePermissions} from './asks.js?v=1e9f7ed34f';
-import {applyPreset} from './presets.js?v=1e9f7ed34f';
-import {setLimits} from './limits.js?v=1e9f7ed34f';
-import {activityPage} from './activity-log.js?v=1e9f7ed34f';
-import {withLocalLock} from './locks.js?v=1e9f7ed34f';
-import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=1e9f7ed34f';
-import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=1e9f7ed34f';
+import {briefingMessage} from './briefing.js?v=f95e51a2a7';
+import {laneSettings, batchCard, answerItem} from './outbox.js?v=f95e51a2a7';
+import {emptyBlueprint, validateBlueprint, blueprintDiff, sortDiff, blueprintHash} from './blueprints.js?v=f95e51a2a7';
+import {ceilingsOf, refuseCeiling, ceilingChanges, standupKey, refuseMove} from './goals.js?v=f95e51a2a7';
+import {intake} from './intake.js?v=f95e51a2a7';
+import {BUILT_IN_GOAL_TEMPLATES, fillTemplate} from './goal-templates.js?v=f95e51a2a7';
+import {publicProfile} from './services.js?v=f95e51a2a7';
+import {addTemplate, removeTemplate} from './templates.js?v=f95e51a2a7';
+import {initialState, cleanText} from './core.js?v=f95e51a2a7';
+import {migrate, addGroup, addBot, updateBot, updateGroup, removeBot, removeGroup, updateRetention} from './workflow.js?v=f95e51a2a7';
+import {RETENTION_DEFAULTS} from './retention.js?v=f95e51a2a7';
+import {enqueueTask, retryTask, cancelTask, fillScheduleZones} from './tasks.js?v=f95e51a2a7';
+import {addChatMessages, clearChat, markLearned} from './chats.js?v=f95e51a2a7';
+import {searchMessages, MAX_SEARCH_QUERY, SEARCH_RESULTS} from './message-search.js?v=f95e51a2a7';
+import {publicMemory, rememberFromOwner, addRules, editRule, removeRule, bookKeyOfRule, forgetChat, forgetRulebook, botKey, COMPANY_KEY, setRuleEnabled, feedbackOn} from './memory.js?v=f95e51a2a7';
+import {summonableGuests, chatKeyFor, chatIsBusy} from './coordination.js?v=f95e51a2a7';
+import {createThread, titleFrom} from './threads.js?v=f95e51a2a7';
+import {pauseAll, resumeGuard, noteBotWork, paused as botsPaused} from './runaway.js?v=f95e51a2a7';
+import {simulateGroup} from './group-simulator.js?v=f95e51a2a7';
+import {BUSY_STATUSES} from './run-state.js?v=f95e51a2a7';
+import {botSettings} from './bot-settings.js?v=f95e51a2a7';
+import {denyBrowserRequest} from './bot-browser.js?v=f95e51a2a7';
+import {answerAsk, expireAsks, orphanAsks, setGrant, setAskBasics, setHandsOffOutside, restorePermissions} from './asks.js?v=f95e51a2a7';
+import {applyPreset} from './presets.js?v=f95e51a2a7';
+import {setLimits} from './limits.js?v=f95e51a2a7';
+import {activityPage} from './activity-log.js?v=f95e51a2a7';
+import {withLocalLock} from './locks.js?v=f95e51a2a7';
+import {addWatch, setWatchOn, removeWatch, publicWatch} from './watches.js?v=f95e51a2a7';
+import {base64Bytes, sniffType, cleanFileName, DEMO_MAX_FILE_BYTES, DEMO_MAX_STORED, MAX_FILE_BYTES} from './attachments.js?v=f95e51a2a7';
 
 const KEY = 'agent-control-ghpages-v1';
 const now = () => new Date().toISOString();
@@ -386,6 +386,7 @@ async function localApiUnlocked(path, method = 'GET', body = {}) {
   // The owner answers an ask, and sets what a bot may do without asking.
   if ((m = path.match(/^\/api\/asks\/([a-z0-9-]+)$/)) && method === 'POST') { const r = answerAskLocal(state, m[1], body?.answer, body?.until ?? null); save(state); return r; }
   if (path === '/api/permissions/basics' && method === 'POST') { const r = setAskBasics(state, body?.ask); save(state); return r; }
+  if (path === '/api/permissions/hands-off-outside' && method === 'POST') { const r = setHandsOffOutside(state, body?.on); save(state); return r; }
   if (path === '/api/permissions/preset' && method === 'POST') { const r = applyPreset(state, body?.preset); save(state); return r; }
   if (path === '/api/permissions/restore' && method === 'POST') { const r = restorePermissions(state, body); save(state); return r; }
   if (path === '/api/limits' && method === 'POST') { const r = setLimits(state, body); save(state); return r; }

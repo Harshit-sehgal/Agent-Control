@@ -44,7 +44,7 @@ import {addChatMessages} from '../shared/chats.js';
 import {notesToKeep, stripNoteBlocks} from '../shared/notebook.js';
 import {assertContractOutput} from '../shared/contracts.js';
 import {recordBrowserRequests,stripBrowserBlocks,isSearchPage,parseBrowserRequests,MAX_BROWSER_DEPTH,OPEN_REQUEST_STATUSES} from '../shared/bot-browser.js';
-import {orphanAsks,openSigninAsk,signinDeclined} from '../shared/asks.js';
+import {orphanAsks,openSigninAsk,signinDeclined,outsideRead} from '../shared/asks.js';
 import {browserAccountOf,onSite} from '../shared/browser-accounts.js';
 import {addAskCards,notifyAsks} from './ask-cards.js';
 import {signinSites,signinNotice} from './health-watch.js';
@@ -452,10 +452,11 @@ async function runGroupInner(store,id,executor){
         const conn=off?{text:'',calls:[],lines:[],asks:[]}:recordConnectorCalls(s,{bot,run:live,chatKey:live.chatKey||`team-${live.groupId}`,output:body,unattended:Boolean(live.unattended),declined:live.declinedAsks||[],blockedByPage:browsed.records.length>0,makeId:randomUUID,now:stamp()});
         newAsks=[...browsed.asks,...conn.asks];
         // The reply's `note` blocks, for the goal's notebook (spec §9.1). Kept after this update writes, because
-        // `addNote` writes a row of its own; whether the line is outside text is decided here, from what the run has read.
+        // `addNote` writes a row of its own; whether the line is outside text is decided here, from what the run has read:
+        // the same marks the send guard reads (an outside event, pages and connector data of any turn, marked chat or memory).
         if(!off&&!declinedTurn&&live.goalId){
           const lines=notesToKeep(body);
-          if(lines.length)notebook.push({goalId:live.goalId,lines,fromOutside:Boolean(live.outsideRead||live.outsideMemory||live.readOldChat||browsed.records.length||conn.calls.length)});
+          if(lines.length)notebook.push({goalId:live.goalId,lines,fromOutside:outsideRead(s,{runId:id,chatKey:live.chatKey||`team-${live.groupId}`,botId:bot.id,outsideInput:live.outsideInput===true})||browsed.records.length>0||conn.calls.length>0});
         }
         // A lead's `blueprint` block becomes the change card in the goal's group chat, and the document never reaches the
         // chat text (spec §10.2 step 2). Only a goal's group carries one.

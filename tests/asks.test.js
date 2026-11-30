@@ -37,7 +37,7 @@ test('which actions ask and which never do', () => {
   assert.equal(isAskAction('connector.gmail.read'), true);
   assert.equal(isAskAction('connector.gmail.write'), true);
   assert.equal(isAskAction('connector.gmail.admin'), false);
-  assert.equal(isAskAction('publish.post'), false, 'no automated publishing exists');
+  assert.equal(isAskAction('publish.post'), false, 'publish.post is not an ask action: a post is the `post` ask');
   for (const action of ['bot.ask', 'bot.create', 'schedule.set']) assert.equal(isBasicKit(action), true, action);
   assert.deepEqual([...BASIC_KIT].sort(), ['bot.ask', 'bot.create', 'schedule.set']);
   for (const action of ASK_ACTIONS) assert.equal(isBasicKit(action), false, action);

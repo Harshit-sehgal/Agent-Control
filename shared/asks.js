@@ -14,8 +14,9 @@
  *
  * An Always allow may end (`until`, an ISO time): after it the grant is no answer at all, so the bot asks
  * again, and the next load sweeps it. `state.handsOff` is the owner's Hands-off switch (presets.js): with it,
- * a send, a post or a connector write that has no rule goes without asking, on every site. A rule the owner
- * set (Ask each time, Deny) still wins, and a payment or a delete still asks.
+ * a send, a post or a connector write that has no rule goes without asking, on every site, in a run that read
+ * nothing from outside; `state.handsOffOutside` extends it to runs that did. A rule the owner set (Ask each time,
+ * Deny) still wins, above a goal's Send without asking too, and a payment or a delete still asks.
  *
  * The basic kit (ask a bot, make a bot, set a schedule) is never asked about;
  * its limits are checkpoints and the runaway guard. Basic access (open a web page, read a connected app) is
@@ -174,15 +175,41 @@ export function setHandsOff(state, on, now = iso()) {
   return {handsOff: on};
 }
 
-/** Put permissions back the way an Undo snapshot says: `{askBasics?, handsOff?, grants?: [{botId, action, scope,
- * choice|null, until?}]}`. A null choice removes the rule. Each grant goes through setGrant, so a restore can never
+/** The owner's second Hands-off switch, "Also after a bot has read outside content": with it and Hands-off both on,
+ * Hands-off also covers a run that read a page, a connector result, an outside event, or marked chat or memory. Off
+ * by default; a rule the owner set still wins, and payments and deletes still ask. Logged like a grant change. */
+export function setHandsOffOutside(state, on, now = iso()) {
+  if (typeof on !== 'boolean') fail('Say true or false.');
+  state.handsOffOutside = on;
+  logActivity(state, {kind: 'perm', text: on ? 'Hands-off now also covers bots that have read a web page, an app or an outside message.' : 'Bots that have read a web page, an app or an outside message ask again before sending, posting or changing a connected app.', now});
+  return {handsOffOutside: on};
+}
+
+/** Put a goal's Send without asking where an Undo says it was. The owner's alone (the routes that reach it are), and
+ * logged as a goal change like the ceilings route. */
+export function setGoalSendWithoutAsking(state, goalId, on, now = iso()) {
+  const goal = (state.goals || []).find(g => g?.id === goalId);
+  if (!goal || (goal.ceilings?.sendWithoutAsking === true) === on) return false;
+  goal.ceilings = {...(goal.ceilings || {}), sendWithoutAsking: on};
+  goal.updatedAt = now;
+  logActivity(state, {kind: 'goal', text: `${goal.title ? `"${cleanText(goal.title, 80)}"` : 'A goal'}: Send without asking is ${on ? 'on' : 'off'}.`, now});
+  return true;
+}
+
+/** Put permissions back the way an Undo snapshot says: `{askBasics?, handsOff?, handsOffOutside?, goals?: [{goalId,
+ * sendWithoutAsking}], grants?: [{botId, action, scope, choice|null, until?}]}`. A null choice removes the rule. Each grant goes through setGrant, so a restore can never
  * hold what a grant cannot (an every-site payment Always allow); an end already past removes the rule. */
 export function restorePermissions(state, undo, now = iso()) {
   if (!undo || typeof undo !== 'object') fail('Send what to put back.');
   if ('grants' in undo && !Array.isArray(undo.grants)) fail('Grants must be a list.');
-  for (const key of ['askBasics', 'handsOff']) if (key in undo && typeof undo[key] !== 'boolean') fail('Say true or false.');
+  if ('goals' in undo && !Array.isArray(undo.goals)) fail('Goals must be a list.');
+  for (const key of ['askBasics', 'handsOff', 'handsOffOutside']) if (key in undo && typeof undo[key] !== 'boolean') fail('Say true or false.');
+  const goals = (undo.goals || []).slice(0, 200);
+  if (goals.some(g => typeof g?.sendWithoutAsking !== 'boolean')) fail('Say true or false.');
   if ('askBasics' in undo && Boolean(state.askBasics) !== undo.askBasics) setAskBasics(state, undo.askBasics, now);
   if ('handsOff' in undo && Boolean(state.handsOff) !== undo.handsOff) setHandsOff(state, undo.handsOff, now);
+  if ('handsOffOutside' in undo && Boolean(state.handsOffOutside) !== undo.handsOffOutside) setHandsOffOutside(state, undo.handsOffOutside, now);
+  for (const g of goals) setGoalSendWithoutAsking(state, String(g.goalId ?? ''), g.sendWithoutAsking, now);
   for (const g of (undo.grants || []).slice(0, 500)) {
     const botId = String(g?.botId ?? ''), action = String(g?.action ?? ''), scope = String(g?.scope ?? '');
     const gone = g?.choice === null || g?.choice === undefined || (g.until && grantEnded(g, now));
@@ -191,7 +218,7 @@ export function restorePermissions(state, undo, now = iso()) {
     state.grants = (state.grants || []).filter(x => !sameGrant(x, botId, action, scope));
     if (state.grants.length !== before) logActivity(state, {botId, kind: 'perm', text: `${botNameOf(state, botId)}'s rule to ${verbOf(action, scope)} was removed.`, now});
   }
-  return {askBasics: Boolean(state.askBasics), handsOff: Boolean(state.handsOff)};
+  return {askBasics: Boolean(state.askBasics), handsOff: Boolean(state.handsOff), handsOffOutside: state.handsOffOutside === true};
 }
 
 /** The owner's switch: `ask` true makes every bot ask before it opens a page or reads a connected app, as
@@ -232,10 +259,11 @@ export function verdict(state, bot, action, target = '', {readPrivate = false, o
   // A payment Deny with no site covers every site; otherwise the site's own grant, then the every-site one.
   const everywhere = action === 'spend' && scope ? grantFor(state, bot?.id, action, '', now) : null;
   const choice = (umbrella && grantFor(state, bot?.id, umbrella, scope, now) === 'deny') || everywhere === 'deny' ? 'deny' : grantFor(state, bot?.id, action, scope, now) ?? everywhere;
-  // A goal's ceilings decide sending without asking, above a chat grant and above Hands-off. A Deny still wins, and a
-  // payment or a delete is not something a ceiling covers.
+  // A goal's ceilings decide sending without asking, above a chat Always allow and above Hands-off. Its Send without
+  // asking is the owner's choice, so it covers a run that read outside text too. A rule the owner set for this site
+  // (Deny, Ask each time) still wins, and a payment or a delete is not something a ceiling covers.
   const goalSay = goalCeiling(state, goalId, action);
-  if (goalSay && choice !== 'deny') return {verdict: goalSay, scope};
+  if (goalSay && choice !== 'deny' && choice !== 'ask') return {verdict: goalSay, scope};
   if (choice === 'always') return {verdict: 'allow', scope};
   if (choice === 'deny') {
     const name = bot?.name || 'this bot';
@@ -247,10 +275,13 @@ export function verdict(state, bot, action, target = '', {readPrivate = false, o
   // `askBasics` is the owner's switch to have even these asked (Settings → Permissions).
   if (choice === null && !state?.askBasics && isBasicAccess(action) && !readPrivate) return {verdict: 'allow', scope};
   // Hands-off: the owner chose to let sends, posts and connector writes go with no rule (Settings → Permissions).
-  // A run an outside event started (`outside`) read text no owner wrote, so Hands-off does not cover it: it asks.
-  // `tainted`: the run has read something from outside (a connector result, a page, an outside event). Its text may
-  // have been written by someone else, so a send or write asks even with Hands-off on.
-  if (choice === null && state?.handsOff === true && !outside && !readPrivate && !tainted && handsOffCovers(action)) return {verdict: 'allow', scope};
+  // A run an outside event started (`outside`) read text no owner wrote, so by default Hands-off does not cover it: it
+  // asks. `tainted`: the run has read something from outside (a connector result, a page, an outside event). Its text
+  // may have been written by someone else, so a send or write asks even with Hands-off on. `readPrivate`: it read the
+  // owner's private data, which a write elsewhere could carry off. The owner may lift all three with "Also after a bot
+  // has read outside content" (`handsOffOutside`): automated publishing is the owner's choice.
+  const clean = !outside && !readPrivate && !tainted;
+  if (choice === null && state?.handsOff === true && (clean || state?.handsOffOutside === true) && handsOffCovers(action)) return {verdict: 'allow', scope};
   return {verdict: 'ask', scope};
 }
 
