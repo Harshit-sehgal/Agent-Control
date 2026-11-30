@@ -31,6 +31,36 @@ export function checkBlueprint(s, goal, next) {
   return {ok: ops.ok, problems: ops.problems || [], ops: ops.ops || []};
 }
 
+/** The browser account and connections a role names, as the bot settings the owner's Edit page writes: ids of things that
+ * exist now (a blueprint may name them by id or by name). `previous` is the role as the live blueprint had it: a field the
+ * blueprint did not move is left alone, so an account the owner chose on the Edit page since is never put back by an
+ * unrelated job edit. Fails with the Edit page's own sentence for one that does not exist. */
+function roleAccess(s, role, previous = null) {
+  const out = {};
+  const moved = field => role[field] !== undefined && JSON.stringify(role[field]) !== JSON.stringify(previous?.[field]);
+  if (moved('browserAccount')) {
+    if (role.browserAccount === null || role.browserAccount === '') out.browserAccount = null;
+    else {
+      const account = (s.browserAccounts || []).find(a => a.id === role.browserAccount || a.name === role.browserAccount);
+      if (!account) refuse("That browser account does not exist. Choose one in Settings → Local agents, or use the computer's own browser.", 400);
+      out.browserAccount = account.id;
+    }
+  }
+  if (moved('connections')) {
+    if (role.connections === null) out.connections = null;
+    else {
+      const ids = [];
+      for (const named of Array.isArray(role.connections) ? role.connections : []) {
+        const connector = (s.connectors || []).find(c => c.id === named || c.name === named);
+        if (!connector) refuse(`That connection does not exist: ${named}. Choose one in Settings → Connectors.`, 400);
+        ids.push(connector.id);
+      }
+      out.connections = [...new Set(ids)].slice(0, 20);
+    }
+  }
+  return out;
+}
+
 /** Apply `next` to the goal inside the caller's store update. `ops` is the checked bot operations (computed here when not
  * given). Mutates `s`; returns `{applied, version}`. Logging is the caller's: an Apply and a free change say different
  * things. */
@@ -49,16 +79,26 @@ export function applyBlueprintIn(s, store, goalId, next, {ops = null} = {}) {
   const liveGroup = s.groups.find(g => g.id === live.groupId);
   const idByKey = new Map();
   const applied = [];
+  // Each role's account and connections are resolved before anything moves, so a missing one leaves the team untouched.
+  const before = new Map((live.blueprint?.roles || []).map(r => [r?.key, r]));
+  const access = new Map(ops.filter(op => op.op !== 'retire').map(op => [op.role.key, roleAccess(s, op.role, op.op === 'create' ? null : before.get(op.role.key))]));
   for (const op of ops) {
     if (op.op === 'update') {
       const bot = liveGroup.bots.find(b => b.id === op.botId);
-      if (bot) { bot.instructions = String(op.role.job).slice(0, 4000); idByKey.set(op.role.key, bot.id); applied.push({op: 'update', botId: bot.id}); }
+      if (bot) {
+        bot.instructions = String(op.role.job).slice(0, 4000);
+        const given = access.get(op.role.key);
+        if (Object.keys(given).length) bot.settings = {...(bot.settings || {}), ...given};
+        idByKey.set(op.role.key, bot.id);
+        applied.push({op: 'update', botId: bot.id});
+      }
     } else if (op.op === 'create') {
       // Checked again inside the update: a bot made elsewhere since the check must not share the new id.
       if (s.groups.some(g => (g.bots || []).some(b => b.id === op.role.key))) refuse(`The role \`${op.role.key}\` has the id of a bot that already exists. Give the role another key.`);
       const made = roleToBot(op.role, {idByKey, groupId: liveGroup.id});
-      // Only a role's own words and manager: no permission comes from a blueprint.
-      liveGroup.bots.push({id: made.id, name: made.name, instructions: made.instructions, type: 'custom', settings: made.settings});
+      // A role's own words, manager, browser account and connections (checked to exist, as the Edit page checks them): no
+      // permission comes from a blueprint.
+      liveGroup.bots.push({id: made.id, name: made.name, instructions: made.instructions, type: 'custom', settings: {...made.settings, ...access.get(op.role.key)}});
       idByKey.set(op.role.key, made.id);
       applied.push({op: 'create', botId: made.id});
     } else if (op.op === 'retire') {
