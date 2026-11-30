@@ -50,8 +50,8 @@ test('the intake card names the services, their rules and the team, and nothing 
   const card = intakeCard(out);
   assert.equal(card.title, 'Find 20 qualified leads a week on crm.example.com.');
   assert.deepEqual(card.services, [{name: 'crm', rules: 'Ten messages a day.', confirmed: true}]);
-  assert.deepEqual(card.team.map(r => r.name), ['Lead', 'Worker']);
-  assert.equal(card.team[1].reportsTo, 'Lead');
+  assert.deepEqual(card.team.map(r => r.name), ['lead', 'worker'], 'the names Apply gives the bots');
+  assert.equal(card.team[1].reportsTo, 'lead');
   assert.ok(card.assumed.some(a => a.what === 'Sending'));
   assert.equal(card.canApply, true);
   assert.deepEqual(card.problems, []);

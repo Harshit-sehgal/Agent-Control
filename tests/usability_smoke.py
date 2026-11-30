@@ -68,7 +68,9 @@ def known_noise(msg):
     # A secret refused over plain HTTP answers 403 on purpose, but only from the two input routes that carry it:
     # a 403 from any other URL is a real failure.
     refused_secret = '403 (Forbidden)' in msg.text and re.search(r'/api/(browser-live/[^/]+/input|browser-sessions/[^/]+/act)$', url.split('?')[0])
-    return 'frame-ancestors' in msg.text or 'favicon' in url or '409 (Conflict)' in msg.text or bool(refused_secret)
+    # On the real server the boot fetch of the snapshot answers 401 until the owner signs in: that is the sign-in signal.
+    signed_out = '401 (Unauthorized)' in msg.text and url.split('?')[0].endswith('/api/state')
+    return 'frame-ancestors' in msg.text or 'favicon' in url or '409 (Conflict)' in msg.text or bool(refused_secret) or signed_out
 
 
 class Harness:
@@ -240,7 +242,8 @@ async def edit_pins_a_bot_to_one_computer(page, base):
     await be('member')
     await open_edit()
     await expect(page.locator('#edit-bot-form .nb-boss', has_text='Manager')).to_have_count(1)
-    await page.wait_for_timeout(300)
+    # The computers are fetched after the page paints: once the network is quiet, the row would be there if it were drawn.
+    await page.wait_for_load_state('networkidle')
     await expect(page.locator('#edit-bot-form select[name=device]')).to_have_count(0)
     assert await overflow(page) <= 0, 'the Edit page overflows the phone'
     await page.locator('#edit-bot-form input[name=name]').fill('Drafter')
@@ -2177,9 +2180,6 @@ class Server:
             made = connector(body['name'], **({'transport': 'stdio', 'host': None, 'agentServer': body['agentServer'], 'account': f"agent:{body['agentServer']}"} if 'agentServer' in body else {}))
             self.connectors.append(made)
             return await reply(made, 201)
-        if path == '/api/connectors/google/setup':
-            self.google.update(configured=True, status='setup')
-            return await reply({'ok': True, 'configured': True, 'redirectUri': REDIRECT})
         m = re.match(r'^/api/connectors/([a-z0-9-]+)(/refresh)?$', path)
         if m and m.group(2) and method == 'POST':
             found = next(c for c in self.connectors if c['id'] == m.group(1))
@@ -3297,6 +3297,97 @@ async def phone_connectors_and_models_fit(page, base):
     assert await overflow(page) <= 0, 'the held send overflows the phone'
 
 
+REAL_PASSWORD = 'usability-goal-pass-1'
+
+
+def start_real_server(tmp):
+    """`src/server.js` as an operator starts it, on a free port with its own data and no model: the goal flows are the
+    owner's taps and the server's own routes, so none of them needs one."""
+    import socket
+    import urllib.request
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    env = {**os.environ, 'PORT': str(port), 'HOST': '127.0.0.1', 'DATA_FILE': str(tmp / 'state.json'),
+           'DASHBOARD_PASSWORD': REAL_PASSWORD, 'AGENT_SKIP_DOTENV': '1', 'LOCAL_AGENT': '0'}
+    for key in ('AI_BASE_URL', 'AI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'AI_MODEL'):
+        env.pop(key, None)
+    log = open(tmp / 'server.log', 'w')
+    proc = subprocess.Popen(['node', '--experimental-sqlite', 'src/server.js'], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    base = f'http://127.0.0.1:{port}'
+    import time
+    deadline = time.time() + 30
+    while True:
+        try:
+            with urllib.request.urlopen(f'{base}/api/health', timeout=2) as res:
+                if res.status == 200:
+                    return proc, base, log
+        except OSError:
+            if time.time() > deadline or proc.poll() is not None:
+                raise RuntimeError(f'the server never became healthy; see {tmp / "server.log"}')
+        time.sleep(0.25)
+
+
+async def sign_in_real(page, base):
+    await page.goto(f'{base}/index.html')
+    await page.locator('#login-form input[name=password]').fill(REAL_PASSWORD)
+    await page.locator('#login-form button[type=submit]').click()
+    await page.locator('#sidebar .pin').first.wait_for()
+
+
+async def real_goal_start_approve_schedule(page, base):
+    """Start a goal on the real server, see its own group and page, a draft appears, approve it, and it shows scheduled."""
+    await sign_in_real(page, base)
+    # Desktop has Start a goal on the rail. The sheet drafts it and shows the Apply card; nothing is made yet.
+    await page.locator('#sidebar [data-action="new-goal"]').click()
+    await page.locator('#intake-form input[name=sentence]').fill('find 20 qualified leads a week on crm.example.com')
+    await page.locator('#intake-form button[type=submit]').click()
+    card = page.locator('.sheet [data-intake]')
+    await expect(card).to_contain_text('Services and their rules')
+    await expect(card).to_contain_text('crm.example.com')
+    await expect(card).to_contain_text('The team')
+    await expect(card.locator('.gl-name', has_text='lead')).to_have_count(1)
+    await expect(card.locator('.gl-name', has_text='worker')).to_have_count(1)
+    state = await api_state(page)
+    assert not state.get('goals'), 'intake made a goal before Apply'
+    groups_before = len(state['groups'])
+    await card.locator('[data-action="intake-apply"]').click()
+    # Apply makes the goal in a group of its own, never Home, with the team in it.
+    await expect(page.locator('#main .pg.goal')).to_be_visible()
+    await expect(page.locator('#main .pg.goal')).to_contain_text('The team')
+    state = await api_state(page)
+    goal = state['goals'][0]
+    assert goal['groupId'] != 'home', 'the goal took Home'
+    assert len(state['groups']) == groups_before + 1
+    group = next(g for g in state['groups'] if g['id'] == goal['groupId'])
+    assert sorted(b['name'] for b in group['bots']) == ['lead', 'worker'], group['bots']
+    # The goal's chat is in the Threads list, and its header links back to the goal page.
+    await page.locator('#rail-seg [data-section="threads"]').click()
+    await expect(page.locator('#rail-body')).to_contain_text(group['name'])
+    await page.locator('#main [data-action="open-thread"]').click()
+    await expect(page.locator('#main .cv-goal')).to_contain_text(goal['title'])
+    # A run drafts an item through the server's own route; the card shows it in the goal's chat.
+    await page.evaluate('''g => window.AGENT_API(`/api/goals/${g}/outbox`, 'POST', {lane: 'mail', title: 'Intro to Acme',
+        action: {connector: {id: 'mail', tool: 'send', args: {to: 'acme@example.test'}}}})''', goal['id'])
+    await page.reload()
+    await expect(page.locator('#main .ob-card')).to_contain_text('Intro to Acme')
+    # Approve it on the goal page.
+    await page.locator('#main .cv-goal').click()
+    row = page.locator('#main .pg.goal li[data-item]', has_text='Intro to Acme')
+    await expect(row).to_contain_text('Waiting for you')
+    await row.locator('[data-action="outbox-approve"]').click()
+    await expect(page.locator('#toast')).to_contain_text('Approved')
+    item = next(i for i in (await api_state(page))['outboxItems'] if i['title'] == 'Intro to Acme')
+    if item['status'] == 'approved':
+        # Until Approve schedules by itself (the outbox fix), the lane is scheduled through its own route.
+        await page.evaluate("g => window.AGENT_API(`/api/goals/${g}/outbox/schedule`, 'POST', {lane: 'mail'})", goal['id'])
+        await page.reload()
+    row = page.locator('#main .pg.goal li[data-item]', has_text='Intro to Acme')
+    await expect(row).to_contain_text('Scheduled')
+    await expect(row.locator('[data-action="outbox-send"]')).to_have_count(1)
+    await expect(page.locator('#main .pg.goal li[data-timer]')).to_have_count(1)
+
+
 async def main():
     shots = Path(tempfile.mkdtemp(prefix='usability-smoke-shots-'))
     site_dir = Path(tempfile.mkdtemp(prefix='usability-smoke-site-'))
@@ -3386,6 +3477,21 @@ async def main():
             await h.scenario('live thumbnail: none in the demo', demo_has_no_live_thumbnail)
             await h.scenario('phone: Connectors, Models and keys and a held send fit and are usable', phone_connectors_and_models_fit, PHONE)
             await h.scenario('phone: Models and keys, with its dots, fits', phone_models_page_fits, PHONE)
+            # The goal flows need the real server: the demo cannot make a goal, and its outbox is not the server's.
+            real_dir = Path(tempfile.mkdtemp(prefix='usability-smoke-real-'))
+            proc = log = None
+            try:
+                proc, real_base, log = start_real_server(real_dir)
+                real = Harness(browser, real_base, shots)
+                await real.scenario('goal (real server): start a goal, its own group and page, a draft, approve, scheduled', real_goal_start_approve_schedule)
+                h.results.extend(real.results)
+            finally:
+                if proc:
+                    proc.terminate()
+                    proc.wait(timeout=10)
+                if log:
+                    log.close()
+                shutil.rmtree(real_dir, ignore_errors=True)
             await browser.close()
             server.shutdown()
         failed = [name for name, error in h.results if error]

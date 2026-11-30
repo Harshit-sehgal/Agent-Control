@@ -26,11 +26,13 @@ jobs:
 
   # The Node suite imports modules; this job drives the real server in a real
   # browser, which is the only layer that catches a stale runtime, a key the
-  # server rejects, or a session that never reaches the queue. The two visual
-  # smokes (polish, usability) stay local: they assert layout, and CI fonts make
-  # those assertions the flaky kind of truthful.
+  # server rejects, or a session that never reaches the queue. The two browser
+  # smokes run here too: polish (layout and overflow) and usability (takeover,
+  # the Computer view, gestures, the phone layout, and the goal flows on a real
+  # server). Each has its own time limit, so a hang fails the job, not the hour.
   live:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,4 +51,11 @@ jobs:
       # cannot be resolved, apt retries for minutes; fall back to the browser alone.
       - run: timeout 240 python -m playwright install --with-deps chromium || python -m playwright install chromium
       - name: Live end-to-end (real server, stub model, real browser)
+        timeout-minutes: 8
         run: python tests/live_smoke.py
+      - name: Polish smoke (layout, no overflow, Pages build)
+        timeout-minutes: 8
+        run: python tests/polish_smoke.py
+      - name: Usability smoke (gestures, takeover, phone, goal flows on the real server)
+        timeout-minutes: 15
+        run: python tests/usability_smoke.py

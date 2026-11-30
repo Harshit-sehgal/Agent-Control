@@ -400,7 +400,8 @@ export function goalGroupName(title) {
   return (name || 'New goal').slice(0, 80);
 }
 
-const roleName = role => { const name = String(role?.name || role?.key || '').trim(); return name ? name[0].toUpperCase() + name.slice(1) : 'A bot'; };
+// The name a role's bot will have (`roleToBot`): its own name, else its key, so the card names what Apply makes.
+const roleName = role => String(role?.name || role?.key || '').trim().slice(0, 60) || 'A bot';
 
 const STEP_KINDS = ['go', 'find', 'click', 'type', 'read', 'save'];
 
