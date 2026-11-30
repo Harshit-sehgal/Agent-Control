@@ -1,32 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {connect, ownRefusal, startBrowserSession} from '../agent/browser.mjs';
+import {PassThrough, Writable} from 'node:stream';
+import {connectPipe, ownRefusal, startBrowserSession} from '../agent/browser.mjs';
 import {fakeCdp} from './fake-cdp.js';
 
-/** A WebSocket that records what is sent and lets a test answer in any order. */
-class FakeSocket {
-  constructor() {
-    this.sent = [];
-    FakeSocket.last = this;
-    queueMicrotask(() => this.onopen?.());
-  }
-  send(text) { this.sent.push(JSON.parse(text)); }
-  reply(message) { this.onmessage({data: JSON.stringify(message)}); }
-  close() { this.onclose?.(); }
+/** The two ends of Chrome's DevTools pipe: what the client writes (Chrome's fd 3) is recorded, and the test answers
+ * on the other (fd 4), each message ended by a NUL byte. */
+function fakePipe() {
+  const sent = [];
+  const input = new Writable({write(chunk, _encoding, done) { for (const text of String(chunk).split('\0')) if (text) sent.push(JSON.parse(text)); done(); }});
+  const output = new PassThrough();
+  return {sent, input, output, reply: message => output.write(`${JSON.stringify(message)}\0`)};
 }
 
-test('replies are matched by id and each command names its session', async t => {
-  const real = globalThis.WebSocket;
-  globalThis.WebSocket = FakeSocket;
-  t.after(() => { globalThis.WebSocket = real; });
-  const cdp = await connect('ws://fake');
-  const socket = FakeSocket.last;
+test('replies are matched by id and each command names its session', async () => {
+  const pipe = fakePipe();
+  const cdp = connectPipe(pipe.input, pipe.output);
   const a = cdp.send('Runtime.evaluate', {expression: '1'}, 'S1'), b = cdp.send('Runtime.evaluate', {expression: '2'}, 'S2');
-  const [fa, fb] = socket.sent;
+  await new Promise(resolve => setImmediate(resolve));
+  const [fa, fb] = pipe.sent;
   assert.deepEqual([fa.sessionId, fb.sessionId], ['S1', 'S2']);
-  socket.reply({id: fb.id, result: {value: 'two'}});
-  socket.reply({id: fa.id, result: {value: 'one'}});
+  pipe.reply({id: fb.id, result: {value: 'two'}});
+  pipe.reply({id: fa.id, result: {value: 'one'}});
   assert.deepEqual([await a, await b], [{value: 'one'}, {value: 'two'}]);
+  cdp.close();
 });
 
 test('two captures in different tabs interleave on one connection and each gets its own page', async () => {
