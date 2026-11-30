@@ -153,7 +153,7 @@ The Pages edition remains a browser-local simulation without authenticated cloud
 - Group chat with routing, handoffs and group runs, each recorded with a step-by-step trace and a Retry action.
 - Bring-your-own-key AI through any provider speaking OpenAI chat completions, OpenAI Responses, Anthropic Messages, Google Gemini or Azure OpenAI. With no provider configured, bots answer with a clearly labelled offline reply.
 - Durable memory per bot, scheduled tasks, and in-app and push notifications.
-- Permissions you set once: Careful / Balanced / Hands-off presets in **Settings → Permissions** (owner only, with Undo), an Always allow that can end after 1 hour or at the end of today, and a first-run checklist.
+- Permissions you set once: Careful / Balanced / Hands-off presets and the **Also after a bot has read outside content** switch in **Settings → Permissions** (owner only, with Undo), an Always allow that can end after 1 hour or at the end of today, and a first-run checklist.
 - Attachments: up to 10 files of 10 MB each per message (images the model sees, and small text files).
 - Message search across every chat and thread, a one-tap **Daily briefing** schedule, and task templates under an empty chat.
 - What the models cost: tokens per run and per bot's day (**Settings → Usage**), with a cost wherever you type a model's price on its provider. A **fallback model** answers once when a bot's model is rate limited, down or signed out, Anthropic requests use prompt caching, and a long page arrives in parts.
